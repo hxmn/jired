@@ -1056,6 +1056,66 @@ fn pull_reports_what_changed_field_by_field() {
     assert!(text.contains("unchanged"), "{text}");
 }
 
+/// A pull listed keys alone, which say what moved only to someone who knows
+/// the project's numbers by heart. Each issue goes by its summary as well, on
+/// the terminal and in the JSON.
+#[test]
+fn pull_names_each_issue_by_its_summary() {
+    let ws = Ws::new();
+    ws.init();
+    let out = ws.cmd(&["pull"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("  new       PROJ-142  Fix login flow\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  new       PROJ-150  Rotate IdP certificate\n"),
+        "{text}"
+    );
+
+    // An issue renamed on the server goes by its new name.
+    ws.mutate_remote("PROJ-143", |issue| {
+        issue["fields"]["summary"] = "Add an integration test for SSO".into();
+    });
+    let plan = ws.json(&["pull", "--dry-run"]);
+    let renamed = plan["updated"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["key"] == "PROJ-143")
+        .unwrap_or_else(|| panic!("PROJ-143 is updated: {plan:#}"));
+    assert_eq!(
+        renamed["summary"], "Add an integration test for SSO",
+        "{plan:#}"
+    );
+    let out = ws.cmd(&["pull"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("  updated   PROJ-143  Add an integration test for SSO\n"),
+        "{text}"
+    );
+
+    // And one that conflicts goes by the server's name for it, whatever the
+    // file calls it: the conflict is the line that says they differ.
+    let edited = ws
+        .read(ISSUE_FILE)
+        .replace("summary: Fix login flow", "summary: Ours");
+    ws.write(ISSUE_FILE, &edited);
+    ws.mutate_remote("PROJ-142", |issue| {
+        issue["fields"]["summary"] = "Theirs".into();
+    });
+    let report = ws.json_code(&["pull"], 5);
+    assert_eq!(report["conflicts"][0]["key"], "PROJ-142", "{report:#}");
+    assert_eq!(report["conflicts"][0]["summary"], "Theirs", "{report:#}");
+    let out = ws.cmd(&["pull", "--no-fetch"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("  conflict  PROJ-142  Theirs  [summary]\n"),
+        "{text}"
+    );
+}
+
 /// A new comment is a change worth reporting, without printing the comment.
 #[test]
 fn pull_counts_new_comments_rather_than_quoting_them() {

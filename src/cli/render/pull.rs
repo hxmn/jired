@@ -13,15 +13,23 @@ impl PullReport {
                 f.fetched, f.changed
             ));
         }
+        let width = self.key_width();
+        let named = |key: &str, summary: &Option<String>, rest: Option<String>| {
+            issue(key, summary.as_deref(), width, rest.as_deref())
+        };
         for c in &self.created {
-            out.say(format!("  new       {}", c.key));
+            out.say(format!("  new       {}", named(&c.key, &c.summary, None)));
         }
         for c in &self.updated {
             if c.changes.is_empty() {
-                out.say(format!("  updated   {}  [{}]", c.key, c.fields.join(", ")));
+                let fields = format!("[{}]", c.fields.join(", "));
+                out.say(format!(
+                    "  updated   {}",
+                    named(&c.key, &c.summary, Some(fields))
+                ));
                 continue;
             }
-            out.say(format!("  updated   {}", c.key));
+            out.say(format!("  updated   {}", named(&c.key, &c.summary, None)));
             for change in &c.changes {
                 out.say(format!(
                     "              {:<18} {}",
@@ -30,8 +38,10 @@ impl PullReport {
                 ));
             }
         }
+        // The two file names say what the issue is called, before and after.
         for r in &self.renamed {
-            out.say(format!("  renamed   {}  {} → {}", r.key, r.from, r.to));
+            let names = format!("{} → {}", r.from, r.to);
+            out.say(format!("  renamed   {}", named(&r.key, &None, Some(names))));
         }
         // Shown with the report rather than as they happen: a long pull would
         // otherwise scroll them off the top before anyone read them.
@@ -41,24 +51,35 @@ impl PullReport {
                 format!("  warning   {w}"),
             ));
         }
+        // The error under the issue, as a field's change is: on the line
+        // itself it ran straight on from the summary, one sentence after
+        // another with nothing to say where the name ended.
         for f in &self.failed {
             out.say(crate::style::out(
                 crate::style::RED,
-                format!("  failed    {}  {}", f.key, f.error),
+                format!("  failed    {}", named(&f.key, &f.summary, None)),
+            ));
+            out.say(crate::style::out(
+                crate::style::RED,
+                format!("              {}", f.error),
             ));
         }
         for d in &self.deleted {
-            out.say(format!("  gone      {}  (no longer in scope)", d.key));
+            let why = "(no longer in scope)".to_string();
+            out.say(format!(
+                "  gone      {}",
+                named(&d.key, &d.summary, Some(why))
+            ));
         }
         let side = match self.strategy.as_str() {
             "ours" => "kept the local copy",
             _ => "took the server's copy",
         };
         for d in &self.decided {
+            let how = format!("[{}] — {side}", d.fields.join(", "));
             out.say(format!(
-                "  decided   {}  [{}] — {side}",
-                d.key,
-                d.fields.join(", ")
+                "  decided   {}",
+                named(&d.key, &d.summary, Some(how))
             ));
         }
         if self.conflicts.is_empty() {
@@ -97,7 +118,11 @@ impl PullReport {
             ),
         ));
         for c in &self.conflicts {
-            out.say(format!("  conflict  {}  [{}]", c.key, c.fields.join(", ")));
+            let fields = format!("[{}]", c.fields.join(", "));
+            out.say(format!(
+                "  conflict  {}",
+                named(&c.key, &c.summary, Some(fields))
+            ));
         }
         if wrote_markers {
             out.hint("edit the <<<<<<< ======= >>>>>>> regions, then \"jired resolve --done\"");
@@ -105,5 +130,68 @@ impl PullReport {
             out.hint("use \"jired pull --strategy merge\" to write conflict markers");
             out.hint("or \"jired resolve --ours\" / \"--theirs\" to take one side");
         }
+    }
+}
+
+impl PullReport {
+    /// The widest key the report lists, which every key is padded to.
+    fn key_width(&self) -> usize {
+        let changes = [&self.created, &self.updated, &self.deleted];
+        let conflicts = [&self.conflicts, &self.decided];
+        changes
+            .into_iter()
+            .flatten()
+            .map(|c| c.key.len())
+            .chain(conflicts.into_iter().flatten().map(|c| c.key.len()))
+            .chain(self.renamed.iter().map(|r| r.key.len()))
+            .chain(self.failed.iter().map(|f| f.key.len()))
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+/// The issue a line is about: its key, what it is called, and whatever the
+/// line has to add.
+///
+/// The key is padded so that the summaries of a report start in one column,
+/// and only when something follows it: a key that ends its line ends it.
+fn issue(key: &str, summary: Option<&str>, width: usize, rest: Option<&str>) -> String {
+    let after: Vec<&str> = summary
+        .filter(|s| !s.is_empty())
+        .into_iter()
+        .chain(rest)
+        .collect();
+    if after.is_empty() {
+        return key.to_string();
+    }
+    format!("{key:<width$}  {}", after.join("  "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_is_followed_by_what_the_issue_is_called() {
+        assert_eq!(
+            issue("PROJ-7", Some("Fix login flow"), 8, None),
+            "PROJ-7    Fix login flow"
+        );
+        assert_eq!(
+            issue("PROJ-142", Some("Rotate the key"), 8, Some("[labels]")),
+            "PROJ-142  Rotate the key  [labels]"
+        );
+    }
+
+    /// A snapshot with no summary leaves the line as it was before there
+    /// were summaries on it, with no gap where one would have been.
+    #[test]
+    fn an_issue_with_no_summary_is_its_key_and_the_rest() {
+        assert_eq!(issue("PROJ-7", None, 8, None), "PROJ-7");
+        assert_eq!(issue("PROJ-7", Some(""), 8, None), "PROJ-7");
+        assert_eq!(
+            issue("PROJ-7", None, 8, Some("[labels]")),
+            "PROJ-7    [labels]"
+        );
     }
 }

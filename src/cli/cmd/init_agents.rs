@@ -631,6 +631,7 @@ pub fn render() -> String {
     s.push_str(
         "jired pull --json              # exit 5 means conflicts; see \"Conflicts\" below\n",
     );
+    s.push_str("#   every issue listed carries its `summary` beside its `key`, and\n");
     s.push_str("#   `updated[].changes` says what each issue's pull brought in\n");
     s.push_str(
         "#   exit 1 with `failed[]`: those issues could not be converted and were left as\n",

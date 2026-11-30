@@ -60,6 +60,13 @@ pub struct PullReport {
 #[derive(Debug, Clone, Serialize)]
 pub struct IssueChange {
     pub key: String,
+    /// What the issue is called, as the server has it.
+    ///
+    /// A key says which issue only to someone who knows the project's numbers
+    /// by heart; a pull that listed a dozen of them sent its reader to the
+    /// files to find out what had moved. `None` for a snapshot with no
+    /// summary in it.
+    pub summary: Option<String>,
     pub file: Option<String>,
     /// Names of what changed, at merge granularity — `custom` covers every
     /// custom field, `description` the whole body.
@@ -131,6 +138,8 @@ impl FieldChange {
 #[derive(Debug, Clone, Serialize)]
 pub struct IssueFailure {
     pub key: String,
+    /// The issue's summary on the server; see [`IssueChange::summary`].
+    pub summary: Option<String>,
     /// The file that was left as it was; absent for an issue not yet on disk.
     pub file: Option<String>,
     pub error: String,
@@ -146,6 +155,8 @@ pub struct Rename {
 #[derive(Debug, Clone, Serialize)]
 pub struct Conflict {
     pub key: String,
+    /// The issue's summary on the server; see [`IssueChange::summary`].
+    pub summary: Option<String>,
     pub file: Option<String>,
     pub fields: Vec<String>,
 }
@@ -241,10 +252,12 @@ pub fn run_scoped(
             continue;
         }
         let existing = files.get(&row.key).map(|f| f.relative.clone());
+        let summary = server_summary(&row);
 
         if row.deleted_remote {
             report.deleted.push(IssueChange {
                 key: row.key.clone(),
+                summary,
                 file: existing,
                 fields: vec![],
                 changes: vec![],
@@ -268,6 +281,7 @@ pub fn run_scoped(
         let mut fail = |e: JiredError| {
             report.failed.push(IssueFailure {
                 key: row.key.clone(),
+                summary: summary.clone(),
                 file: existing.clone(),
                 error: e.message.clone(),
             })
@@ -284,6 +298,7 @@ pub fn run_scoped(
                     Strategy::Abort => {
                         report.conflicts.push(Conflict {
                             key: row.key.clone(),
+                            summary,
                             file: Some(file.clone()),
                             fields: vec!["file".into()],
                         });
@@ -300,11 +315,13 @@ pub fn run_scoped(
                             .map_err(|e| JiredError::generic(format!("{file}: {}", e.message)))?;
                         report.decided.push(Conflict {
                             key: row.key.clone(),
+                            summary: summary.clone(),
                             file: Some(file.clone()),
                             fields: vec!["file".into()],
                         });
                         planned.push(PlannedWrite {
                             key: row.key.clone(),
+                            summary,
                             base_doc: remote_doc.doc,
                             doc: working_doc,
                             description_storage: remote_doc.description_storage,
@@ -328,6 +345,7 @@ pub fn run_scoped(
                 };
                 planned.push(PlannedWrite {
                     key: row.key.clone(),
+                    summary,
                     base_doc: remote_doc.doc.clone(),
                     doc: remote_doc.doc,
                     description_storage: remote_doc.description_storage,
@@ -369,6 +387,7 @@ pub fn run_scoped(
                     let changes = field_changes(&base_doc, &remote_doc.doc, &fields);
                     planned.push(PlannedWrite {
                         key: row.key.clone(),
+                        summary,
                         base_doc: remote_doc.doc.clone(),
                         doc: remote_doc.doc,
                         description_storage: remote_doc.description_storage,
@@ -410,6 +429,7 @@ pub fn run_scoped(
                     }
                     report.conflicts.push(Conflict {
                         key: row.key.clone(),
+                        summary,
                         file: Some(file.clone()),
                         fields: outcome.conflicts,
                     });
@@ -418,6 +438,7 @@ pub fn run_scoped(
                 if !outcome.conflicts.is_empty() {
                     let conflict = Conflict {
                         key: row.key.clone(),
+                        summary: summary.clone(),
                         file: Some(file.clone()),
                         fields: outcome.conflicts.clone(),
                     };
@@ -445,6 +466,7 @@ pub fn run_scoped(
                 let changes = field_changes(&base_doc, &remote_doc.doc, &fields);
                 planned.push(PlannedWrite {
                     key: row.key.clone(),
+                    summary,
                     base_doc: remote_doc.doc,
                     doc: outcome.doc,
                     description_storage: remote_doc.description_storage,
@@ -473,6 +495,7 @@ pub fn run_scoped(
         for write in planned {
             let change = IssueChange {
                 key: write.key,
+                summary: write.summary,
                 file: write.previous,
                 fields: write.fields,
                 changes: write.changes,
@@ -512,6 +535,7 @@ pub fn run_scoped(
             Err(e) => {
                 report.failed.push(IssueFailure {
                     key: write.key.clone(),
+                    summary: write.summary.clone(),
                     file: write.previous.clone(),
                     error: e.message.clone(),
                 });
@@ -562,6 +586,7 @@ pub fn run_scoped(
         }
         let change = IssueChange {
             key: write.key.clone(),
+            summary: write.summary,
             file: Some(outcome.relative),
             fields: write.fields,
             changes: write.changes,
@@ -640,8 +665,24 @@ enum ChangeKind {
     Updated,
 }
 
+/// What the server calls an issue, for the report to name it by.
+///
+/// From the incoming snapshot, and from the base only when there is none. The
+/// file may call it something else — a summary edited locally, or one `ours`
+/// kept — but one source for every list keeps an issue that was written, one
+/// that conflicted and one that went away named the same way.
+fn server_summary(row: &crate::store::state::IssueRow) -> Option<String> {
+    let raw = row
+        .remote
+        .as_ref()
+        .map(|r| &r.raw)
+        .or(row.base.as_ref().map(|b| &b.raw))?;
+    raw.pointer("/fields/summary")?.as_str().map(str::to_string)
+}
+
 struct PlannedWrite {
     key: String,
+    summary: Option<String>,
     doc: IssueDoc,
     /// The file as it would look rendered purely from the incoming snapshot.
     ///
@@ -1454,6 +1495,7 @@ mod tests {
     fn a_field_changing_in_every_updated_issue_is_named() {
         let issue = |key: &str, ids: &[&str]| IssueChange {
             key: key.into(),
+            summary: None,
             file: None,
             fields: vec!["custom".into()],
             changes: ids.iter().map(|id| custom_change(id)).collect(),

@@ -78,6 +78,13 @@
           "key": {
             "type": "string"
           },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The issue's summary on the server, as in created and updated"
+          },
           "file": {
             "type": [
               "string",
@@ -105,6 +112,13 @@
         "properties": {
           "key": {
             "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The issue's summary on the server, as in created and updated"
           },
           "file": {
             "type": [
@@ -138,6 +152,13 @@
         "properties": {
           "key": {
             "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The issue's summary on the server, as in created and updated"
           },
           "file": {
             "type": [
@@ -329,6 +350,13 @@
         "properties": {
           "key": {
             "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the issue is called on the server as of this pull — after a rename there, its new name; null when the snapshot holds no summary"
           },
           "file": {
             "type": [

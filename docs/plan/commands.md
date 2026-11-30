@@ -198,15 +198,17 @@ those are fetched, and only those are written. `--force` ≡ theirs
 everywhere, and both it and `--strategy theirs` list the issues whose local edits
 would be lost and ask before discarding them (`-y`/non-interactive proceeds).
 `--dry-run` renders the plan without writing.
-Prints a change summary: one line per issue, then one line per field with its
-before and after — body text, comments, worklogs and attachments as counts
+Prints a change summary: one line per issue, its key and what it is called,
+then one line per field with its before and after — body text, comments,
+worklogs and attachments as counts
 rather than quoted content, a checklist or children list as its done tally or,
 when the tally did not move, its lines, custom fields named individually (by
 the instance's own field name where it has one). An issue the server moved
 without changing anything the file shows lists `updated` with its two stamps. `jired diff` remains the way to see the full text.
 
 ```
-  updated   PROJ-142
+  new       PROJ-150  Rotate IdP certificate
+  updated   PROJ-142  Fix login flow
               status             In Progress → In Review
               labels             auth, backend → auth, backend, sso
               custom.Team        Platform → Engineering
@@ -214,17 +216,26 @@ without changing anything the file shows lists `updated` with its two stamps. `j
               comments           +1
 ```
 
-JSON: `{"schema":"jired/pull/1","updated":[{"key":"PROJ-1","fields":["status"],
+JSON: `{"schema":"jired/pull/1","updated":[{"key":"PROJ-1",
+"summary":"Fix login flow","fields":["status"],
 "changes":[{"field":"status","from":"In Progress","to":"In Review"}]}],…}`.
 `fields` stays at merge granularity (`custom` covers every custom field);
 `changes` is the per-field detail.
+Every issue a pull lists goes by its summary beside its key — under `created`,
+`updated`, `deleted`, `conflicts`, `decided` and `failed`, and on each of their
+lines, the keys padded so the summaries start in one column. It is the
+server's summary as of this pull: an issue renamed there goes by its new name,
+and one whose file calls it something else — an unpushed edit, or a conflict
+`ours` settled — still goes by the server's. `null`, and left off the line,
+for a snapshot that holds none. `renamed` lines carry the two file names
+instead.
 A pull that wrote without conflicts ends on the workspace's state, the same
 sections and closing line as `status` (`nothing to push, no conflicts` when there
 is nothing), and its JSON carries them as `state`. Not after `--dry-run`, which
 wrote nothing, and not after a pull that reported conflicts of its own: under
 `abort` those are not recorded, and a closing all-clear would contradict them.
 An issue whose snapshot cannot be converted fails on its own: it is listed
-under `failed` with the error, its file is left as it was and its base is not
+under `failed` with the error — on the line beneath it, in the terminal — its file is left as it was and its base is not
 advanced, so the next pull tries it again. Every other issue is pulled, and the
 exit code is 1 (5 when there are conflicts too).
 Agent example: `jired pull --no-input --json || test $? -eq 5`
