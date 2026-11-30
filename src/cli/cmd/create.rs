@@ -320,7 +320,7 @@ fn some(value: &str) -> Option<String> {
 /// Short hex rather than a UUID: it appears in a filename, and it only has to
 /// be unique within one workspace (decision D14).
 fn new_key(engine: &Engine) -> Result<String> {
-    use rand::Rng;
+    use rand::RngExt;
     let existing: std::collections::HashSet<String> =
         engine.state.issues()?.into_iter().map(|r| r.key).collect();
 

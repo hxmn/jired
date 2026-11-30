@@ -45,8 +45,8 @@ fn random_bytes(len: usize) -> Result<Vec<u8>> {
 }
 
 fn getrandom(buf: &mut [u8]) -> Result<()> {
-    use rand::TryRngCore;
-    rand::rngs::OsRng.try_fill_bytes(buf).map_err(|e| {
+    use rand::TryRng;
+    rand::rngs::SysRng.try_fill_bytes(buf).map_err(|e| {
         JiredError::generic(format!("no secure randomness available: {e}"))
             .with_hint("jired will not store a credential without it")
     })
