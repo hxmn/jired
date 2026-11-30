@@ -122,6 +122,14 @@ pub const READ_ONLY: &[ReadOnly] = &[
         &["jired", "attachments", "list"],
         "says which attachments exist and whether their content is here",
     ),
+    ro(
+        &["jired", "attachments", "pull", "--dry-run"],
+        "says which attachment files a pull would fetch and how large, and fetches none",
+    ),
+    ro(
+        &["jired", "attachments", "prune", "--dry-run"],
+        "lists the downloaded files a prune would remove, and removes none",
+    ),
     ro(&["jired", "whoami"], "reports the authenticated account"),
     ro(
         &["jired", "projects"],
@@ -662,7 +670,7 @@ pub fn render() -> String {
     s.push_str("## Files and folders\n\n");
     s.push_str("| Path | Meaning |\n|---|---|\n");
     s.push_str("| `PROJ-0142. Summary.md` | One issue. The key prefix is its identity; the summary part is cosmetic. The number is zero-padded so files sort numerically — the key itself is `PROJ-142`, which is what the frontmatter and every command use. |\n");
-    s.push_str("| `.PROJ-0142. Summary/` | Attachments for that issue. New files here are uploaded on push. |\n");
+    s.push_str("| `.PROJ-0142. Summary/` | Attachments for that issue. New files here are uploaded on push. Content may not be here: a large file is a `<name>.jiredstub`, and a workspace with `attachments.mode = attachless` downloads nothing and may have no folder at all. A link or image in the file pointing into the folder is then not broken — `jired attachments list KEY --json` says what the issue has and where each file is, and `jired attachments pull KEY --name FILE` fetches one. |\n");
     s.push_str("| `by-parent/`, `sprints/`, `boards/` | Grouping links onto the same issue files, regenerated from the database on every pull. Edits are lost, with one exception: moving an entry between `boards/<board>/<column>/` folders stages a transition to that column's status, the way dragging the card would. An explicit `status:` edit in the file wins if the two disagree. `diff` shows the move as a `status` row with `\"origin\": \"board-move\"`; moving the link back drops it. Two boards sharing a name get a folder each, `<name> (<id>)`. |\n");
     s.push_str("| `.jired/` | Machine state: credentials, sync database, templates, logs. Never edit or commit, except `.jired/templates/<name>.md` for `jired create --template <name>`. |\n\n");
 

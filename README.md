@@ -566,7 +566,7 @@ the filename you were just editing instead of retyping the key.
 | `parent ISSUES… --to ISSUE` | move sub-tasks under a different parent — see [Sub-tasks](#sub-tasks) |
 | `set --field F --value V ISSUES…` | stage any editable field across issues, including `customfield_*` ids |
 | `attach ISSUE FILE…` | stage an upload into the issue's attachment folder |
-| `attachments pull [ISSUES…]` / `list` | download attachment content over the stubs, or show what is present |
+| `attachments pull [ISSUES…] [--name FILE] [--all]` / `list` / `prune` | download attachment content — every missing file of an issue, or one by name — show what each issue has and what is here, or free downloaded content; see [Attachments](#attachments) |
 | `logwork [ISSUE] [TIME]` | book time — `jired logwork PROJ-142 "2h 30m"`; with either missing it opens a form, `--push` sends it straight away |
 | `report time` | who booked how much time, a row per person and a column per day, off the files already on disk; `--days N` (default 7) or `--since DATE --until DATE`, and `--show-issues`, which the screen can change while it is open. People are grouped by account, so a renamed one is one row. `--rollup parent` folds sub-tasks into their parent, `--columns people` turns it into issues against people, and `--format md` prints a Markdown table with a total row: `jired report time --since 2026-10-19 --until 2026-10-23 --rollup parent --columns people --format md`. `--names short` (`Ilya A`), `--hours decimal` (`40.5`), `--sort key`, `--links` and `--total-label` match a page's own style, and the `report.*` settings make that the workspace's default |
 | `log [ISSUE]` | what happened, newest first — every issue in the workspace, or just one; field changes, comments and worklogs on one timeline, a short change as `from → to` and an edited description as a diff; `--limit` takes a count (`20`, the default) or a span back from now (`1d`, `2w`, `36h`, `90m`), `--links` makes the keys clickable, `--refresh` asks the server; `--field Sprint` is one field's history instead, a flat row per change with its date and author |
@@ -999,6 +999,50 @@ Scrum and Kanban boards both `DELTA board` — get a folder each, `DELTA board (
 and `DELTA board (13)`. Everything else about a grouping folder is regenerated, so
 edits there are lost.
 
+### Attachments
+
+Each issue's attachments go in a hidden folder beside its file,
+`.PROJ-0142. Fix login flow/`, and `## Attachments` lists them with their
+sizes. What a pull puts in the folder is `attachments.mode`:
+
+- **`lazy`**, the default: files up to `attachments.auto_download_max`
+  (256 KiB) are downloaded, and a larger one becomes `<name>.jiredstub`, a
+  small JSON file saying what it is.
+- **`attachless`**: nothing is downloaded, and no folder or stub is written.
+  The names, sizes, types, authors and dates are still known —
+  `## Attachments` in the file, `jired attachments list` offline — and content
+  arrives only when you ask for it.
+
+```sh
+jired init --attachless                              # a new workspace, attachless from its first pull
+jired config set attachments.mode attachless         # or an existing one
+jired attachments list PROJ-142                      # what the issue has, and what is here
+jired attachments pull PROJ-142 --name trace.har     # one file
+jired attachments pull PROJ-142                      # every file of one issue
+jired attachments pull --all --dry-run               # how much the whole workspace would be
+```
+
+In an attachless workspace a bare `jired attachments pull` is refused: the
+whole workspace has to be asked for with `--all`. The issue file is the same
+in both modes, so changing the mode leaves every issue clean, and an embedded
+image whose content is not here is a link to a file not yet fetched rather than
+a broken one.
+
+A file you put in the folder — by hand, or with `jired attach` — is uploaded
+by the next push in either mode. When Jira deletes an attachment, the next pull
+removes jired's copy of it (a copy you changed stays, and is offered for
+upload).
+
+Switching an existing workspace leaves what is already on disk: `jired doctor`
+removes the stubs (or, switching back to `lazy`, writes them), and
+`jired attachments prune ISSUE…` or `--all` frees downloaded content. Prune
+removes a file only when its bytes are what jired fetched or sent; a staged
+upload, a copy you changed and anything it cannot check are kept and listed
+with the reason. It lists before it asks, and `--dry-run` stops there. In a
+lazy workspace a stub takes the file's place, and a file under the eager
+threshold comes back the next time a pull rewrites its issue: attachless is the
+mode that keeps content away.
+
 ### Templates
 
 `jired create --template bug` starts from `.jired/templates/bug.md` — an issue file
@@ -1227,6 +1271,10 @@ does the same repair in each workspace.
 
 When one custom field changes in every issue a pull updates, the pull warns and
 names the `config add` that would keep it out.
+
+`attachments.mode = attachless` keeps attachment content out of the workspace
+entirely: only the metadata, and the files you ask for by name. See
+[Attachments](#attachments).
 
 Fields Jira computes for itself — the development panel, Rank, time in status,
 SLAs — change without anyone editing the issue, so they are left out without

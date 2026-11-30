@@ -61,7 +61,7 @@ Fixed by rotating the IdP cert — see attached HAR.
 ## Attachments
 
 - [login-trace.har](.PROJ-0142. Fix login flow/login-trace.har) (2.1 MiB)
-- [screenshot.png](.PROJ-0142. Fix login flow/screenshot.png) (stub — run `jired attachments pull PROJ-142`)
+- [screenshot.png](.PROJ-0142. Fix login flow/screenshot.png) (184.0 KiB)
 ````
 
 Fixed section order, parseable by heading: `# summary` → `## Description` →
@@ -151,10 +151,22 @@ editing text inside it makes `push` fail with
 
 ## Attachments
 
-- Lazy by default (D5): metadata stubs (`<name>.jiredstub` JSON) until
+- `attachments.mode` decides what a pull leaves in the dot-folder.
+  `lazy`, the default (D5): metadata stubs (`<name>.jiredstub` JSON) until
   `jired attachments pull`; eager auto-download only ≤ `attachments.auto_download_max`
-  (default 256 KiB).
+  (default 256 KiB). `attachless` (D28): no download, no stub, no folder;
+  `jired attachments list` reports the metadata and `attachments pull ISSUE
+  [--name FILE]` fetches on request.
+- Each `## Attachments` line is the name, the link into the dot-folder and the
+  size — nothing about whether the content is here — so the file is the same
+  bytes in both modes, and a link or embedded image may point at content not
+  yet fetched.
 - New files placed in the dot-folder are uploaded on push; upload cap
   `attachments.max_upload` (default 50 MiB, server limit re-checked).
 - MIME via extension + magic-byte sniff; sha256 recorded and verified on download.
 - `## Attachments` section is auto-maintained (regenerated on pull/push).
+- jired's own copy of an attachment the server dropped — downloaded, or
+  uploaded and recorded by hash — is removed by the next pull rather than
+  offered for upload; a copy that was changed is kept and offered.
+  `jired attachments prune` frees content that hashes to what jired fetched or
+  sent.

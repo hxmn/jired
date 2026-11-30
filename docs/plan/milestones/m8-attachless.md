@@ -13,9 +13,17 @@ metadata is in every issue payload already, and `fetch` already keeps it in
 
 ## Status
 
-**Backlog — not started.**
+**Done** — 0.40.1 (M8.1) and 0.41.0 (M8.2–M8.9). Two things moved in the
+building, each written down where it happened: `prune`'s reasons gained
+`unverified` and `deleted in Jira` beside the three planned (M8.8), and
+`attachments pull` with a key the workspace does not have still downloads
+nothing rather than failing, since an exit code that changes is **Breaking**
+by this project's rules; only the new `--name` form refuses one (M8.5).
 
-Today there is one policy, D5: on `pull`, an attachment up to
+The by-hand pass against a real Data Center project under *Verification* has
+not been run.
+
+Before this milestone there was one policy, D5: on `pull`, an attachment up to
 `attachments.auto_download_max` (256 KiB) is downloaded, and a larger one
 becomes `<name>.jiredstub`, a JSON file in the issue's dot-folder. That is lazy,
 not attachless. Setting the threshold to `0` does not get there either: every
@@ -75,16 +83,16 @@ What planning turned up, each one a task below:
 
 ## Acceptance criteria
 
-- [ ] With `attachments.mode = attachless`, `pull` makes no attachment request, creates no dot-folder and writes no `.jiredstub`, on Cloud and on Data Center fixtures
-- [ ] The issue files a pull writes are byte-identical in both modes, and changing the mode leaves `status` clean
-- [ ] `jired attachments list --json` says, offline, everything a stub said and more: id, name, size, type, author, created, whether the content is here and where
-- [ ] `jired attachments pull ISSUE --name FILE` fetches exactly one file, verified by size and recorded by sha256; `--dry-run` names what would be fetched and its total size without a request
-- [ ] In attachless mode a bare `jired attachments pull` is exit 2 naming `--all`; in lazy mode it does what it did
-- [ ] A file staged with `attach`, or dropped into the dot-folder, uploads on push in attachless mode exactly as in lazy mode
-- [ ] An attachment deleted in Jira is never uploaded back from the copy jired downloaded or uploaded, in either mode; a copy the user changed is kept and offered as an upload
-- [ ] `jired doctor` brings an existing workspace's folders into line with the mode, and `jired attachments prune` frees downloaded content without ever deleting a file the server does not have
-- [ ] `init --attachless` creates a workspace whose first pull is already attachless
-- [ ] The default stays `lazy`: an existing workspace behaves exactly as before until it is told otherwise
+- [x] With `attachments.mode = attachless`, `pull` makes no attachment request, creates no dot-folder and writes no `.jiredstub`, on Cloud and on Data Center fixtures
+- [x] The issue files a pull writes are byte-identical in both modes, and changing the mode leaves `status` clean
+- [x] `jired attachments list --json` says, offline, everything a stub said and more: id, name, size, type, author, created, whether the content is here and where
+- [x] `jired attachments pull ISSUE --name FILE` fetches exactly one file, verified by size and recorded by sha256; `--dry-run` names what would be fetched and its total size without a request
+- [x] In attachless mode a bare `jired attachments pull` is exit 2 naming `--all`; in lazy mode it does what it did
+- [x] A file staged with `attach`, or dropped into the dot-folder, uploads on push in attachless mode exactly as in lazy mode
+- [x] An attachment deleted in Jira is never uploaded back from the copy jired downloaded or uploaded, in either mode; a copy the user changed is kept and offered as an upload
+- [x] `jired doctor` brings an existing workspace's folders into line with the mode, and `jired attachments prune` frees downloaded content without ever deleting a file the server does not have
+- [x] `init --attachless` creates a workspace whose first pull is already attachless
+- [x] The default stays `lazy`: an existing workspace behaves exactly as before until it is told otherwise
 
 ## The two modes
 
@@ -132,71 +140,71 @@ release. M8.2–M8.7 are one change set and one minor release, the release commi
 or follow as its own minor.
 
 ### M8.1 A deleted attachment is not uploaded back (fix, patch release)
-- [ ] The test first, in `tests/e2e.rs` on the Data Center fixture: `pull`, empty the issue's `attachment` list in the fixture and move `updated` on, `pull`, then `status` is clean and `push --dry-run` plans no `upload_attachment`. It fails today
-- [ ] Migration in `store/state.rs`: `ALTER TABLE attachment ADD COLUMN deleted_remote INTEGER NOT NULL DEFAULT 0`, as `comment` has. `replace_attachments` keeps an unlisted row that has a `sha256` as a tombstone and deletes one that has none, as now. `attachments()` leaves tombstones out, so `list`, `render` and the upload check see what they saw
-- [ ] `fetch` never touches files, so the tombstone has to hold between a fetch and the pull that follows: `pending_uploads` does not offer a file whose name and sha256 match one. Only a file whose name matches is hashed
-- [ ] `pull`, for each issue it writes: a local file matching a tombstone is removed and the tombstone dropped; a file of that name with different bytes is the user's, stays, and becomes the staged upload it is. The stub of every name in base's `## Attachments` and not in the server's goes too
-- [ ] A confirmed upload records the sha256 of the bytes sent on the new row (`downloaded = 1`), so a file jired uploaded is covered by the same rule
-- [ ] Unit tests beside `pending_uploads` and `replace_attachments`: tombstone kept, tombstone ignored by `attachments()`, a changed file still offered
+- [x] The test first, in `tests/e2e.rs` on the Data Center fixture: `pull`, empty the issue's `attachment` list in the fixture and move `updated` on, `pull`, then `status` is clean and `push --dry-run` plans no `upload_attachment`. It fails today
+- [x] Migration in `store/state.rs`: `ALTER TABLE attachment ADD COLUMN deleted_remote INTEGER NOT NULL DEFAULT 0`, as `comment` has. `replace_attachments` keeps an unlisted row that has a `sha256` as a tombstone and deletes one that has none, as now. `attachments()` leaves tombstones out, so `list`, `render` and the upload check see what they saw
+- [x] `fetch` never touches files, so the tombstone has to hold between a fetch and the pull that follows: `pending_uploads` does not offer a file whose name and sha256 match one. Only a file whose name matches is hashed
+- [x] `pull`, for each issue it writes: a local file matching a tombstone is removed and the tombstone dropped; a file of that name with different bytes is the user's, stays, and becomes the staged upload it is. The stub of every name in base's `## Attachments` and not in the server's goes too
+- [x] A confirmed upload records the sha256 of the bytes sent on the new row (`downloaded = 1`), so a file jired uploaded is covered by the same rule
+- [x] Unit tests beside `pending_uploads` and `replace_attachments`: tombstone kept, tombstone ignored by `attachments()`, a changed file still offered
 - **Done when:** the e2e test passes, and reverting the `pending_uploads` change alone makes it fail.
 
 ### M8.2 The setting
-- [ ] `KeyDef` `attachments.mode`, env `JIRED_ATTACH_MODE`, `Kind::Enum(&["lazy", "attachless"])`, no flag, not asked; `("attachments.mode", "lazy")` in `config::DEFAULTS`, so `init` writes it with its comment and `doctor` adds it to an older config
-- [ ] One reader, `sync::attachments::Mode::from_context`, so no second call site spells the string
-- [ ] `auto_download_max`'s doc says it applies in lazy mode only
-- [ ] `init --attachless` writes `mode = "attachless"` before `init`'s own pull runs. No prompt: the four askable values stay four
-- [ ] `config set attachments.mode attachless` on a workspace that holds stubs or downloaded content says how many, and that `jired doctor` and `jired attachments prune` deal with them
+- [x] `KeyDef` `attachments.mode`, env `JIRED_ATTACH_MODE`, `Kind::Enum(&["lazy", "attachless"])`, no flag, not asked; `("attachments.mode", "lazy")` in `config::DEFAULTS`, so `init` writes it with its comment and `doctor` adds it to an older config
+- [x] One reader, `sync::attachments::Mode::from_context`, so no second call site spells the string
+- [x] `auto_download_max`'s doc says it applies in lazy mode only
+- [x] `init --attachless` writes `mode = "attachless"` before `init`'s own pull runs. No prompt: the four askable values stay four
+- [x] `config set attachments.mode attachless` on a workspace that holds stubs or downloaded content says how many, and that `jired doctor` and `jired attachments prune` deal with them
 - **Done when:** `config list` shows the key with its source, `config set attachments.mode nope` is exit 2 naming both values, and a fresh `init`'s config holds `mode = "lazy"` under `[attachments]`.
 
 ### M8.3 `pull` fetches nothing
-- [ ] `sync/pull.rs`: the attachment pass is skipped in attachless mode — no client call, no `create_dir_all`, no progress bar. `--no-fetch` keeps meaning what it means
-- [ ] e2e, both deployments: `init --attachless`, delete the fixture's `attachments/` directory so that any download would be a warning, `pull`. No warning, no dot-folder, no `.jiredstub`, and `## Attachments` lists the file with its size
-- [ ] e2e, mode independence: the same fixtures pulled in a lazy and in an attachless workspace give byte-identical `.md` files; then `config set attachments.mode` each way leaves `status` clean
-- [ ] `tests/scale.rs` (ignored by default): give the generated issues an attachment each and serve no bodies. The attachless pull writes no folder and no warning, and its time per issue stays what the run without attachments reports
+- [x] `sync/pull.rs`: the attachment pass is skipped in attachless mode — no client call, no `create_dir_all`, no progress bar. `--no-fetch` keeps meaning what it means
+- [x] e2e, both deployments: `init --attachless`, delete the fixture's `attachments/` directory so that any download would be a warning, `pull`. No warning, no dot-folder, no `.jiredstub`, and `## Attachments` lists the file with its size
+- [x] e2e, mode independence: the same fixtures pulled in a lazy and in an attachless workspace give byte-identical `.md` files; then `config set attachments.mode` each way leaves `status` clean
+- [x] `tests/scale.rs` (ignored by default): give the generated issues an attachment each and serve no bodies. The attachless pull writes no folder and no warning, and its time per issue stays what the run without attachments reports
 - **Done when:** the three tests pass, and removing the gate fails the first with a `cannot download` warning.
 
 ### M8.4 Metadata without the stub
-- [ ] `attachments list` rows gain `author`, `created` (UTC, D22) and `file`: the content's path relative to the workspace when it is here, `null` when not. `schemas/attachments.json` gains the three; `downloaded` stays
-- [ ] Human output: `not downloaded` where there is no stub file, `stub` where there is one, `downloaded` otherwise, and a last line with the count and total size of what is not here
-- [ ] `list` stays offline: a test runs it with the fixture directory removed
+- [x] `attachments list` rows gain `author`, `created` (UTC, D22) and `file`: the content's path relative to the workspace when it is here, `null` when not. `schemas/attachments.json` gains the three; `downloaded` stays
+- [x] Human output: `not downloaded` where there is no stub file, `stub` where there is one, `downloaded` otherwise, and a last line with the count and total size of what is not here
+- [x] `list` stays offline: a test runs it with the fixture directory removed
 - **Done when:** in an attachless workspace `attachments list PROJ-142 --json` validates against the schema and carries every field `Stub` had.
 
 ### M8.5 Asking for content
-- [ ] `attachments pull ISSUE --name FILE` (repeatable): the name as `attachments list` prints it, or the attachment's id. With `--name`, exactly one issue; a name the issue does not have is exit 2 listing the ones it has
-- [ ] `--all`, and in attachless mode exit 2 when neither an issue nor `--all` is given, with both in the hint. Lazy mode keeps the bare form
-- [ ] `--dry-run`: what would be fetched and the total size, no request, no lock taken for writing
-- [ ] Each `downloaded` row carries `file`, so an agent can read what it asked for without building the path. `schemas/attachments-pull.json` gains `file` and `dry_run`
-- [ ] The folder is created by the download, not before it: a refused or failed pull leaves no empty dot-folder behind
+- [x] `attachments pull ISSUE --name FILE` (repeatable): the name as `attachments list` prints it, or the attachment's id. With `--name`, exactly one issue; a name the issue does not have is exit 2 listing the ones it has
+- [x] `--all`, and in attachless mode exit 2 when neither an issue nor `--all` is given, with both in the hint. Lazy mode keeps the bare form, and a key the workspace does not have still downloads nothing; only with `--name` is that exit 2
+- [x] `--dry-run`: what would be fetched and the total size, no request, no lock taken for writing
+- [x] Each `downloaded` row carries `file`, so an agent can read what it asked for without building the path. `schemas/attachments-pull.json` gains `file` and `dry_run`
+- [x] The folder is created by the download, not before it: a refused or failed pull leaves no empty dot-folder behind
 - **Done when:** in an attachless workspace, `attachments pull PROJ-142 --name login-trace.har` leaves exactly that file, `attachments list` reports it downloaded with its path, and a second run downloads nothing.
 
 ### M8.6 Uploads in an attachless workspace
-- [ ] e2e: `init --attachless`, `pull`, `attach PROJ-142 notes.txt`, `push`. The upload is `done`, the folder holds `notes.txt` and nothing else, `list` shows it downloaded and the fixture's own attachment not
-- [ ] The next `pull` (the server's `updated` moved) still writes no stub for the other attachment
-- [ ] `status` and `reset` report a staged upload as they do in lazy mode
+- [x] e2e: `init --attachless`, `pull`, `attach PROJ-142 notes.txt`, `push`. The upload is `done`, the folder holds `notes.txt` and nothing else, `list` shows it downloaded and the fixture's own attachment not
+- [x] The next `pull` (the server's `updated` moved) still writes no stub for the other attachment
+- [x] `status` and `reset` report a staged upload as they do in lazy mode
 - **Done when:** the test passes on both deployments. No code change is expected here; if one is needed, the reason goes in the commit.
 
 ### M8.7 An existing workspace changes mode
-- [ ] `doctor` check `attachments`: in attachless mode, remove every `.jiredstub` and each dot-folder that leaves empty; count the downloaded content left and its size, and name `jired attachments prune`. In lazy mode, write the stub for each attachment that has neither content nor stub. Offline in both directions. `--dry-run` reports and changes nothing
-- [ ] A dot-folder holding anything else — a staged upload, a file jired does not know — is never removed
-- [ ] `schemas/doctor.json`: `attachments` joins the check names its `name` field lists
+- [x] `doctor` check `attachments`: in attachless mode, remove every `.jiredstub` and each dot-folder that leaves empty; count the downloaded content left and its size, and name `jired attachments prune`. In lazy mode, write the stub for each attachment that has neither content nor stub. Offline in both directions. `--dry-run` reports and changes nothing
+- [x] A dot-folder holding anything else — a staged upload, a file jired does not know — is never removed
+- [x] `schemas/doctor.json`: `attachments` joins the check names its `name` field lists
 - **Done when:** a lazy workspace with one stub and one downloaded file, switched to attachless and run through `doctor`, has no stub, still has the downloaded file, and `doctor` run again reports nothing to do; switched back, the stub returns.
 
 ### M8.8 `jired attachments prune [ISSUES…] [--all] [-n|--dry-run] [-y]`
-- [ ] Frees content the server certainly has: a file is removed only when its row is live, has a `sha256`, and the file on disk hashes to it. Anything else is kept and listed with the reason: `staged`, `changed locally`, `unknown to the server`
-- [ ] Lists before it asks, as `reset` and `clean` do; non-interactive without `-y` is exit 7; no issues and no `--all` is exit 2
-- [ ] Lazy mode leaves a stub where the content was; attachless removes the folder when it ends up empty
-- [ ] `schemas/attachments-prune.json`, registered in `cmd::schema::SCHEMAS`: `{"removed":[{key,filename,size}],"kept":[{key,filename,reason}],"freed":BYTES,"dry_run":false}`
-- [ ] A workspace pulled before M8.1 has downloaded rows with a hash and uploaded rows without one. The second kind is kept as `unknown to the server`, and the hint says `attachments pull` followed by `prune` settles it
+- [x] Frees content the server certainly has: a file is removed only when its row is live, has a `sha256`, and the file on disk hashes to it. Anything else is kept and listed with the reason: `staged`, `changed locally`, `unknown to the server`
+- [x] Lists before it asks, as `reset` and `clean` do; non-interactive without `-y` is exit 7; no issues and no `--all` is exit 2
+- [x] Lazy mode leaves a stub where the content was; attachless removes the folder when it ends up empty
+- [x] `schemas/attachments-prune.json`, registered in `cmd::schema::SCHEMAS`: `{"removed":[{key,filename,size}],"kept":[{key,filename,reason}],"freed":BYTES,"dry_run":false}`
+- [x] A workspace pulled before M8.1 has downloaded rows with a hash and uploaded rows without one. The second kind is kept as `unverified` — "unknown to the server" was wrong, the server has it — and the hint says to remove it by hand and fetch the server's copy with `attachments pull --name`, since `attachments pull` skips a file that is present. jired's own copy of an attachment Jira dropped is kept as `deleted in Jira`: the next pull removes it, and it is not content the server has
 - **Done when:** after `prune --all -y` in a workspace holding a download, a staged file and a locally changed download, only the first is gone, and `attachments pull` brings it back byte for byte.
 
 ### M8.9 Docs, contract, plan, version
-- [ ] `docs/plan/commands.md`: `attach` / `attachments` rewritten for `list`'s fields, `pull --name/--all/--dry-run`, `prune`; the mode in the configuration section
-- [ ] `docs/plan/format-conversion.md` §Attachments: both modes; the example file's attachment line as jired writes it
-- [ ] `docs/plan/architecture.md`: the `attachment` table as it is now (`content_url`, `deleted_remote`), and that `pull`'s attachment pass depends on the mode
-- [ ] `src/cli/cmd/init_agents.rs`: the dot-folder row and the section rules say a link or image may point at content that is not here, that `jired attachments list KEY --json` says which, and that `jired attachments pull KEY --name FILE` fetches one — true in both modes, so the generated text does not depend on the workspace. The command table there says what `attachments pull` writes and what `attachments prune` deletes, beside `attachments list`, which stays read-only. The agent-docs drift test passes
-- [ ] `README.md`: an Attachments subsection under Commands (the two modes, turning attachless on, fetching one file, freeing space), a paragraph under Configuration, the commands table
-- [ ] `docs/plan/README.md`: this row's status, D5 and D28 as built, the ⚠ items below settled or removed
-- [ ] `CHANGELOG.md` and `Cargo.toml`: the fix under **Fixed** in its patch release; the mode, the flags, the new `--json` fields and `prune` under **Added** in the minor. Nothing is **Breaking**: the default is `lazy` and every existing field and flag keeps its meaning
+- [x] `docs/plan/commands.md`: `attach` / `attachments` rewritten for `list`'s fields, `pull --name/--all/--dry-run`, `prune`; the mode in the configuration section
+- [x] `docs/plan/format-conversion.md` §Attachments: both modes; the example file's attachment line as jired writes it
+- [x] `docs/plan/architecture.md`: the `attachment` table as it is now (`content_url`, `deleted_remote`), and that `pull`'s attachment pass depends on the mode
+- [x] `src/cli/cmd/init_agents.rs`: the dot-folder row and the section rules say a link or image may point at content that is not here, that `jired attachments list KEY --json` says which, and that `jired attachments pull KEY --name FILE` fetches one — true in both modes, so the generated text does not depend on the workspace. The command table there says what `attachments pull` writes and what `attachments prune` deletes, beside `attachments list`, which stays read-only. The agent-docs drift test passes
+- [x] `README.md`: an Attachments subsection under Commands (the two modes, turning attachless on, fetching one file, freeing space), a paragraph under Configuration, the commands table
+- [x] `docs/plan/README.md`: this row's status, D5 and D28 as built, the ⚠ items below settled or removed
+- [x] `CHANGELOG.md` and `Cargo.toml`: the fix under **Fixed** in its patch release; the mode, the flags, the new `--json` fields and `prune` under **Added** in the minor. Nothing is **Breaking**: the default is `lazy` and every existing field and flag keeps its meaning
 - **Done when:** the verification list below passes and no document describes stubs as the only way a workspace holds attachments.
 
 ## Verification
@@ -249,11 +257,12 @@ M8.1's `pending_uploads` change and watch its test plan the upload.
 - **Whether dot-folders are gitignored**, open item 4 in the plan README. An
   attachless workspace has few of them, which may settle it.
 
-## Open `[NEEDS CONFIRMATION]`
+## Decided
 
-1. **Bare `attachments pull` is refused in attachless mode** (M8.5), rather than
-   downloading everything as it does in lazy mode.
-2. **An uploaded file's local copy stays** after a push in attachless mode
-   (M8.6), rather than being removed once the server confirms it. It is the
-   user's file, and `prune` is the way to free it.
-3. **The spelling**: `attachments.mode = "lazy" | "attachless"`.
+The three items left open by the plan were built as recommended:
+
+1. **Bare `attachments pull` is refused in attachless mode** (M8.5): one typo
+   would otherwise undo the mode.
+2. **An uploaded file's local copy stays** after a push (M8.6): it is the
+   user's file, and `prune` frees it.
+3. **The spelling** is `attachments.mode = "lazy" | "attachless"`.

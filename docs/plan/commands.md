@@ -69,7 +69,7 @@ one, and never second-guesses an explicit zone.
 
 **Addressing an issue:** any command that names an issue accepts its key (any
 case) or the path to its file — `jired comment "PROJ-0142. Fix login flow.md"`.
-`fetch`, `pull`, `push`, `diff`, `resolve` and `attachments pull|list` take a
+`fetch`, `pull`, `push`, `diff`, `resolve` and `attachments pull|list|prune` take a
 comma- or space-separated positional list; `--issues` survives on `fetch`/`pull`
 as the same thing spelled as a flag.
 
@@ -106,7 +106,7 @@ deliberately no longer schema-valid.
 ## Commands
 
 ### `jired init`
-`jired init [--url U] [--token T] [--email E] [--auth api-token|pat|basic] [--deployment cloud|datacenter] [--insecure-store] [--project KEY] [--no-pull] [--force] [--no-agents]`
+`jired init [--url U] [--token T] [--email E] [--auth api-token|pat|basic] [--deployment cloud|datacenter] [--insecure-store] [--project KEY] [--no-pull] [--force] [--no-agents] [--attachless]`
 Interactively a three-question wizard — URL, identity, project — and nothing else:
 
 * the URL decides the deployment (`*.atlassian.net`/`*.jira.com` → Cloud, anything
@@ -999,10 +999,55 @@ picker: the TUI is M4 work and nothing in the tree draws one today. Staged like
 `label` across the lot, and the JSON is the same shape:
 `{"schema":"jired/assign/1","assignee":"@[Jane D](jane)","issues":[{"key","file","changed"}],"pushed":false,"push":null}`.
 
-### `jired attach ISSUE FILE…` / `jired attachments pull|list [ISSUES…] [--max-size N]`
+### `jired attach ISSUE FILE…` / `jired attachments pull|list|prune`
 `attach` copies into the dot-folder and stages upload (cap 50 MiB default).
-`attachments pull` replaces stubs with real files (streamed, sha256-verified);
-`attachments list` reports which contents are present. Policy: lazy by default (D5).
+
+What a *pull* leaves in the dot-folder is `attachments.mode` (D5, D28):
+`lazy`, the default, downloads up to `attachments.auto_download_max` and writes
+a `<name>.jiredstub` for the rest; `attachless` makes no attachment request and
+writes neither folder nor stub. The issue file is rendered from the payload
+alone, so it is the same bytes in both modes, and changing the mode cannot
+dirty an issue. `init --attachless` sets the mode before `init`'s own pull.
+
+When the server stops listing an attachment whose content jired wrote — by a
+download, or by an upload it records with the hash of the bytes sent — the row
+stays in `state.db` as a tombstone (`deleted_remote`): between a `fetch` and
+the pull that follows, the copy is not offered for upload, and that pull
+removes it if its bytes still hash to the tombstone's. A copy that differs is
+the user's, and from then on the staged upload it looks like. The stub of an
+attachment the server dropped goes too, and a folder this empties.
+
+`attachments list [ISSUES…]` — offline; per attachment `key`, `id`, `filename`,
+`size`, `mime`, `author`, `created`, `downloaded` and `file` (the content's
+path relative to the workspace, `null` when it is not here). Human output says
+`downloaded`, `stub` or `not downloaded`, and ends with the count and size of
+what is not here.
+JSON: `{"schema":"jired/attachments/1","attachments":[{"key","id","filename","size","mime","author","created","downloaded","file"}]}`.
+
+`attachments pull [ISSUES…|--all] [--name FILE]… [--max-size N] [-n|--dry-run]`
+— every missing file of the issues named; `--name` (a file name or an
+attachment id, repeatable) picks files of exactly one issue, and a name the
+issue does not have is exit 2 listing those it has. With no issue and no
+`--all`, lazy mode means the whole workspace, as it always did; attachless mode
+is exit 2 naming both forms, since the bare form would undo what the mode is
+for. Downloads are sha256-recorded and size-checked, replace any stub, and make
+the folder only once the bytes have arrived. `--dry-run` lists what would be
+fetched and the total, offline and without the lock; `--max-size` skips
+anything larger. With `--name`, a key the workspace does not have is exit 2.
+JSON: `{"schema":"jired/attachments-pull/1","downloaded":[{"key","filename","size","file"}],"skipped":[…],"dry_run":false}`.
+
+`attachments prune [ISSUES…|--all] [-n|--dry-run] [-y]` — frees downloaded
+content. A file goes only when its row is live, has a recorded sha256, and the
+file hashes to it; everything else is kept and listed with a reason: `staged`
+(push would upload it), `changed locally`, `unverified` (no recorded hash: an
+upload from before 0.41, say — remove it by hand and `attachments pull --name`
+fetches the server's copy), `deleted in Jira` (the next pull removes it). Lazy
+mode leaves a stub in place of each removed file — and one under
+`auto_download_max` is downloaded again by the next pull that rewrites its
+issue, as lazy mode does — while attachless mode removes the folder if it ends
+up empty. Lists before it asks; non-interactive without
+`--yes` is exit 7, and no issue and no `--all` is exit 2.
+JSON: `{"schema":"jired/attachments-prune/1","removed":[{"key","filename","size"}],"kept":[{"key","filename","reason"}],"freed":2200000,"dry_run":false}`.
 
 ### `jired open [ISSUE] [--print]`
 Browser via `open` crate; `--print` (and `--json`/non-TTY) prints the URL instead.
@@ -1128,8 +1173,13 @@ snapshot — custom fields
 that disagree with `ignored_custom_fields` (dropped from every file; restored from
 the last snapshot for a file that is still in sync, since after un-ignoring one it
 is the file that would read as having cleared the field), database rows pointing at
-the wrong file, the `.gitignore` block, the generated agent docs and the agent
-permission files.
+the wrong file, attachment folders that disagree with `attachments.mode` (in
+an attachless workspace its stubs are removed, with any folder that leaves
+empty, and the downloaded content left is counted with a pointer to
+`attachments prune`; in a lazy one a stub is written for each attachment with
+neither content nor stub — offline both ways, and content is never touched),
+the `.gitignore` block, the generated agent docs and the agent permission
+files.
 Renaming files re-links the grouping folders automatically; `--regroup` rebuilds them
 even when nothing was renamed and reports what it did under the `groups` check
 (`checks[].regrouped`). Idempotent. Exit 1 when something needs a human.
@@ -1158,7 +1208,10 @@ empty with it. `list` names the file each value came from and `--all` includes
 unset settings with their documentation. `path` prints the file a write would go
 to and `edit` opens it in `$VISUAL`/`$EDITOR`. None of them requires an
 initialized workspace, so `jired config set creds.storage user_config --global`
-works in an empty directory before `init`.
+works in an empty directory before `init`. Setting `attachments.mode` in a
+workspace changes what the next pull does, not what is on disk, so it counts the
+stubs and attachment files already there and names `doctor` and
+`attachments prune` as the way to deal with them.
 
 ### `jired whoami [--refresh]` · `jired projects` · `jired boards [--for-project KEY]` · `jired sprints [--board B] [--all]`
 Flat commands, not a `list` group. Table / JSON. `whoami --refresh` asks the

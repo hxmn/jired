@@ -64,6 +64,9 @@ attachment bytes, and the description endpoint itself).
 - **pull** — fetch → per issue: load *base* (state.db) + *remote* (state.db) +
   *working* (parsed `.md`) → three-way merge → projector writes files/renames/symlinks
   → base advanced to remote. Conflicts abort before any write (default strategy).
+  Then each written issue's dot-folder is settled (jired's copies of dropped
+  attachments and their stubs removed), and in `lazy` mode only, small
+  attachments are downloaded and the rest stubbed (D5, D28).
 - **push** — diff working vs base → op list (D23 order) → `--dry-run` prints it →
   per issue: concurrency check (D8) → execute ops → advance base for *that issue
   only* and rewrite its file (real IDs, new `updated`).
@@ -117,10 +120,13 @@ CREATE TABLE comment (
   base_body TEXT NOT NULL,          -- raw ADF/wiki
   remote_updated TEXT, remote_body TEXT, deleted_remote INTEGER DEFAULT 0
 );
-CREATE TABLE attachment (
-  id TEXT PRIMARY KEY, issue_key TEXT NOT NULL, filename TEXT NOT NULL,
+CREATE TABLE attachment (            -- metadata from every issue payload
+  id TEXT NOT NULL, issue_key TEXT NOT NULL, filename TEXT NOT NULL,
   size INTEGER, mime TEXT, sha256 TEXT, author TEXT, created TEXT,
-  downloaded INTEGER NOT NULL DEFAULT 0
+  content_url TEXT,
+  downloaded INTEGER NOT NULL DEFAULT 0,
+  deleted_remote INTEGER NOT NULL DEFAULT 0, -- tombstone: unlisted, but jired wrote its content
+  PRIMARY KEY (issue_key, id)
 );
 CREATE TABLE raw_block (            -- lossy-region preservation
   id TEXT PRIMARY KEY,              -- short id in <!--jired:raw:ID--> placeholder
