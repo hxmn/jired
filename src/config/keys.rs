@@ -182,13 +182,28 @@ pub const KEYS: &[KeyDef] = &[
         doc: "Never prompt; fail with exit code 7 when a required value is missing",
     },
     KeyDef {
+        key: "attachments.mode",
+        env: "JIRED_ATTACH_MODE",
+        flag: None,
+        sensitivity: Sensitivity::Plain,
+        ask: false,
+        kind: Kind::Enum(&["lazy", "attachless"]),
+        doc: "What a pull keeps of attachment content. lazy: small files are \
+              downloaded, larger ones become a .jiredstub file in the issue's \
+              folder. attachless: nothing is downloaded and no folder or stub \
+              is written; the names and sizes stay in the issue file and \
+              `jired attachments list`, and `jired attachments pull` fetches \
+              content when asked (default lazy)",
+    },
+    KeyDef {
         key: "attachments.auto_download_max",
         env: "JIRED_ATTACH_AUTO_MAX",
         flag: None,
         sensitivity: Sensitivity::Plain,
         ask: false,
         kind: Kind::Bytes,
-        doc: "Attachments up to this size (bytes) are downloaded eagerly on pull",
+        doc: "Attachments up to this size (bytes) are downloaded eagerly on pull, \
+              in lazy mode; attachless mode downloads nothing",
     },
     KeyDef {
         key: "attachments.max_upload",

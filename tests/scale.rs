@@ -22,8 +22,28 @@ use tempfile::TempDir;
 const ISSUES: usize = 2000;
 
 fn generate(dir: &Path, count: usize) {
+    generate_with(dir, count, false)
+}
+
+/// [`generate`], each issue carrying one attachment when `attached` — whose
+/// content the fixture server does not have, so a download is a failure the
+/// pull reports.
+fn generate_with(dir: &Path, count: usize, attached: bool) {
     let mut issues = Vec::with_capacity(count);
     for i in 1..=count {
+        let attachment = if attached {
+            json!([{
+                "id": (50000 + i).to_string(),
+                "filename": format!("screenshot-{i}.png"),
+                "size": 180_000,
+                "mimeType": "image/png",
+                "created": "2026-01-01T09:00:00.000+0000",
+                "author": {"displayName": "Scale User"},
+                "content": format!("https://fixture.invalid/secure/attachment/{i}/s.png")
+            }])
+        } else {
+            json!([])
+        };
         issues.push(json!({
             "id": (10000 + i).to_string(),
             "key": format!("BIG-{i}"),
@@ -60,7 +80,7 @@ fn generate(dir: &Path, count: usize) {
                 },
                 "subtasks": [],
                 "comment": {"comments": []},
-                "attachment": []
+                "attachment": attachment
             }
         }));
     }
@@ -230,5 +250,60 @@ fn a_large_workspace_stays_workable() {
         repull.elapsed < Duration::from_secs_f64(10.0 * ISSUES as f64 / 1000.0),
         "an unchanged pull of {ISSUES} issues took {:.2}s",
         repull.elapsed.as_secs_f64()
+    );
+}
+
+/// An attachless workspace costs no more to pull when every issue has an
+/// attachment than when none has [M8.3]: no request, no folder, no stub.
+#[test]
+#[ignore = "slow: generates thousands of files"]
+fn an_attachless_pull_does_not_grow_with_attachments() {
+    let pull_of = |attached: bool| {
+        let dir = TempDir::new().unwrap();
+        let fixtures: PathBuf = dir.path().join(".fixtures");
+        std::fs::create_dir_all(&fixtures).unwrap();
+        generate_with(&fixtures, ISSUES, attached);
+        run(
+            dir.path(),
+            &fixtures,
+            "init",
+            &["init", "--no-pull", "--attachless"],
+        );
+        let pull = run(dir.path(), &fixtures, "pull (cold)", &["pull"]);
+        (dir, pull)
+    };
+    let (_, bare) = pull_of(false);
+    let (dir, attached) = pull_of(true);
+
+    assert!(
+        // The generated project has no versions, which the pull also warns
+        // about; a download attempt is what this is looking for.
+        attached.doc["warnings"]
+            .as_array()
+            .is_none_or(|w| w.iter().all(|w| !w.to_string().contains("download"))),
+        "{}",
+        attached.doc["warnings"]
+    );
+    let folders = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".BIG-"))
+        .count();
+    assert_eq!(folders, 0, "an attachless pull made attachment folders");
+
+    let per_issue = |t: &Timed| t.elapsed.as_secs_f64() * 1000.0 / ISSUES as f64;
+    println!(
+        "\nattachless pull of {ISSUES} issues: {:.1} ms/issue without attachments, \
+         {:.1} ms/issue with one each",
+        per_issue(&bare),
+        per_issue(&attached)
+    );
+    // Storing the metadata is the whole of the difference; the headroom is
+    // for a noisy machine, not for a request per issue.
+    assert!(
+        attached.elapsed < bare.elapsed * 2,
+        "{:?} with attachments against {:?} without",
+        attached.elapsed,
+        bare.elapsed
     );
 }

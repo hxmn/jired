@@ -352,6 +352,7 @@ pub fn split_list(value: &str) -> Vec<String> {
 /// `init` writes these into the workspace config verbatim, so the file spells
 /// out what jired will do instead of leaving it to a default nobody can see.
 pub const DEFAULTS: &[(&str, &str)] = &[
+    ("attachments.mode", "lazy"),
     ("attachments.auto_download_max", "262144"),
     ("attachments.max_upload", "52428800"),
     ("links.mode", "auto"),

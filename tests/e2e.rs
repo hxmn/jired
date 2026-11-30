@@ -5573,6 +5573,193 @@ fn an_uploaded_file_deleted_in_jira_is_not_uploaded_again() {
     assert!(!plans_an_upload(&ws));
 }
 
+// ---------------------------------------------------------------------------
+// Attachless mode [M8]
+// ---------------------------------------------------------------------------
+
+impl Ws {
+    /// A workspace set up with `init --attachless`, not yet pulled.
+    fn attachless(deployment: Deployment) -> Self {
+        let ws = Ws::of(deployment);
+        ws.json(&["init", "--no-pull", "--attachless"]);
+        ws
+    }
+
+    /// The issue's attachment folder, which an attachless pull never makes.
+    fn attachment_folder(&self) -> PathBuf {
+        let stem = self.issue_file().strip_suffix(".md").unwrap();
+        self.path().join(format!(".{stem}"))
+    }
+
+    /// Serve no attachment bodies at all, so that any download is a failure
+    /// the pull reports.
+    fn serve_no_attachments(&self) {
+        std::fs::remove_dir_all(self.fixtures.join("attachments")).unwrap();
+    }
+}
+
+/// Every `.jiredstub` under the workspace, wherever it is.
+fn stubs_under(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() && !path.ends_with(".fixtures") {
+            found.extend(stubs_under(&path));
+        } else if path.to_string_lossy().ends_with(".jiredstub") {
+            found.push(path);
+        }
+    }
+    found
+}
+
+#[test]
+fn init_writes_the_attachment_mode_into_the_config() {
+    let ws = Ws::new();
+    ws.init();
+    let config = ws.read(".jired/config.toml");
+    let section = &config[config.find("[attachments]").expect("[attachments]")..];
+    assert!(section.contains("mode = \"lazy\""), "{config}");
+
+    let ws = Ws::attachless(Deployment::Cloud);
+    assert!(ws
+        .read(".jired/config.toml")
+        .contains("mode = \"attachless\""));
+    let got = ws.json(&["config", "get", "attachments.mode"]);
+    assert_eq!(got["value"], "attachless");
+    assert_eq!(got["source"], "local-config");
+}
+
+#[test]
+fn an_unknown_attachment_mode_is_refused_naming_both() {
+    let ws = Ws::new();
+    ws.init();
+    let err = ws.json_err(&["config", "set", "attachments.mode", "nope"], 2);
+    let text = err.to_string();
+    assert!(
+        text.contains("lazy") && text.contains("attachless"),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_attachless_pull_fetches_nothing_and_writes_no_folder() {
+    for deployment in [Deployment::Cloud, Deployment::DataCenter] {
+        let ws = Ws::attachless(deployment);
+        ws.serve_no_attachments();
+        let report = ws.json(&["pull"]);
+        assert!(
+            report["warnings"]
+                .as_array()
+                .is_none_or(|w| w.iter().all(|w| !w.to_string().contains("download"))),
+            "a download was tried: {report}"
+        );
+        assert!(!ws.attachment_folder().exists(), "{deployment:?}");
+        assert!(stubs_under(ws.path()).is_empty(), "{deployment:?}");
+        // The issue still says what it has.
+        let text = ws.read(ws.issue_file());
+        let section = &text[text.find("## Attachments").unwrap()..];
+        assert!(
+            section.contains(ws.deployment.attachment()) && section.contains("KiB")
+                || section.contains("MiB"),
+            "{section}"
+        );
+    }
+}
+
+/// The file is rendered from the issue alone, so which mode wrote it does not
+/// show, and switching the mode leaves every issue clean.
+#[test]
+fn the_mode_does_not_change_the_issue_files() {
+    let lazy = Ws::new();
+    lazy.init();
+    lazy.json(&["pull"]);
+    let attachless = Ws::attachless(Deployment::Cloud);
+    attachless.json(&["pull"]);
+
+    let issue_files = |ws: &Ws| -> Vec<(String, String)> {
+        let mut files: Vec<(String, String)> = std::fs::read_dir(ws.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".md") && !n.starts_with(['C', 'A']))
+            .map(|n| (n.clone(), ws.read(&n)))
+            .collect();
+        files.sort();
+        files
+    };
+    let (a, b) = (issue_files(&lazy), issue_files(&attachless));
+    assert!(!a.is_empty());
+    assert_eq!(a.len(), b.len());
+    for ((name, left), (_, right)) in a.iter().zip(&b) {
+        // The fetch stamp differs by when each pull ran, and nothing else may.
+        let strip = |t: &str| {
+            t.lines()
+                .filter(|l| !l.trim_start().starts_with("fetched_at"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(
+            strip(left),
+            strip(right),
+            "{name} differs between the modes"
+        );
+    }
+
+    for mode in ["lazy", "attachless"] {
+        attachless.json(&["config", "set", "attachments.mode", mode]);
+        assert!(attachless.json(&["status"])["dirty"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+    }
+}
+
+#[test]
+fn an_attachless_workspace_uploads_as_any_other() {
+    for deployment in [Deployment::Cloud, Deployment::DataCenter] {
+        let ws = Ws::attachless(deployment);
+        ws.json(&["pull"]);
+        let key = ws.deployment.key();
+        let source = ws.path().join("notes.txt");
+        std::fs::write(&source, b"written offline").unwrap();
+
+        ws.json(&["attach", key, source.to_str().unwrap()]);
+        assert!(ws.json(&["status"])["dirty"]
+            .to_string()
+            .contains("attachments"));
+        let pushed = ws.json(&["push"]);
+        assert!(pushed["results"][0]["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["kind"] == "upload_attachment" && o["status"] == "done"));
+
+        let entries: Vec<String> = std::fs::read_dir(ws.attachment_folder())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, ["notes.txt"], "{deployment:?}");
+        let listed = ws.json(&["attachments", "list", key]);
+        for entry in listed["attachments"].as_array().unwrap() {
+            assert_eq!(
+                entry["downloaded"],
+                entry["filename"] == "notes.txt",
+                "{entry}"
+            );
+        }
+
+        // The server moves on; the next pull still writes no stub.
+        ws.mutate_remote(key, |i| i["fields"]["labels"] = json!(["moved"]));
+        ws.json(&["pull"]);
+        assert!(stubs_under(ws.path()).is_empty(), "{deployment:?}");
+        assert!(!plans_an_upload(&ws));
+    }
+}
+
 #[test]
 fn attach_stages_a_file_that_push_uploads() {
     let ws = Ws::new();

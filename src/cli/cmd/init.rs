@@ -54,6 +54,11 @@ pub struct InitArgs {
     #[arg(long)]
     pub no_agents: bool,
 
+    /// Keep attachment metadata only: no pull downloads content or writes a
+    /// stub (sets attachments.mode = attachless)
+    #[arg(long)]
+    pub attachless: bool,
+
     #[command(flatten)]
     pub conn: crate::cli::ConnectionArgs,
 }
@@ -252,6 +257,11 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     // with the setting unset that is the only place the answer is written down,
     // and `doctor` compares against it later.
     cfg.set_documented("creds.storage", account.secret_location().as_str())?;
+    // Here rather than with `config set` afterwards: `init` pulls, and a pull
+    // that has already downloaded is what the setting exists to prevent.
+    if args.attachless {
+        cfg.set_documented("attachments.mode", "attachless")?;
+    }
     // Everything else lands at its default, spelled out and commented, so the
     // file is the whole picture rather than a fragment plus hidden behaviour.
     for (key, value) in crate::config::DEFAULTS {
@@ -274,6 +284,9 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     }
     if let Some(p) = &project {
         ctx.resolver.set_resolved("workspace.project", p);
+    }
+    if args.attachless {
+        ctx.resolver.set_resolved("attachments.mode", "attachless");
     }
 
     let gitignore_updated = ctx.workspace.ensure_gitignore()?;

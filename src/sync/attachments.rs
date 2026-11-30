@@ -1,15 +1,48 @@
-//! Attachment files [M3.3].
+//! Attachment files [M3.3, M8].
 //!
 //! Downloads are lazy by default (decision D5): a workspace of ten thousand
 //! issues would otherwise pull gigabytes nobody asked for. Anything above the
 //! threshold is represented by a small stub file recording what it is and how
 //! to fetch it, so the folder still shows the truth about what the issue has.
+//!
+//! An attachless workspace (D28) goes further and has a pull write nothing
+//! here at all: the metadata every issue payload carries is in `state.db` and
+//! in the file's `## Attachments`, and content comes only from
+//! `jired attachments pull`. The issue file does not depend on which, so the
+//! mode can change without an issue reading as edited.
 
 use crate::api::{JiraApi, RemoteAttachment};
 use crate::error::{JiredError, Result};
 use crate::store::state::{StateStore, Tombstone};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+/// What a pull keeps of attachment content: `attachments.mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Small files downloaded, the rest stubbed (D5).
+    Lazy,
+    /// Nothing downloaded, no folder or stub written (D28).
+    Attachless,
+}
+
+impl Mode {
+    /// The one reader of the setting, so that no second call site spells it.
+    pub fn from_resolver(resolver: &mut crate::config::Resolver) -> Result<Self> {
+        let value = resolver
+            .get_value("attachments.mode")?
+            .unwrap_or_else(|| "lazy".into());
+        // Checked here too, not only by `config set`: an environment variable
+        // or a hand-edited file never went through it, and an unknown mode
+        // read as lazy would download what the user meant to keep out.
+        Ok(
+            match crate::config::keys::canonicalize("attachments.mode", &value)?.as_str() {
+                "attachless" => Mode::Attachless,
+                _ => Mode::Lazy,
+            },
+        )
+    }
+}
 
 /// Suffix marking a placeholder for content that has not been downloaded.
 pub const STUB_SUFFIX: &str = ".jiredstub";
@@ -40,6 +73,16 @@ impl Stub {
 
 pub fn stub_path(dir: &Path, filename: &str) -> PathBuf {
     dir.join(format!("{filename}{STUB_SUFFIX}"))
+}
+
+/// Write the stub that stands for `a` until its content is fetched.
+pub fn write_stub(dir: &Path, a: &RemoteAttachment) -> Result<()> {
+    std::fs::create_dir_all(dir).map_err(crate::error::io_ctx("create", dir))?;
+    crate::workspace::write_atomic(
+        &stub_path(dir, &a.filename),
+        format!("{}\n", serde_json::to_string_pretty(&Stub::of(a))?),
+    )?;
+    Ok(())
 }
 
 /// Materialise an issue's attachment folder.
@@ -85,10 +128,7 @@ pub fn sync_folder(
             }
         }
         if !stub.exists() {
-            crate::workspace::write_atomic(
-                &stub,
-                format!("{}\n", serde_json::to_string_pretty(&Stub::of(a))?),
-            )?;
+            write_stub(dir, a)?;
         }
     }
     Ok(downloaded)

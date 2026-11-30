@@ -613,8 +613,10 @@ pub fn run_scoped(
     }
 
     // Attachment content is fetched only when the network is already in play,
-    // so a `--no-fetch` pull stays offline.
-    if !args.no_fetch && !attachment_folders.is_empty() {
+    // so a `--no-fetch` pull stays offline, and never in an attachless
+    // workspace, which asked for no request, no folder and no stub.
+    let mode = attachments::Mode::from_resolver(&mut ctx.resolver)?;
+    if !args.no_fetch && mode == attachments::Mode::Lazy && !attachment_folders.is_empty() {
         let auto_max = ctx
             .resolver
             .get_u64("attachments.auto_download_max")?
