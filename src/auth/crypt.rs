@@ -109,10 +109,15 @@ pub fn open(ciphertext: &[u8], kdf_json: &str, passphrase: &str) -> Result<Vec<u
         )));
     }
     let key = derive(passphrase, &params)?;
-    let nonce = hex::decode(&params.nonce).map_err(|_| {
-        JiredError::auth("the stored credential is damaged (malformed nonce)")
-            .with_hint("run `jired init --force` to store it again")
-    })?;
+    // Hex of the wrong length is as damaged as text that is not hex, and
+    // `XNonce::from_slice` panics on it rather than saying so.
+    let nonce = hex::decode(&params.nonce)
+        .ok()
+        .filter(|nonce| nonce.len() == NONCE_LEN)
+        .ok_or_else(|| {
+            JiredError::auth("the stored credential is damaged (malformed nonce)")
+                .with_hint("run `jired init --force` to store it again")
+        })?;
     let cipher = XChaCha20Poly1305::new(key.as_ref().into());
     cipher
         .decrypt(XNonce::from_slice(&nonce), ciphertext)
@@ -158,6 +163,20 @@ mod tests {
         let (mut blob, kdf) = seal(b"my-token", "pw").unwrap();
         blob[0] ^= 0xff;
         assert!(open(&blob, &kdf, "pw").is_err());
+    }
+
+    /// The nonce is read back from a file anyone can edit. One cut short used
+    /// to panic inside the cipher instead of naming the file as damaged.
+    #[test]
+    fn a_nonce_of_the_wrong_length_is_a_damaged_credential_not_a_panic() {
+        let (blob, kdf) = seal(b"my-token", "pw").unwrap();
+        let mut params: KdfParams = serde_json::from_str(&kdf).unwrap();
+        params.nonce.truncate(NONCE_LEN);
+        let kdf = serde_json::to_string(&params).unwrap();
+
+        let err = open(&blob, &kdf, "pw").unwrap_err();
+        assert_eq!(err.exit_code().as_i32(), 3);
+        assert!(err.message.contains("malformed nonce"), "{}", err.message);
     }
 
     #[test]
