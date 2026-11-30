@@ -8,6 +8,31 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.40.0] — 2026-11-30
+
+### Added
+
+- `jired pull` names each issue by its summary beside its key, on every line
+  that lists one — new, updated, gone, conflicting, decided and failed:
+
+  ```
+    new       PROJ-150  Rotate IdP certificate
+    updated   PROJ-142  Fix login flow
+                status             In Progress → In Review
+  ```
+
+  The keys are padded so the summaries start in one column. `--json` carries
+  it as `summary` on each entry of `created`, `updated`, `deleted`,
+  `conflicts`, `decided` and `failed`. It is the server's summary as of the
+  pull, so an issue renamed there goes by its new name; `null` for an issue
+  whose snapshot holds none.
+
+### Changed
+
+- A failed issue's error is on the line beneath it in `jired pull`'s output,
+  as a field's change is, rather than after the key, where it would have run
+  on from the summary.
+
 ## [0.39.23] — 2026-11-30
 
 ### Fixed
