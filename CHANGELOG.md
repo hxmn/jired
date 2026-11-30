@@ -8,6 +8,20 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.40.1] — 2026-11-30
+
+### Fixed
+
+- **An attachment deleted in Jira is no longer uploaded back.** Once Jira
+  dropped an attachment jired had downloaded, the copy in the issue's folder
+  read as a file you had added: `pull` reported the issue as locally edited
+  and the next `push` uploaded it again. That copy is now removed by the
+  pull, and between a `fetch` and that pull it is not offered for upload. The
+  same holds for a file jired uploaded itself. A copy you changed is kept,
+  and offered for upload as any file you add is.
+- **The stub of a deleted attachment goes**, and with it a folder that held
+  nothing else.
+
 ## [0.40.0] — 2026-11-30
 
 ### Added
