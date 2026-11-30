@@ -119,6 +119,16 @@ pub const DELETE_FAVOURITE_FILTER: Route = Route {
     query: &[],
 };
 
+/// One user by account id. Data Center's takes a `username` instead; see
+/// [`crate::api::datacenter::routes::GET_USER`].
+pub const GET_USER: Route = Route {
+    id: "getUser",
+    method: "GET",
+    module: Module::Api,
+    path: "user",
+    query: &["accountId"],
+};
+
 /// Where Atlassian publishes the Cloud OpenAPI document.
 ///
 /// Named here so the error a Cloud user gets can point at it, not fetched: it

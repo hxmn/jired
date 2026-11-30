@@ -378,14 +378,33 @@ pub trait Filters: Send + Sync {
     async fn delete_filter_share(&self, id: &str, permission_id: &str) -> Result<()>;
 }
 
+/// Permission schemes: who may do what in a project.
+#[async_trait]
+pub trait Permissions: Send + Sync {
+    /// The scheme a project is assigned, with its grants.
+    async fn permission_scheme(&self, project: &str) -> Result<PermissionScheme>;
+
+    /// Every permission the instance defines, global ones included.
+    async fn permission_catalog(&self) -> Result<Vec<PermissionDef>>;
+
+    async fn project_roles(&self, project: &str) -> Result<Vec<ProjectRole>>;
+
+    /// The group of exactly this name, if there is one.
+    async fn find_group(&self, name: &str) -> Result<Option<GroupRef>>;
+
+    /// One user by the id the deployment names people by: a username on Data
+    /// Center, an account id on Cloud.
+    async fn find_user(&self, id: &str) -> Result<Option<HolderUser>>;
+}
+
 /// All of Jira, as the engine holds it.
 ///
 /// Split into the parts above so a function that needs one can say so, and a
 /// double written for a test covers only the part its subject uses; anything
 /// that implements every part is a `JiraApi`, with nothing more to write.
-pub trait JiraApi: Server + Users + Issues + Agile + Projects + Filters {}
+pub trait JiraApi: Server + Users + Issues + Agile + Projects + Filters + Permissions {}
 
-impl<T: Server + Users + Issues + Agile + Projects + Filters + ?Sized> JiraApi for T {}
+impl<T: Server + Users + Issues + Agile + Projects + Filters + Permissions + ?Sized> JiraApi for T {}
 
 /// Walk every page of a search, respecting both pagination styles.
 ///

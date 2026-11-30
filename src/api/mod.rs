@@ -17,14 +17,15 @@ pub mod http;
 pub(crate) mod loopback;
 pub mod model;
 pub mod normalize;
+pub mod permissions;
 pub mod rest;
 pub mod scrub;
 pub mod tls;
 pub mod wire;
 
 pub use client::{
-    Agile, ApiSpec, FieldSet, Filters, Issues, JiraApi, Projects, SearchPage, SearchQuery, Server,
-    SpecModule, UserScope, Users,
+    Agile, ApiSpec, FieldSet, Filters, Issues, JiraApi, Permissions, Projects, SearchPage,
+    SearchQuery, Server, SpecModule, UserScope, Users,
 };
 pub use http::TlsOptions;
 pub use model::*;

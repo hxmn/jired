@@ -253,7 +253,7 @@ fn share_from_json(v: &Value) -> Option<SharePermission> {
     })
 }
 
-fn id_of(v: &Value) -> Option<String> {
+pub(crate) fn id_of(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),

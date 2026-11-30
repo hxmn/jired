@@ -14,15 +14,15 @@
 //! [`crate::api::cloud`].
 
 use crate::api::client::{
-    Agile, ApiSpec, FieldSet, Filters, Issues, Projects, SearchPage, SearchQuery, Server,
-    SpecModule, UserScope, Users,
+    Agile, ApiSpec, FieldSet, Filters, Issues, Permissions, Projects, SearchPage, SearchQuery,
+    Server, SpecModule, UserScope, Users,
 };
 use crate::api::datacenter::routes::{self, Module, Route};
 use crate::api::http::HttpClient;
 use crate::api::model::*;
 use crate::api::normalize::{self, FieldMap};
 use crate::api::wire;
-use crate::api::{filter, Deployment, Markup};
+use crate::api::{filter, permissions, Deployment, Markup};
 use crate::error::{JiredError, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -1417,6 +1417,64 @@ impl Filters for Rest {
         self.send(&filter::remove_share(self.deployment, id, permission_id))
             .await?;
         Ok(())
+    }
+}
+
+#[async_trait]
+impl Permissions for Rest {
+    async fn permission_scheme(&self, project: &str) -> Result<PermissionScheme> {
+        let v = self
+            .get(
+                &routes::PROJECT_PERMISSION_SCHEME,
+                &[("projectKeyOrId", project)],
+                &[("expand", permissions::EXPAND)],
+            )
+            .await?;
+        permissions::scheme_from_json(&v).ok_or_else(|| {
+            JiredError::generic(format!(
+                "the permission scheme of {project} came back in a shape jired cannot read"
+            ))
+            .with_detail("response", v)
+        })
+    }
+
+    async fn permission_catalog(&self) -> Result<Vec<PermissionDef>> {
+        let v = self.get(&routes::ALL_PERMISSIONS, &[], &[]).await?;
+        Ok(permissions::catalog_from_json(&v))
+    }
+
+    async fn project_roles(&self, project: &str) -> Result<Vec<ProjectRole>> {
+        let v = self
+            .get(&routes::PROJECT_ROLES, &[("projectIdOrKey", project)], &[])
+            .await?;
+        Ok(permissions::roles_from_json(&v))
+    }
+
+    /// The picker matches on part of a name; the question is the whole one.
+    async fn find_group(&self, name: &str) -> Result<Option<GroupRef>> {
+        let v = self
+            .get(
+                &routes::FIND_GROUPS,
+                &[],
+                &[("query", name), ("maxResults", "50")],
+            )
+            .await?;
+        Ok(permissions::groups_from_json(&v)
+            .into_iter()
+            .find(|g| g.name.eq_ignore_ascii_case(name)))
+    }
+
+    /// A user who does not exist is an answer, not an error: the 404 says so.
+    async fn find_user(&self, id: &str) -> Result<Option<HolderUser>> {
+        let url = match self.deployment {
+            Deployment::DataCenter => self.url(&routes::GET_USER, &[], &[("username", id)]),
+            Deployment::Cloud => self.url(&crate::api::cloud::GET_USER, &[], &[("accountId", id)]),
+        };
+        match self.http.get_json(&url).await {
+            Ok(v) => Ok(permissions::user_from_json(&v)),
+            Err(e) if e.details.get("status").and_then(Value::as_u64) == Some(404) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 }
 

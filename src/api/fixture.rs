@@ -9,8 +9,8 @@
 //! Set `JIRED_FIXTURES=<dir>` to activate it for any command.
 
 use crate::api::client::{
-    Agile, ApiSpec, Filters, Issues, Projects, SearchPage, SearchQuery, Server, SpecModule,
-    UserScope, Users,
+    Agile, ApiSpec, Filters, Issues, Permissions, Projects, SearchPage, SearchQuery, Server,
+    SpecModule, UserScope, Users,
 };
 use crate::api::model::*;
 use crate::api::normalize::{self, FieldMap};
@@ -1928,6 +1928,88 @@ impl Filters for FixtureClient {
             id,
             permission_id,
         ))
+    }
+}
+
+/// What a recording without the scheme files answers: the account may not
+/// read them, which is what most accounts are told. The shared fixtures record
+/// none, so every test that does not ask for a scheme pulls without one.
+fn scheme_refused(file: &str) -> JiredError {
+    JiredError::auth(format!(
+        "{file} was not recorded: the account may not read the permission scheme (HTTP 403)"
+    ))
+    .with_detail("status", 403)
+    .with_hint(FIXTURE_HINT)
+}
+
+impl FixtureClient {
+    /// The groups on record, written as names (Data Center) or as `{name, id}`
+    /// (Cloud).
+    fn stored_groups(&self) -> Vec<GroupRef> {
+        read_json(&self.dir, "groups.json")
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|g| match g {
+                Value::String(name) => Some(GroupRef {
+                    name: name.clone(),
+                    id: None,
+                }),
+                other => Some(GroupRef {
+                    name: other.get("name")?.as_str()?.to_string(),
+                    id: other.get("id").and_then(Value::as_str).map(str::to_string),
+                }),
+            })
+            .collect()
+    }
+
+    /// The people a `user` holder can name: `{id, key, display_name}`.
+    fn stored_holder_users(&self) -> Vec<HolderUser> {
+        read_json(&self.dir, "permission-users.json")
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|u| {
+                let field = |name: &str| u.get(name).and_then(Value::as_str).map(str::to_string);
+                Some(HolderUser {
+                    id: field("id")?,
+                    key: field("key"),
+                    display_name: field("display_name"),
+                })
+            })
+            .collect()
+    }
+}
+
+#[async_trait]
+impl Permissions for FixtureClient {
+    async fn permission_scheme(&self, _project: &str) -> Result<PermissionScheme> {
+        let v = read_json(&self.dir, "permissionscheme.json")
+            .ok_or_else(|| scheme_refused("permissionscheme.json"))?;
+        crate::api::permissions::scheme_from_json(&v)
+            .ok_or_else(|| JiredError::usage("permissionscheme.json is not a scheme"))
+    }
+
+    async fn permission_catalog(&self) -> Result<Vec<PermissionDef>> {
+        let v = read_json(&self.dir, "permissions.json")
+            .ok_or_else(|| scheme_refused("permissions.json"))?;
+        Ok(crate::api::permissions::catalog_from_json(&v))
+    }
+
+    async fn project_roles(&self, _project: &str) -> Result<Vec<ProjectRole>> {
+        let v = read_json(&self.dir, "roles.json").ok_or_else(|| scheme_refused("roles.json"))?;
+        Ok(crate::api::permissions::roles_from_json(&v))
+    }
+
+    async fn find_group(&self, name: &str) -> Result<Option<GroupRef>> {
+        Ok(self
+            .stored_groups()
+            .into_iter()
+            .find(|g| g.name.eq_ignore_ascii_case(name)))
+    }
+
+    async fn find_user(&self, id: &str) -> Result<Option<HolderUser>> {
+        Ok(self.stored_holder_users().into_iter().find(|u| u.id == id))
     }
 }
 

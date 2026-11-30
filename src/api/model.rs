@@ -455,6 +455,90 @@ pub enum FilterListing<'a> {
     Named(&'a str),
 }
 
+/// The permission scheme a project is assigned: which holders each project
+/// permission is granted to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionScheme {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub grants: Vec<PermissionGrant>,
+    /// The payload as the server sent it: what the snapshot keeps, so a later
+    /// version of jired can read more out of it than this one did.
+    pub raw: serde_json::Value,
+}
+
+/// One permission granted to one holder, under the id the server gave it —
+/// the id a revoke has to name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionGrant {
+    pub id: String,
+    pub permission: String,
+    pub holder: PermissionHolder,
+}
+
+/// Who a grant is for, as the server describes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionHolder {
+    /// The server's `type`, verbatim: one jired has never heard of round-trips.
+    pub kind: String,
+    /// As the wire has it: a role's id, a user's key, a group's name.
+    pub parameter: Option<String>,
+    /// What a person calls it, where that is not `parameter`: the role's name,
+    /// the username. The file spells a holder by this.
+    pub name: Option<String>,
+    /// For a comment beside the holder only: a user's display name, a custom
+    /// field's name.
+    pub label: Option<String>,
+}
+
+impl PermissionHolder {
+    /// The file's spelling: `kind`, or `kind:<name, else parameter>`.
+    pub fn spelling(&self) -> String {
+        match self.name.as_deref().or(self.parameter.as_deref()) {
+            Some(p) if !p.is_empty() => format!("{}:{p}", self.kind),
+            _ => self.kind.clone(),
+        }
+    }
+}
+
+/// One permission the instance defines.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PermissionDef {
+    pub key: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// A project permission, which a scheme grants; `false` for a global one,
+    /// which no scheme can.
+    pub project: bool,
+}
+
+/// A project role: what a `projectRole` holder names by id on the wire.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectRole {
+    pub id: String,
+    pub name: String,
+}
+
+/// A group, with the id Cloud also names it by.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupRef {
+    pub name: String,
+    pub id: Option<String>,
+}
+
+/// A user as a `user` holder needs them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HolderUser {
+    /// What the file names them by: the username on Data Center, the account
+    /// id on Cloud.
+    pub id: String,
+    /// Data Center's user key, which is what a grant stores; `None` on Cloud.
+    pub key: Option<String>,
+    pub display_name: Option<String>,
+}
+
 /// A day as Jira writes a version's dates: `2026-10-29`.
 pub fn format_day(day: &NaiveDate) -> String {
     day.format("%Y-%m-%d").to_string()

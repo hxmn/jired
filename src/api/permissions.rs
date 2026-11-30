@@ -1,0 +1,286 @@
+//! Permission schemes: reading one, and the calls that change its grants.
+//!
+//! Laid out as [`crate::api::filter`] is: the payload parsers and the planned
+//! calls live here, shared by the REST client and the fixture one, so a dry
+//! run prints the very request a push then sends.
+//!
+//! The parsers are tolerant on purpose. Ids arrive as numbers on one version
+//! and strings on another, and the expanded halves of a holder — the role's
+//! name, the user's display name — are there only when `expand` was honoured.
+//! A holder that comes back bare still has its `parameter`, and is spelled by
+//! that.
+
+use crate::api::filter::id_of;
+use crate::api::model::{
+    GroupRef, HolderUser, PermissionDef, PermissionGrant, PermissionHolder, PermissionScheme,
+    ProjectRole,
+};
+use serde_json::Value;
+
+/// What a scheme is read with: the grants' holders expanded, so a role comes
+/// with its name and a user with theirs.
+pub const EXPAND: &str = "all";
+
+fn text(v: Option<&Value>) -> Option<String> {
+    v.and_then(|v| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    })
+    .filter(|s| !s.trim().is_empty())
+}
+
+/// The scheme a project is assigned, out of `…/permissionscheme?expand=all`.
+pub fn scheme_from_json(v: &Value) -> Option<PermissionScheme> {
+    let grants = v
+        .get("permissions")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(grant_from_json).collect())
+        .unwrap_or_default();
+    Some(PermissionScheme {
+        id: id_of(v.get("id")?)?,
+        name: text(v.get("name")).unwrap_or_default(),
+        description: text(v.get("description")),
+        grants,
+        raw: v.clone(),
+    })
+}
+
+fn grant_from_json(v: &Value) -> Option<PermissionGrant> {
+    let holder = v.get("holder")?;
+    let kind = holder.get("type")?.as_str()?.to_string();
+    let parameter = text(holder.get("parameter")).or_else(|| text(holder.get("value")));
+    let name = match kind.as_str() {
+        "projectRole" => text(holder.pointer("/projectRole/name")),
+        "group" => text(holder.pointer("/group/name")),
+        "user" => {
+            text(holder.pointer("/user/name")).or_else(|| text(holder.pointer("/user/accountId")))
+        }
+        _ => None,
+    };
+    let label = match kind.as_str() {
+        "user" => text(holder.pointer("/user/displayName")),
+        "userCustomField" | "groupCustomField" => text(holder.pointer("/field/name")),
+        _ => None,
+    };
+    Some(PermissionGrant {
+        id: v.get("id").and_then(id_of).unwrap_or_default(),
+        permission: v.get("permission")?.as_str()?.to_string(),
+        holder: PermissionHolder {
+            kind,
+            parameter,
+            name,
+            label,
+        },
+    })
+}
+
+/// Every permission the instance defines, sorted by key, out of `permissions`.
+///
+/// A permission whose `type` is absent counts as a project one: an older
+/// server that does not say is more likely listing what a scheme can grant
+/// than not, and wrongly hiding one would make its grants unwritable.
+pub fn catalog_from_json(v: &Value) -> Vec<PermissionDef> {
+    let Some(map) = v.get("permissions").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PermissionDef> = map
+        .iter()
+        .map(|(key, def)| PermissionDef {
+            key: text(def.get("key")).unwrap_or_else(|| key.clone()),
+            name: text(def.get("name")).unwrap_or_else(|| key.clone()),
+            description: text(def.get("description")),
+            project: def
+                .get("type")
+                .and_then(Value::as_str)
+                .is_none_or(|t| t.eq_ignore_ascii_case("PROJECT")),
+        })
+        .collect();
+    out.sort_by(|a, b| a.key.cmp(&b.key));
+    out
+}
+
+/// A project's roles, out of `project/{key}/role`: an object of role name to
+/// the role's URL, whose last segment is its id.
+pub fn roles_from_json(v: &Value) -> Vec<ProjectRole> {
+    let Some(map) = v.as_object() else {
+        return Vec::new();
+    };
+    map.iter()
+        .filter_map(|(name, url)| {
+            let id = url.as_str()?.trim_end_matches('/').rsplit('/').next()?;
+            (!id.is_empty()).then(|| ProjectRole {
+                id: id.to_string(),
+                name: name.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The groups a picker search found.
+pub fn groups_from_json(v: &Value) -> Vec<GroupRef> {
+    v.get("groups")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|g| {
+                    Some(GroupRef {
+                        name: text(g.get("name"))?,
+                        id: text(g.get("groupId")),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// One user, from either deployment's `user` lookup.
+pub fn user_from_json(v: &Value) -> Option<HolderUser> {
+    Some(HolderUser {
+        id: text(v.get("name")).or_else(|| text(v.get("accountId")))?,
+        key: text(v.get("key")),
+        display_name: text(v.get("displayName")),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn data_center_scheme() -> Value {
+        json!({
+            "id": 10000,
+            "name": "Default software scheme",
+            "description": "The scheme new software projects are given.",
+            "permissions": [
+                {"id": 10004, "permission": "ADMINISTER_PROJECTS",
+                 "holder": {"type": "projectRole", "parameter": "10002",
+                            "projectRole": {"id": 10002, "name": "Administrators"}}},
+                {"id": 10005, "permission": "ASSIGNABLE_USER",
+                 "holder": {"type": "user", "parameter": "JIRAUSER10101",
+                            "user": {"name": "jane", "key": "JIRAUSER10101", "displayName": "Jane D"}}},
+                {"id": 10006, "permission": "EDIT_ISSUES",
+                 "holder": {"type": "group", "parameter": "dc-ops", "group": {"name": "dc-ops"}}},
+                {"id": 10007, "permission": "EDIT_ISSUES", "holder": {"type": "reporter"}},
+                {"id": 10008, "permission": "BROWSE_PROJECTS",
+                 "holder": {"type": "applicationRole", "parameter": "jira-software"}}
+            ]
+        })
+    }
+
+    #[test]
+    fn a_data_center_scheme_is_spelled_by_names() {
+        let s = scheme_from_json(&data_center_scheme()).unwrap();
+        assert_eq!(s.id, "10000");
+        assert_eq!(s.name, "Default software scheme");
+        let spelled: Vec<(String, String)> = s
+            .grants
+            .iter()
+            .map(|g| (g.permission.clone(), g.holder.spelling()))
+            .collect();
+        assert_eq!(
+            spelled,
+            [
+                ("ADMINISTER_PROJECTS", "projectRole:Administrators"),
+                ("ASSIGNABLE_USER", "user:jane"),
+                ("EDIT_ISSUES", "group:dc-ops"),
+                ("EDIT_ISSUES", "reporter"),
+                ("BROWSE_PROJECTS", "applicationRole:jira-software"),
+            ]
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+        );
+        assert_eq!(s.grants[1].holder.label.as_deref(), Some("Jane D"));
+        assert_eq!(
+            s.grants[1].holder.parameter.as_deref(),
+            Some("JIRAUSER10101")
+        );
+        assert_eq!(s.grants[0].id, "10004");
+    }
+
+    #[test]
+    fn a_cloud_scheme_names_a_user_by_account_id() {
+        let s = scheme_from_json(&json!({
+            "id": "10000", "name": "Default",
+            "permissions": [
+                {"id": "1", "permission": "ASSIGNABLE_USER",
+                 "holder": {"type": "user", "parameter": "5b10a2ilya", "value": "5b10a2ilya",
+                            "user": {"accountId": "5b10a2ilya", "displayName": "Ilya A"}}},
+                {"id": "2", "permission": "EDIT_ISSUES",
+                 "holder": {"type": "group", "parameter": "dc-ops", "value": "g-1"}}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(s.grants[0].holder.spelling(), "user:5b10a2ilya");
+        assert_eq!(s.grants[0].holder.label.as_deref(), Some("Ilya A"));
+        // Not expanded: the parameter is what there is to go by.
+        assert_eq!(s.grants[1].holder.spelling(), "group:dc-ops");
+    }
+
+    #[test]
+    fn an_unexpanded_holder_falls_back_to_its_parameter() {
+        let s = scheme_from_json(&json!({
+            "id": 1, "name": "S",
+            "permissions": [
+                {"id": 3, "permission": "BROWSE_PROJECTS",
+                 "holder": {"type": "projectRole", "parameter": "10001"}},
+                {"id": 4, "permission": "BROWSE_PROJECTS", "holder": {"type": "anyone"}},
+                {"id": 5, "permission": "BROWSE_PROJECTS"}
+            ]
+        }))
+        .unwrap();
+        let spelled: Vec<String> = s.grants.iter().map(|g| g.holder.spelling()).collect();
+        assert_eq!(spelled, ["projectRole:10001", "anyone"]);
+    }
+
+    #[test]
+    fn the_catalog_tells_project_permissions_from_global_ones() {
+        let defs = catalog_from_json(&json!({"permissions": {
+            "BROWSE_PROJECTS": {"key": "BROWSE_PROJECTS", "name": "Browse Projects", "type": "PROJECT"},
+            "ADMINISTER": {"key": "ADMINISTER", "name": "Jira Administrators", "type": "GLOBAL"},
+            "OLD": {"name": "Old"}
+        }}));
+        let keys: Vec<(&str, bool)> = defs.iter().map(|d| (d.key.as_str(), d.project)).collect();
+        assert_eq!(
+            keys,
+            [
+                ("ADMINISTER", false),
+                ("BROWSE_PROJECTS", true),
+                ("OLD", true)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_role_takes_its_id_from_its_url() {
+        let roles = roles_from_json(&json!({
+            "Developers": "https://jira.corp.example/jira/rest/api/2/project/10200/role/10001",
+        }));
+        assert_eq!(
+            roles,
+            [ProjectRole {
+                id: "10001".into(),
+                name: "Developers".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn groups_and_users_parse_on_either_deployment() {
+        let groups = groups_from_json(
+            &json!({"groups": [{"name": "qa", "groupId": "g-2"}, {"name": "ops"}]}),
+        );
+        assert_eq!(groups[0].id.as_deref(), Some("g-2"));
+        assert_eq!(groups[1].id, None);
+        let dc = user_from_json(
+            &json!({"name": "jane", "key": "JIRAUSER10101", "displayName": "Jane D"}),
+        )
+        .unwrap();
+        assert_eq!(
+            (dc.id.as_str(), dc.key.as_deref()),
+            ("jane", Some("JIRAUSER10101"))
+        );
+        let cloud = user_from_json(&json!({"accountId": "5b10a2ilya"})).unwrap();
+        assert_eq!((cloud.id.as_str(), cloud.key), ("5b10a2ilya", None));
+    }
+}

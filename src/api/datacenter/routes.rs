@@ -240,6 +240,65 @@ route!(
     "filter/{id}/permission/{permission-id}",
 );
 
+// ---- Permission schemes ----------------------------------------------------
+//
+// Who may do what in a project. The scheme is read through the project, since
+// that is the one a workspace knows; the grants are written through the scheme,
+// since that is what holds them — and a scheme can be shared, so writing one
+// changes every project that uses it.
+
+route!(
+    PROJECT_PERMISSION_SCHEME,
+    "getAssignedPermissionScheme",
+    "GET",
+    Api,
+    "project/{projectKeyOrId}/permissionscheme",
+    "expand",
+);
+route!(
+    /// Every permission the instance defines, global ones too, by key: what a
+    /// permission in the file is checked against and named by.
+    ALL_PERMISSIONS,
+    "getAllPermissions",
+    "GET",
+    Api,
+    "permissions",
+);
+route!(
+    /// The project's roles by name, each with a URL ending in its id: a grant
+    /// names a role by id, the file by name.
+    PROJECT_ROLES,
+    "getProjectRoles",
+    "GET",
+    Api,
+    "project/{projectIdOrKey}/role",
+);
+route!(
+    /// Groups by part of a name. There is no lookup by exact name that every
+    /// account may call, so the exact match is picked out of the answer.
+    FIND_GROUPS,
+    "findGroups",
+    "GET",
+    Api,
+    "groups/picker",
+    "query",
+    "exclude",
+    "maxResults",
+    "userName",
+);
+route!(
+    /// One user by username: a grant stores the user *key*, which is not what
+    /// anybody types.
+    GET_USER,
+    "getUser",
+    "GET",
+    Api,
+    "user",
+    "username",
+    "key",
+    "includeDeleted",
+);
+
 route!(
     /// Search is a POST because a JQL naming a few dozen issue keys does not fit in
     /// a query string, and `fetch` builds exactly that.
@@ -611,6 +670,11 @@ pub const ALL: &[&Route] = &[
     &FAVOURITE_FILTERS,
     &ADD_FILTER_SHARE,
     &DELETE_FILTER_SHARE,
+    &PROJECT_PERMISSION_SCHEME,
+    &ALL_PERMISSIONS,
+    &PROJECT_ROLES,
+    &FIND_GROUPS,
+    &GET_USER,
     &SEARCH,
     &GET_ISSUE,
     &EDIT_ISSUE,
@@ -760,6 +824,10 @@ mod tests {
             "getFavouriteFilters",
             "addSharePermission",
             "deleteSharePermission",
+            "getAssignedPermissionScheme",
+            "getAllPermissions",
+            "getProjectRoles",
+            "findGroups",
             "searchUsingSearchRequest",
             "getIssue",
             "editIssue",
@@ -802,7 +870,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 55, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 60, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).
