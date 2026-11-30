@@ -179,6 +179,25 @@ mod tests {
         assert!(err.message.contains("malformed nonce"), "{}", err.message);
     }
 
+    /// Sealed by jired 0.39.21, on scrypt 0.11 and chacha20poly1305 0.10.
+    ///
+    /// Every other test here seals and opens with the same build, which holds
+    /// however the two crates change together. This one is what a person's
+    /// stored credential is: bytes written by an earlier jired, which a later
+    /// one has to open or everyone is asked for their token again.
+    #[test]
+    fn a_credential_sealed_by_an_earlier_jired_still_opens() {
+        let blob = hex::decode(
+            "b71b49c24984c29e85bf612f642342ec38ffaf75cf637f3657211cfd870c0e16d327f17545",
+        )
+        .unwrap();
+        let kdf = r#"{"algorithm":"scrypt-xchacha20poly1305","log_n":14,"r":8,"p":1,"salt":"f28970e2c80d5c2064f14940bda5567e","nonce":"a5f202f0ce890bb9bcb6e3778059b4e0e5482b0accb305c4"}"#;
+        assert_eq!(
+            open(&blob, kdf, "correct horse").unwrap(),
+            b"a-token-sealed-before"
+        );
+    }
+
     #[test]
     fn each_seal_uses_a_fresh_salt_and_nonce() {
         let (a, ka) = seal(b"same", "pw").unwrap();
