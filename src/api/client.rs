@@ -395,6 +395,13 @@ pub trait Permissions: Send + Sync {
     /// One user by the id the deployment names people by: a username on Data
     /// Center, an account id on Cloud.
     async fn find_user(&self, id: &str) -> Result<Option<HolderUser>>;
+
+    /// Grant a permission in a scheme. Every project that uses the scheme
+    /// gets it.
+    async fn add_permission_grant(&self, scheme_id: &str, grant: &GrantInput) -> Result<()>;
+
+    /// Revoke one grant, by the id the scheme's listing gave it.
+    async fn delete_permission_grant(&self, scheme_id: &str, grant_id: &str) -> Result<()>;
 }
 
 /// All of Jira, as the engine holds it.

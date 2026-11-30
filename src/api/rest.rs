@@ -1476,6 +1476,22 @@ impl Permissions for Rest {
             Err(e) => Err(e),
         }
     }
+
+    async fn add_permission_grant(&self, scheme_id: &str, grant: &GrantInput) -> Result<()> {
+        self.send(&permissions::add_grant(self.deployment, scheme_id, grant))
+            .await?;
+        Ok(())
+    }
+
+    async fn delete_permission_grant(&self, scheme_id: &str, grant_id: &str) -> Result<()> {
+        self.send(&permissions::delete_grant(
+            self.deployment,
+            scheme_id,
+            grant_id,
+        ))
+        .await?;
+        Ok(())
+    }
 }
 
 /// Which of the two `DELETE …/watchers` declarations to send, and what it calls

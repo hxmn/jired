@@ -539,6 +539,18 @@ pub struct HolderUser {
     pub display_name: Option<String>,
 }
 
+/// A grant on its way to the server: the holder as the wire spells it, its
+/// role an id and its user a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantInput {
+    pub permission: String,
+    pub kind: String,
+    pub parameter: Option<String>,
+    /// Cloud's other name for a holder — a group's id — which it prefers to
+    /// the name in `parameter`.
+    pub value: Option<String>,
+}
+
 /// A day as Jira writes a version's dates: `2026-10-29`.
 pub fn format_day(day: &NaiveDate) -> String {
     day.format("%Y-%m-%d").to_string()

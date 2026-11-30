@@ -300,6 +300,25 @@ route!(
 );
 
 route!(
+    /// One grant per call: a permission and who holds it.
+    CREATE_PERMISSION_GRANT,
+    "createPermissionGrant",
+    "POST",
+    Api,
+    "permissionscheme/{schemeId}/permission",
+    "expand",
+);
+route!(
+    /// By the grant's own id, which only the snapshot the grant was last seen
+    /// in still knows: the file spells a grant as a permission and a holder.
+    DELETE_PERMISSION_GRANT,
+    "deletePermissionSchemeEntity",
+    "DELETE",
+    Api,
+    "permissionscheme/{schemeId}/permission/{permissionId}",
+);
+
+route!(
     /// Search is a POST because a JQL naming a few dozen issue keys does not fit in
     /// a query string, and `fetch` builds exactly that.
     SEARCH,
@@ -675,6 +694,8 @@ pub const ALL: &[&Route] = &[
     &PROJECT_ROLES,
     &FIND_GROUPS,
     &GET_USER,
+    &CREATE_PERMISSION_GRANT,
+    &DELETE_PERMISSION_GRANT,
     &SEARCH,
     &GET_ISSUE,
     &EDIT_ISSUE,
@@ -828,6 +849,8 @@ mod tests {
             "getAllPermissions",
             "getProjectRoles",
             "findGroups",
+            "createPermissionGrant",
+            "deletePermissionSchemeEntity",
             "searchUsingSearchRequest",
             "getIssue",
             "editIssue",
@@ -870,7 +893,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 60, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 62, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).

@@ -10,12 +10,14 @@
 //! A holder that comes back bare still has its `parameter`, and is spelled by
 //! that.
 
-use crate::api::filter::id_of;
+use crate::api::datacenter::routes;
+use crate::api::filter::{id_of, Call};
 use crate::api::model::{
-    GroupRef, HolderUser, PermissionDef, PermissionGrant, PermissionHolder, PermissionScheme,
-    ProjectRole,
+    GrantInput, GroupRef, HolderUser, PermissionDef, PermissionGrant, PermissionHolder,
+    PermissionScheme, ProjectRole,
 };
-use serde_json::Value;
+use crate::api::Deployment;
+use serde_json::{Map, Value};
 
 /// What a scheme is read with: the grants' holders expanded, so a role comes
 /// with its name and a user with theirs.
@@ -143,6 +145,38 @@ pub fn user_from_json(v: &Value) -> Option<HolderUser> {
     })
 }
 
+/// Granting one permission to one holder.
+pub fn add_grant(d: Deployment, scheme_id: &str, grant: &GrantInput) -> Call {
+    let mut holder = Map::new();
+    holder.insert("type".into(), Value::from(grant.kind.as_str()));
+    if let Some(p) = &grant.parameter {
+        holder.insert("parameter".into(), Value::from(p.as_str()));
+    }
+    if let Some(v) = &grant.value {
+        holder.insert("value".into(), Value::from(v.as_str()));
+    }
+    let route = &routes::CREATE_PERMISSION_GRANT;
+    Call {
+        method: route.method,
+        path: route.url(d.api_prefix(), &[("schemeId", scheme_id)], &[]),
+        body: serde_json::json!({ "holder": holder, "permission": grant.permission }),
+    }
+}
+
+/// Revoking one grant, by its own id.
+pub fn delete_grant(d: Deployment, scheme_id: &str, grant_id: &str) -> Call {
+    let route = &routes::DELETE_PERMISSION_GRANT;
+    Call {
+        method: route.method,
+        path: route.url(
+            d.api_prefix(),
+            &[("schemeId", scheme_id), ("permissionId", grant_id)],
+            &[],
+        ),
+        body: Value::Null,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +297,57 @@ mod tests {
                 name: "Developers".into()
             }]
         );
+    }
+
+    #[test]
+    fn a_grant_and_a_revoke_are_one_call_each() {
+        let grant = GrantInput {
+            permission: "EDIT_ISSUES".into(),
+            kind: "projectRole".into(),
+            parameter: Some("10001".into()),
+            value: None,
+        };
+        let call = add_grant(Deployment::DataCenter, "10000", &grant);
+        assert_eq!(call.method, "POST");
+        assert_eq!(call.path, "/rest/api/2/permissionscheme/10000/permission");
+        assert_eq!(
+            call.body,
+            json!({"holder": {"type": "projectRole", "parameter": "10001"}, "permission": "EDIT_ISSUES"})
+        );
+        let cloud = add_grant(
+            Deployment::Cloud,
+            "10000",
+            &GrantInput {
+                kind: "group".into(),
+                parameter: Some("qa".into()),
+                value: Some("g-3".into()),
+                ..grant.clone()
+            },
+        );
+        assert_eq!(cloud.path, "/rest/api/3/permissionscheme/10000/permission");
+        assert_eq!(
+            cloud.body["holder"],
+            json!({"type": "group", "parameter": "qa", "value": "g-3"})
+        );
+        // A holder that names nothing says nothing more.
+        let bare = add_grant(
+            Deployment::DataCenter,
+            "1",
+            &GrantInput {
+                kind: "reporter".into(),
+                parameter: None,
+                ..grant
+            },
+        );
+        assert_eq!(bare.body["holder"], json!({"type": "reporter"}));
+
+        let revoke = delete_grant(Deployment::DataCenter, "10000", "10011");
+        assert_eq!(revoke.method, "DELETE");
+        assert_eq!(
+            revoke.path,
+            "/rest/api/2/permissionscheme/10000/permission/10011"
+        );
+        assert!(revoke.body.is_null());
     }
 
     #[test]
