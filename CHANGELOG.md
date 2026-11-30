@@ -8,6 +8,26 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.39.23] — 2026-11-30
+
+### Fixed
+
+- An encrypted credential whose stored nonce is not the length the cipher
+  takes — the `kdf` line of `credentials.toml` cut short or edited by hand — is
+  reported as damaged, with exit 3 and the hint to run `jired init --force`.
+  Before, jired panicked on it.
+
+### Changed
+
+- The dependencies Dependabot proposed are taken: comrak 1.2, rusqlite 0.43,
+  rand 0.10, sha2 0.11, chacha20poly1305 0.11, scrypt 0.12 and dirs 7, and for
+  the tests jsonschema 0.63, rexpect 0.7 and nix 0.32. A credential stored by
+  an earlier version opens as before, and files, hashes and the config
+  directory are where and what they were.
+- With comrak 1.2, a long run of `~` in an issue no longer takes time that
+  grows with its square to read, and lists nested more than about fifty levels
+  deep have their deeper markers read as text.
+
 ## [0.39.22] — 2026-11-30
 
 ### Changed
