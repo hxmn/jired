@@ -11,6 +11,7 @@
 //! can be transitioned by ticking a box.
 
 pub mod frontmatter;
+pub mod permissions;
 
 pub use frontmatter::{Frontmatter, SyncMeta};
 
