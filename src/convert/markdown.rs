@@ -1319,7 +1319,7 @@ fn convert_blocks<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Block> {
             }
             NodeValue::BlockQuote => out.push(Block::BlockQuote(convert_blocks(child, regions))),
             NodeValue::List(list) => out.push(convert_list(child, &list, regions)),
-            NodeValue::ThematicBreak => out.push(Block::Rule),
+            NodeValue::ThematicBreak(_) => out.push(Block::Rule),
             NodeValue::Table(_) => out.push(convert_table(child, regions)),
             _ => {}
         }
@@ -1388,8 +1388,8 @@ fn first_paragraph_inlines<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec
 fn convert_table<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Block {
     let mut table = Table::default();
     for row in node.children() {
-        let is_header = match row.data.borrow().value {
-            NodeValue::TableRow(header) => header,
+        let is_header = match &row.data.borrow().value {
+            NodeValue::TableRow(meta) => meta.header,
             _ => continue,
         };
         let cells: Vec<Vec<Block>> = row
@@ -1431,9 +1431,11 @@ fn convert_inlines<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Inline>
             NodeValue::SoftBreak => out.push(Inline::Text(" ".to_string())),
             NodeValue::LineBreak => out.push(Inline::LineBreak),
             NodeValue::Code(code) => out.push(Inline::Code(restore(&code.literal, regions))),
-            NodeValue::Emph => out.push(Inline::Emphasis(convert_inlines(child, regions))),
-            NodeValue::Strong => out.push(Inline::Strong(convert_inlines(child, regions))),
-            NodeValue::Strikethrough => out.push(Inline::Strike(convert_inlines(child, regions))),
+            NodeValue::Emph(_) => out.push(Inline::Emphasis(convert_inlines(child, regions))),
+            NodeValue::Strong(_) => out.push(Inline::Strong(convert_inlines(child, regions))),
+            NodeValue::Strikethrough(_) => {
+                out.push(Inline::Strike(convert_inlines(child, regions)))
+            }
             NodeValue::Escaped => out.extend(convert_inlines(child, regions)),
             NodeValue::HtmlInline(html) if is_break_tag(&html) => out.push(Inline::LineBreak),
             // A comment is a gap — this module writes `<!-- -->` to keep text

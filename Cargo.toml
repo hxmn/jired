@@ -52,7 +52,7 @@ serde_yaml_ng = "0.10"
 toml_edit = { version = "0.25", features = ["serde"] }
 # Default features drag in comrak's own CLI and the syntect/onig syntax
 # highlighter, neither of which jired uses.
-comrak = { version = "0.54", default-features = false }
+comrak = { version = "1.2", default-features = false }
 keyring = { version = "4.1", features = [
     "apple-native-keyring-store",
     "windows-native-keyring-store",
