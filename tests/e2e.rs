@@ -7,7 +7,7 @@
 mod common;
 
 use assert_cmd::Command;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
@@ -5472,6 +5472,105 @@ fn a_small_attachment_is_downloaded_eagerly_on_pull() {
         "a 47 KiB file is under the default auto-download threshold"
     );
     assert!(!folder.join("ldap-audit.log.jiredstub").exists());
+}
+
+/// Whether a push would upload anything for the workspace as it stands.
+fn plans_an_upload(ws: &Ws) -> bool {
+    ws.json(&["push", "--dry-run"])["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r["ops"].as_array().cloned().unwrap_or_default())
+        .any(|o| o["kind"] == "upload_attachment")
+}
+
+/// The copy jired downloaded is not a file the user dropped in: when Jira
+/// deletes the attachment, the copy goes with it, and nothing is sent back.
+#[test]
+fn an_attachment_deleted_in_jira_is_not_uploaded_back() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.init();
+    ws.json(&["pull"]);
+    let folder = ws.path().join(".DC-0077. Rotate the LDAP bind credential");
+    assert!(folder.join("ldap-audit.log").is_file());
+
+    ws.mutate_remote("DC-77", |i| i["fields"]["attachment"] = json!([]));
+    // A fetch alone touches no file, so between it and the pull the copy is
+    // still there, and still not the user's.
+    ws.json(&["fetch"]);
+    assert!(!plans_an_upload(&ws), "planned between fetch and pull");
+
+    ws.json(&["pull"]);
+    assert!(!folder.join("ldap-audit.log").exists());
+    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert!(!plans_an_upload(&ws));
+}
+
+/// A downloaded copy the user has since changed is theirs: when the server
+/// drops the original, the changed file stays and is offered for upload.
+#[test]
+fn a_changed_copy_of_a_deleted_attachment_is_kept_and_offered() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.init();
+    ws.json(&["pull"]);
+    let copy = ws
+        .path()
+        .join(".DC-0077. Rotate the LDAP bind credential/ldap-audit.log");
+    std::fs::write(&copy, b"annotated by hand").unwrap();
+
+    ws.mutate_remote("DC-77", |i| i["fields"]["attachment"] = json!([]));
+    ws.json(&["pull"]);
+    assert_eq!(std::fs::read(&copy).unwrap(), b"annotated by hand");
+    assert!(plans_an_upload(&ws));
+}
+
+/// A stub stands for something on the server; once the server stops listing
+/// it, it stands for nothing.
+#[test]
+fn the_stub_of_a_deleted_attachment_goes() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+    let folder = ws.path().join(".PROJ-0142. Fix login flow");
+    let stub = folder.join(format!("{}.jiredstub", ws.deployment.attachment()));
+    assert!(stub.is_file());
+
+    ws.mutate_remote("PROJ-142", |i| i["fields"]["attachment"] = json!([]));
+    ws.json(&["pull"]);
+    assert!(!stub.exists());
+    assert!(
+        !folder.exists(),
+        "a folder of nothing but stubs goes with them"
+    );
+}
+
+/// A file jired uploaded is a copy of what the server has, as a download is.
+#[test]
+fn an_uploaded_file_deleted_in_jira_is_not_uploaded_again() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+    let source = ws.path().join("evidence.txt");
+    std::fs::write(&source, b"captured during the incident").unwrap();
+    ws.json(&["attach", "PROJ-142", source.to_str().unwrap(), "--push"]);
+    assert!(!plans_an_upload(&ws));
+
+    ws.mutate_remote("PROJ-142", |i| {
+        let kept: Vec<Value> = i["fields"]["attachment"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["filename"] != "evidence.txt")
+            .cloned()
+            .collect();
+        i["fields"]["attachment"] = json!(kept);
+    });
+    ws.json(&["pull"]);
+    assert!(!ws
+        .path()
+        .join(".PROJ-0142. Fix login flow/evidence.txt")
+        .exists());
+    assert!(!plans_an_upload(&ws));
 }
 
 #[test]

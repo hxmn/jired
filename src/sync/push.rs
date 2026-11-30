@@ -1469,7 +1469,10 @@ fn finish_create(
     }];
     for f in follow_ups {
         match perform(client, &new_key, &f.action) {
-            Ok(_) => {
+            Ok(created) => {
+                if let Some(id) = created {
+                    record_upload(engine, &new_key, &f.action, &id)?;
+                }
                 failure_kinds.push(None);
                 reports.push(OpReport {
                     kind: f.kind,
@@ -3843,6 +3846,7 @@ fn execute(
         match perform(client, key, &op.action) {
             Ok(created) => {
                 if let Some(id) = created {
+                    record_upload(engine, key, &op.action, &id)?;
                     record_created(ctx, engine, file, &op.action, &id, &mut marked);
                 }
                 engine.state.mark_op(*op_id, OpStatus::Done, None)?;
@@ -3965,6 +3969,22 @@ struct Marked {
 /// already holds was posted again by the push after a later operation failed,
 /// after the re-read failed, or after an interrupt. A file that cannot be
 /// marked is warned about rather than failing an operation that succeeded.
+/// Record an uploaded file as content the server has, by the hash of the
+/// bytes sent. Without it the copy left in the folder was nobody's: once Jira
+/// dropped the attachment, the next push sent the copy back.
+fn record_upload(engine: &Engine, key: &str, action: &Action, id: &str) -> Result<()> {
+    if let Action::UploadAttachment { filename, bytes } = action {
+        engine.state.record_upload(
+            key,
+            id,
+            filename,
+            bytes.len() as u64,
+            &crate::sync::attachments::sha256(bytes),
+        )?;
+    }
+    Ok(())
+}
+
 fn record_created(
     ctx: &mut Context,
     engine: &Engine,
@@ -4008,8 +4028,8 @@ fn record_created(
     }
 }
 
-/// Carry out one operation; for one that makes a comment or a worklog, the
-/// id the server gave it.
+/// Carry out one operation; for one that makes a comment, a worklog or an
+/// attachment, the id the server gave it.
 fn perform(client: &dyn JiraApi, key: &str, action: &Action) -> Result<Option<String>> {
     crate::api::block_on(async {
         let done: Result<()> = match action {
@@ -4114,10 +4134,12 @@ fn perform(client: &dyn JiraApi, key: &str, action: &Action) -> Result<Option<St
                 client.update_worklog(key, id, worklog).await.map(|_| ())
             }
             Action::DeleteWorklog { id } => client.delete_worklog(key, id).await,
-            Action::UploadAttachment { filename, bytes } => client
-                .upload_attachment(key, filename, bytes.clone())
-                .await
-                .map(|_| ()),
+            Action::UploadAttachment { filename, bytes } => {
+                return client
+                    .upload_attachment(key, filename, bytes.clone())
+                    .await
+                    .map(|a| Some(a.id));
+            }
         };
         done.map(|()| None)
     })

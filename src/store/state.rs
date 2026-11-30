@@ -146,7 +146,24 @@ CREATE TABLE version (
 CREATE INDEX version_project ON version(project, name);
 "#,
     },
+    // An attachment the server stopped listing whose content jired put in the
+    // folder itself, by download or by upload. Forgetting the row made that
+    // copy look like a file the user had dropped in, and the next push sent
+    // it back to Jira; the row stays, marked, until the pull that removes the
+    // copy. One with no recorded hash was never written by jired, and goes.
+    Migration {
+        version: 5,
+        sql: "ALTER TABLE attachment ADD COLUMN deleted_remote INTEGER NOT NULL DEFAULT 0;",
+    },
 ];
+
+/// An attachment the server dropped whose content jired had written locally.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tombstone {
+    pub id: String,
+    pub filename: String,
+    pub sha256: String,
+}
 
 /// The last state jired successfully synced to a file.
 #[derive(Debug, Clone)]
@@ -818,11 +835,21 @@ impl StateStore {
         // trying to download it, and a local file of the same name was never
         // offered for upload. Only a payload that carries the list says so; a
         // listing fetched without the field says nothing about attachments.
+        //
+        // A row whose content jired wrote into the folder is kept as a
+        // tombstone instead: `fetch` touches no file, so until a pull removes
+        // the copy, the row is what tells it from a file to upload.
         if issue.raw.pointer("/fields/attachment").is_some() {
             let ids: Vec<&str> = issue.attachments.iter().map(|a| a.id.as_str()).collect();
             let listed = serde_json::to_string(&ids)?;
             tx.execute(
-                "DELETE FROM attachment WHERE issue_key = ?1
+                "UPDATE attachment SET deleted_remote = 1 WHERE issue_key = ?1
+                   AND sha256 IS NOT NULL
+                   AND id NOT IN (SELECT value FROM json_each(?2))",
+                params![issue.key, listed],
+            )?;
+            tx.execute(
+                "DELETE FROM attachment WHERE issue_key = ?1 AND sha256 IS NULL
                    AND id NOT IN (SELECT value FROM json_each(?2))",
                 params![issue.key, listed],
             )?;
@@ -834,7 +861,8 @@ impl StateStore {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(issue_key, id) DO UPDATE SET
                    filename = excluded.filename, size = excluded.size,
-                   mime = excluded.mime, content_url = excluded.content_url",
+                   mime = excluded.mime, content_url = excluded.content_url,
+                   deleted_remote = 0",
                 params![
                     a.id,
                     issue.key,
@@ -854,7 +882,8 @@ impl StateStore {
     pub fn attachments(&self, issue_key: &str) -> Result<Vec<crate::api::RemoteAttachment>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, filename, size, mime, created, author, content_url
-             FROM attachment WHERE issue_key = ?1 ORDER BY filename, id",
+             FROM attachment WHERE issue_key = ?1 AND deleted_remote = 0
+             ORDER BY filename, id",
         )?;
         let rows = stmt.query_map([issue_key], |r| {
             Ok(crate::api::RemoteAttachment {
@@ -871,6 +900,54 @@ impl StateStore {
             })
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Attachments the server no longer lists whose content jired wrote into
+    /// the folder, with the hash of what it wrote.
+    pub fn attachment_tombstones(&self, issue_key: &str) -> Result<Vec<Tombstone>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, filename, sha256 FROM attachment
+             WHERE issue_key = ?1 AND deleted_remote = 1 AND sha256 IS NOT NULL
+             ORDER BY filename, id",
+        )?;
+        let rows = stmt.query_map([issue_key], |r| {
+            Ok(Tombstone {
+                id: r.get(0)?,
+                filename: r.get(1)?,
+                sha256: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Drop a tombstone once the pull has dealt with its copy.
+    pub fn forget_attachment(&self, issue_key: &str, id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM attachment WHERE issue_key = ?1 AND id = ?2",
+            params![issue_key, id],
+        )?;
+        Ok(())
+    }
+
+    /// Record a file jired has just uploaded, with the hash of the bytes it
+    /// sent: the copy in the folder is then the server's content, exactly as a
+    /// download is. The re-read after the push fills in the rest of the row.
+    pub fn record_upload(
+        &self,
+        issue_key: &str,
+        id: &str,
+        filename: &str,
+        size: u64,
+        sha256: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO attachment (id, issue_key, filename, size, sha256, downloaded)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1)
+             ON CONFLICT(issue_key, id) DO UPDATE SET
+               sha256 = excluded.sha256, downloaded = 1, deleted_remote = 0",
+            params![id, issue_key, filename, size as i64, sha256],
+        )?;
+        Ok(())
     }
 
     pub fn mark_attachment_downloaded(
@@ -1776,6 +1853,79 @@ mod tests {
             .map(|f| f.remove("attachment"));
         s.upsert_remote(&bare).unwrap();
         assert_eq!(s.attachments("PROJ-1").unwrap().len(), 1);
+    }
+
+    /// One whose content jired wrote locally is kept as a tombstone, out of
+    /// sight of everything that lists attachments, until the pull drops it.
+    #[test]
+    fn a_dropped_attachment_jired_holds_a_copy_of_is_a_tombstone() {
+        let s = StateStore::in_memory().unwrap();
+        let with = |ids: &[&str], at: &str| {
+            let mut i = issue("PROJ-1", at);
+            i.attachments = ids
+                .iter()
+                .map(|id| crate::api::RemoteAttachment {
+                    id: id.to_string(),
+                    filename: format!("{id}.txt"),
+                    size: 1,
+                    mime: None,
+                    created: None,
+                    author: None,
+                    content_url: String::new(),
+                })
+                .collect();
+            i.raw["fields"]["attachment"] = serde_json::json!(ids);
+            i
+        };
+        s.upsert_remote(&with(&["1", "2"], "2026-08-16T12:00:00Z"))
+            .unwrap();
+        s.mark_attachment_downloaded("PROJ-1", "1", "aaa").unwrap();
+        s.upsert_remote(&with(&[], "2026-08-16T13:00:00Z")).unwrap();
+
+        assert!(s.attachments("PROJ-1").unwrap().is_empty());
+        let stones = s.attachment_tombstones("PROJ-1").unwrap();
+        assert_eq!(
+            stones,
+            [Tombstone {
+                id: "1".into(),
+                filename: "1.txt".into(),
+                sha256: "aaa".into()
+            }]
+        );
+
+        // Listed again, it is live again.
+        s.upsert_remote(&with(&["1"], "2026-08-16T14:00:00Z"))
+            .unwrap();
+        assert_eq!(s.attachments("PROJ-1").unwrap().len(), 1);
+        assert!(s.attachment_tombstones("PROJ-1").unwrap().is_empty());
+
+        s.upsert_remote(&with(&[], "2026-08-16T15:00:00Z")).unwrap();
+        s.forget_attachment("PROJ-1", "1").unwrap();
+        assert!(s.attachment_tombstones("PROJ-1").unwrap().is_empty());
+    }
+
+    /// An upload is recorded with the hash of what was sent, and the re-read
+    /// that follows keeps it.
+    #[test]
+    fn an_upload_keeps_its_hash_through_the_re_read() {
+        let s = StateStore::in_memory().unwrap();
+        s.record_upload("PROJ-1", "9", "new.txt", 3, "bbb").unwrap();
+        let mut i = issue("PROJ-1", "2026-08-16T12:00:00Z");
+        i.attachments = vec![crate::api::RemoteAttachment {
+            id: "9".into(),
+            filename: "new.txt".into(),
+            size: 3,
+            mime: Some("text/plain".into()),
+            created: None,
+            author: None,
+            content_url: "https://x.invalid/9".into(),
+        }];
+        i.raw["fields"]["attachment"] = serde_json::json!(["9"]);
+        s.upsert_remote(&i).unwrap();
+        i.attachments.clear();
+        i.raw["fields"]["attachment"] = serde_json::json!([]);
+        s.upsert_remote(&i).unwrap();
+        assert_eq!(s.attachment_tombstones("PROJ-1").unwrap()[0].sha256, "bbb");
     }
 
     /// A unit of work lands whole or not at all, and the writes inside it,

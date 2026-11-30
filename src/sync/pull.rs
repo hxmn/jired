@@ -598,6 +598,20 @@ pub fn run_scoped(
     }
     writing.finish();
 
+    // Before anything is downloaded, and with or without the network: the
+    // copy of an attachment the server dropped is jired's to remove, and left
+    // in the folder it read as a file to upload.
+    for (key, file) in &attachment_folders {
+        let dir = engine.projector.attachment_dir(file);
+        if let Err(e) = attachments::settle(&engine.state, key, &dir) {
+            report.warnings.push(format!(
+                "{key}: cannot tidy {}: {}",
+                dir.display(),
+                e.message
+            ));
+        }
+    }
+
     // Attachment content is fetched only when the network is already in play,
     // so a `--no-fetch` pull stays offline.
     if !args.no_fetch && !attachment_folders.is_empty() {

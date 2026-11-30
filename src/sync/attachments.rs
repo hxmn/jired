@@ -7,7 +7,7 @@
 
 use crate::api::{JiraApi, RemoteAttachment};
 use crate::error::{JiredError, Result};
-use crate::store::state::StateStore;
+use crate::store::state::{StateStore, Tombstone};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -122,13 +122,17 @@ pub fn download_one(
 /// Files in the folder that the server does not have yet.
 ///
 /// Anything the user drops in is an upload candidate; stubs and the files they
-/// stand for are not.
+/// stand for are not. Neither is jired's own copy of an attachment the server
+/// has since dropped: the pull that follows removes it, and until then it is
+/// told from a file of the user's by its hash, so an edited copy is still
+/// offered.
 pub fn pending_uploads(state: &StateStore, issue_key: &str, dir: &Path) -> Result<Vec<PathBuf>> {
     let known: std::collections::HashSet<String> = state
         .attachments(issue_key)?
         .into_iter()
         .map(|a| a.filename)
         .collect();
+    let tombstones = state.attachment_tombstones(issue_key)?;
 
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Ok(Vec::new());
@@ -143,9 +147,69 @@ pub fn pending_uploads(state: &StateStore, issue_key: &str, dir: &Path) -> Resul
             };
             !name.ends_with(STUB_SUFFIX) && !known.contains(name) && !name.starts_with('.')
         })
+        // Hashed only when the name matches, so a status over a large folder
+        // reads nothing it did not already.
+        .filter(|p| !is_jireds_copy(p, &tombstones))
         .collect();
     out.sort();
     Ok(out)
+}
+
+/// Whether `path` is, byte for byte, content jired wrote for an attachment the
+/// server no longer lists.
+fn is_jireds_copy(path: &Path, tombstones: &[Tombstone]) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let mut matching = tombstones.iter().filter(|t| t.filename == name).peekable();
+    if matching.peek().is_none() {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let hash = sha256(&bytes);
+    matching.any(|t| t.sha256 == hash)
+}
+
+/// Bring an issue's folder level with what the server lists, after a pull has
+/// written the issue. Offline: it only removes what jired itself put there.
+///
+/// jired's own copy of an attachment the server dropped goes, and so does the
+/// stub of one; a copy the user changed stays, and from here on is the upload
+/// it looks like. A folder this leaves empty goes too, as `pull` would not
+/// have made it.
+pub fn settle(state: &StateStore, issue_key: &str, dir: &Path) -> Result<()> {
+    let live: std::collections::HashSet<String> = state
+        .attachments(issue_key)?
+        .into_iter()
+        .map(|a| a.filename)
+        .collect();
+    for t in state.attachment_tombstones(issue_key)? {
+        let path = dir.join(&t.filename);
+        // A live attachment of the same name owns the file now.
+        if !live.contains(&t.filename) && is_jireds_copy(&path, std::slice::from_ref(&t)) {
+            std::fs::remove_file(&path).map_err(crate::error::io_ctx("remove", &path))?;
+        }
+        state.forget_attachment(issue_key, &t.id)?;
+    }
+
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(stood_for) = name.to_str().and_then(|n| n.strip_suffix(STUB_SUFFIX)) else {
+            continue;
+        };
+        if !live.contains(stood_for) {
+            let path = entry.path();
+            std::fs::remove_file(&path).map_err(crate::error::io_ctx("remove", &path))?;
+        }
+    }
+    // Fails, as it should, on a folder with anything left in it.
+    let _ = std::fs::remove_dir(dir);
+    Ok(())
 }
 
 pub fn sha256(bytes: &[u8]) -> String {
@@ -244,6 +308,78 @@ mod tests {
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, vec!["new-file.txt"]);
+    }
+
+    /// The state of a workspace that downloaded `gone.txt`, whose attachment
+    /// the server has since dropped.
+    fn with_a_tombstone(dir: &Path, local: &[u8]) -> StateStore {
+        let state = StateStore::in_memory().unwrap();
+        let mut issue = crate::api::RemoteIssue {
+            key: "P-1".into(),
+            id: "1".into(),
+            updated: crate::api::model::parse_timestamp("2026-01-01T00:00:00Z").unwrap(),
+            description: crate::api::RichText::Empty,
+            fields: Default::default(),
+            comments: vec![],
+            comment_total: 0,
+            worklogs: Vec::new(),
+            worklog_total: 0,
+            attachments: vec![attachment("gone.txt", 5)],
+            raw: serde_json::json!({
+                "key": "P-1", "id": "1",
+                "fields": {"updated": "2026-01-01T00:00:00Z", "attachment": [1]}
+            }),
+        };
+        state.upsert_remote(&issue).unwrap();
+        state
+            .mark_attachment_downloaded("P-1", "id-gone.txt", &sha256(b"bytes"))
+            .unwrap();
+        issue.attachments.clear();
+        issue.raw["fields"]["attachment"] = serde_json::json!([]);
+        state.upsert_remote(&issue).unwrap();
+        std::fs::write(dir.join("gone.txt"), local).unwrap();
+        state
+    }
+
+    #[test]
+    fn jireds_copy_of_a_dropped_attachment_is_not_an_upload() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = with_a_tombstone(dir.path(), b"bytes");
+        assert!(pending_uploads(&state, "P-1", dir.path())
+            .unwrap()
+            .is_empty());
+
+        settle(&state, "P-1", dir.path()).unwrap();
+        assert!(!dir.path().exists(), "the copy and then the folder go");
+        assert!(state.attachment_tombstones("P-1").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_changed_copy_of_a_dropped_attachment_is_still_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = with_a_tombstone(dir.path(), b"edited");
+        assert_eq!(pending_uploads(&state, "P-1", dir.path()).unwrap().len(), 1);
+
+        settle(&state, "P-1", dir.path()).unwrap();
+        assert!(dir.path().join("gone.txt").is_file());
+        assert_eq!(pending_uploads(&state, "P-1", dir.path()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn settle_removes_only_stubs_of_what_the_server_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = with_a_tombstone(dir.path(), b"bytes");
+        std::fs::write(stub_path(dir.path(), "old.bin"), b"{}").unwrap();
+        std::fs::write(dir.path().join("mine.txt"), b"keep").unwrap();
+
+        settle(&state, "P-1", dir.path()).unwrap();
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["mine.txt"]);
     }
 
     #[test]
