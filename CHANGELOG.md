@@ -8,6 +8,39 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.41.0] — 2026-11-30
+
+### Added
+
+- **Attachless workspaces.** `attachments.mode = attachless` keeps attachment
+  metadata only: a pull makes no attachment request and writes no hidden
+  folder and no `.jiredstub`. What each issue has is still in its
+  `## Attachments` section and in `jired attachments list`, and content
+  arrives only when asked for. `jired init --attachless` sets it before the
+  first pull; `jired config set attachments.mode attachless` changes an
+  existing workspace. The default stays `lazy`, which behaves as before, and
+  the issue files are the same bytes in both modes, so switching leaves every
+  issue clean.
+- **`jired attachments pull ISSUE --name FILE`** fetches one file, by name
+  or by attachment id; `--name` repeats. `--all` asks for the whole workspace,
+  and `--dry-run` says what would be fetched and how much, offline. In an
+  attachless workspace a bare `jired attachments pull` is exit 2 naming both
+  forms; in a lazy one it still means every missing file.
+- **`jired attachments prune [ISSUES…|--all]`** frees downloaded content. A
+  file is removed only when its bytes hash to what jired fetched or sent;
+  a staged upload, a copy you changed and a file it cannot check are kept and
+  listed with the reason. It lists before it asks; `--dry-run` stops there,
+  and a non-interactive run needs `--yes`. In a lazy workspace a stub takes
+  the file's place.
+- **`jired doctor` brings attachment folders into line with the mode**:
+  removing stubs in an attachless workspace, writing them in a lazy one.
+  Content is never touched.
+- `jired attachments list --json` carries each attachment's `author`,
+  `created` and `file`, the content's path in the workspace or `null`, and
+  the human output tells a stub from content that is simply not here.
+  `jired attachments pull --json` carries `file` on each download, and
+  `dry_run`.
+
 ## [0.40.1] — 2026-11-30
 
 ### Fixed
