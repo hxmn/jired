@@ -5843,6 +5843,55 @@ fn an_attachless_workspace_uploads_as_any_other() {
     }
 }
 
+/// A workspace that changes mode is brought into line by `doctor`, which
+/// writes or removes stubs and never touches content.
+#[test]
+fn doctor_brings_the_folders_into_line_with_the_mode() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+    let folder = ws.attachment_folder();
+    let stub = folder.join(format!("{}.jiredstub", ws.deployment.attachment()));
+    let source = ws.path().join("evidence.txt");
+    std::fs::write(&source, b"captured during the incident").unwrap();
+    ws.json(&["attach", "PROJ-142", source.to_str().unwrap(), "--push"]);
+    assert!(stub.is_file());
+
+    let attachments_check = |report: &Value| {
+        report["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "attachments")
+            .cloned()
+            .expect("an attachments check")
+    };
+
+    ws.json(&["config", "set", "attachments.mode", "attachless"]);
+    let dry = ws.json(&["doctor", "--dry-run"]);
+    assert_eq!(attachments_check(&dry)["status"], "would_fix");
+    assert!(stub.is_file(), "a dry run removed the stub");
+
+    let fixed = ws.json(&["doctor", "-y"]);
+    assert_eq!(attachments_check(&fixed)["status"], "fixed");
+    assert!(!stub.exists());
+    assert!(
+        folder.join("evidence.txt").is_file(),
+        "content is not doctor's"
+    );
+    let again = ws.json(&["doctor", "-y"]);
+    let check = attachments_check(&again);
+    assert_eq!(check["status"], "ok");
+    assert!(
+        check["detail"].as_str().unwrap().contains("prune"),
+        "{check}"
+    );
+
+    ws.json(&["config", "set", "attachments.mode", "lazy"]);
+    ws.json(&["doctor", "-y"]);
+    assert!(stub.is_file(), "the stub comes back in lazy mode");
+}
+
 #[test]
 fn attach_stages_a_file_that_push_uploads() {
     let ws = Ws::new();

@@ -189,6 +189,7 @@ fn collect(ctx: &mut Context, args: &DoctorArgs) -> Result<Vec<Check>> {
         custom_fields,
         filenames,
         check_state_paths(ctx, args, &final_paths)?,
+        check_attachments(ctx, args)?,
         check_gitignore(ctx, args)?,
         check_agents(ctx, args)?,
     ];
@@ -916,6 +917,119 @@ fn check_state_paths(
         "state",
         args.dry_run,
         format!("repointing {} database row(s)", changes.len()),
+    );
+    check.changes = changes;
+    Ok(check)
+}
+
+/// Attachment folders hold what `attachments.mode` says a pull leaves: stubs
+/// in a lazy workspace, none in an attachless one. A workspace that changed
+/// mode is brought into line here rather than by its next pull, which only
+/// touches the issues the server moved.
+///
+/// Offline both ways, and only stubs are written or removed: downloaded
+/// content is the user's to free, with `jired attachments prune`, which checks
+/// each file against the server's hash first.
+fn check_attachments(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
+    use crate::sync::attachments::{self, Mode};
+
+    // A value nothing understands is a finding, as everything else wrong with
+    // the config is, and not the reason the other checks do not run.
+    let mode = match Mode::from_resolver(&mut ctx.resolver) {
+        Ok(mode) => mode,
+        Err(e) => return Ok(problem("attachments", e.message.clone())),
+    };
+    let state = StateStore::open(&ctx.workspace)?;
+    let projector = crate::project::Projector::new(ctx.workspace.root());
+    let root = ctx.workspace.root();
+    let shown = |p: &std::path::Path| {
+        p.strip_prefix(root)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+
+    let mut changes = Vec::new();
+    let (mut held, mut held_bytes) = (0usize, 0u64);
+    for (key, file) in projector.scan()? {
+        let dir = projector.attachment_dir(&file.relative);
+        let live = state.attachments(&key)?;
+        match mode {
+            Mode::Attachless => {
+                let Ok(entries) = std::fs::read_dir(&dir) else {
+                    continue;
+                };
+                let mut removed = false;
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if name.ends_with(attachments::STUB_SUFFIX) {
+                        if !args.dry_run {
+                            std::fs::remove_file(&path)
+                                .map_err(crate::error::io_ctx("remove", &path))?;
+                            removed = true;
+                        }
+                        changes.push(Change {
+                            from: shown(&path),
+                            to: "(removed)".into(),
+                        });
+                    } else if live.iter().any(|a| a.filename == name) {
+                        held += 1;
+                        held_bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+                    }
+                }
+                // Only a folder this emptied: one the user made is theirs.
+                if removed {
+                    let _ = std::fs::remove_dir(&dir);
+                }
+            }
+            Mode::Lazy => {
+                for a in &live {
+                    let stub = attachments::stub_path(&dir, &a.filename);
+                    if dir.join(&a.filename).is_file() || stub.is_file() {
+                        continue;
+                    }
+                    if !args.dry_run {
+                        attachments::write_stub(&dir, a)?;
+                    }
+                    changes.push(Change {
+                        from: "(missing)".into(),
+                        to: shown(&stub),
+                    });
+                }
+            }
+        }
+    }
+
+    let remaining = (held > 0).then(|| {
+        format!(
+            "; {held} downloaded file(s), {}, stay — `jired attachments prune --all` frees them",
+            crate::sync::render::human_size(held_bytes)
+        )
+    });
+    let remaining = remaining.unwrap_or_default();
+    if changes.is_empty() {
+        return Ok(ok(
+            "attachments",
+            match mode {
+                Mode::Attachless => format!("attachless, and no stubs are left{remaining}"),
+                Mode::Lazy => "every attachment has its content or a stub".into(),
+            },
+        ));
+    }
+    let mut check = repaired(
+        "attachments",
+        args.dry_run,
+        match mode {
+            Mode::Attachless => format!(
+                "removing {} stub(s), as the workspace is attachless{remaining}",
+                changes.len()
+            ),
+            Mode::Lazy => format!(
+                "writing {} stub(s) for attachments not downloaded",
+                changes.len()
+            ),
+        },
     );
     check.changes = changes;
     Ok(check)
