@@ -8,6 +8,15 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.39.22] — 2026-11-30
+
+### Changed
+
+- Nothing in jired itself: the GitHub Actions workflow is removed. No hosted
+  CI tests a push on Linux, macOS and Windows any more, and none tags each
+  version, so `v0.39.21` is the last tag made that way. `make ci` runs the
+  tests, the lints and the audit on your own machine.
+
 ## [0.39.21] — 2026-11-28
 
 ### Changed
