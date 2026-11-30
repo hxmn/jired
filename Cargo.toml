@@ -100,10 +100,10 @@ roxmltree = "0.21"
 # Drives the interactive screens and prompts through a pseudo-terminal in
 # `tests/interactive.rs`; there is no pty on Windows to drive.
 [target.'cfg(unix)'.dev-dependencies]
-rexpect = "0.6"
+rexpect = "0.7"
 # The pty's terminal settings, to see that echo is back on; the version
 # rexpect itself uses.
-nix = { version = "0.31", features = ["term"] }
+nix = { version = "0.32", features = ["term"] }
 
 [profile.dev]
 # Debug info dominates artifact size here and jired debugs fine without it.

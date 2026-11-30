@@ -119,14 +119,14 @@ fn type_in(p: &mut PtySession, text: &str) {
 
 /// Wait for the process to end, and say how, reading what it still writes
 /// so it is not left blocked on a full pty.
-fn finished(mut p: PtySession) -> rexpect::process::wait::WaitStatus {
+fn finished(mut p: PtySession) -> rexpect::process::WaitStatus {
     let rest = p.exp_eof().unwrap_or_else(|e| panic!("did not end: {e}"));
     let _ = rest;
-    p.process.wait().unwrap()
+    p.process().wait().unwrap()
 }
 
-fn exited_ok(status: &rexpect::process::wait::WaitStatus) -> bool {
-    matches!(status, rexpect::process::wait::WaitStatus::Exited(_, 0))
+fn exited_ok(status: &rexpect::process::WaitStatus) -> bool {
+    matches!(status, rexpect::process::WaitStatus::Exited(_, 0))
 }
 
 /// `create` opens its form, takes a summary, and writes the issue.
@@ -191,8 +191,8 @@ fn create_asks_line_by_line_where_no_screen_can_be_drawn() {
     // Every question after the summary has an answer already: Enter takes it.
     let status = loop {
         std::thread::sleep(std::time::Duration::from_millis(200));
-        match p.process.status() {
-            Some(rexpect::process::wait::WaitStatus::StillAlive) => type_in(&mut p, "\r"),
+        match p.process().status() {
+            Some(rexpect::process::WaitStatus::StillAlive) => type_in(&mut p, "\r"),
             Some(done) => break done,
             None => panic!("lost the process"),
         }
@@ -259,7 +259,10 @@ fn ctrl_c_at_the_token_prompt_leaves_the_terminal_as_it_was() {
     p.exp_regex("(?i)token").unwrap();
     // The prompt is reading in raw mode now.
     std::thread::sleep(std::time::Duration::from_millis(300));
-    let raw = tcgetattr(&p.process.pty).unwrap();
+    // rexpect keeps the pty to itself; a second handle on it reads the same
+    // terminal's settings.
+    let pty = p.process().get_file_handle().unwrap();
+    let raw = tcgetattr(&pty).unwrap();
     assert!(
         !raw.local_flags.contains(LocalFlags::ECHO),
         "the token would be shown"
@@ -268,7 +271,7 @@ fn ctrl_c_at_the_token_prompt_leaves_the_terminal_as_it_was() {
     p.flush().unwrap();
     let status = finished_after(&mut p);
     assert!(!exited_ok(&status), "{status:?}");
-    let after = tcgetattr(&p.process.pty).unwrap();
+    let after = tcgetattr(&pty).unwrap();
     assert!(
         after
             .local_flags
@@ -278,6 +281,6 @@ fn ctrl_c_at_the_token_prompt_leaves_the_terminal_as_it_was() {
     );
 }
 
-fn finished_after(p: &mut PtySession) -> rexpect::process::wait::WaitStatus {
-    p.process.wait().unwrap()
+fn finished_after(p: &mut PtySession) -> rexpect::process::WaitStatus {
+    p.process().wait().unwrap()
 }
