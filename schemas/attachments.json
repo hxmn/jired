@@ -35,8 +35,28 @@
               "null"
             ]
           },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created": {
+            "description": "When it was attached, UTC RFC 3339",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "downloaded": {
             "type": "boolean"
+          },
+          "file": {
+            "description": "The content's path relative to the workspace when it is here; null when it is not",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

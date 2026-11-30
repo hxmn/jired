@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "jired/attachments-pull/1",
   "title": "jired attachments-pull result",
-  "description": "Attachment contents downloaded",
+  "description": "Attachment contents downloaded, or with dry_run those that would be",
   "type": "object",
   "required": [
     "schema",
@@ -26,6 +26,10 @@
           },
           "size": {
             "type": "integer"
+          },
+          "file": {
+            "description": "Where the content is, or will be, relative to the workspace",
+            "type": "string"
           }
         },
         "required": [
@@ -33,6 +37,9 @@
           "filename"
         ]
       }
+    },
+    "dry_run": {
+      "type": "boolean"
     },
     "skipped": {
       "type": "array",

@@ -1,4 +1,4 @@
-//! `jired attach` and `jired attachments …` [M3.3].
+//! `jired attach` and `jired attachments …` [M3.3, M8].
 
 use crate::cli::context::Context;
 use crate::cli::GlobalArgs;
@@ -7,7 +7,7 @@ use crate::json::Out;
 use crate::sync::attachments::{self, STUB_SUFFIX};
 use crate::sync::Engine;
 use clap::{Args, Subcommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Args, Debug, Clone)]
 pub struct AttachArgs {
@@ -27,7 +27,8 @@ pub struct AttachArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum AttachmentsCmd {
-    /// Download attachment contents, replacing local stubs
+    /// Download attachment contents: every missing file of the issues named,
+    /// or one with --name
     Pull(AttachmentsPullArgs),
     /// List known attachments and whether their content is present
     List(AttachmentsListArgs),
@@ -35,12 +36,23 @@ pub enum AttachmentsCmd {
 
 #[derive(Args, Debug, Clone)]
 pub struct AttachmentsPullArgs {
-    /// Issues to download for: keys or file paths (default: all)
+    /// Issues to download for: keys or file paths (in an attachless
+    /// workspace, these or --all)
     #[arg(value_delimiter = ',')]
     pub issues: Vec<String>,
+    /// Only this attachment, by file name or id; repeatable, and needs exactly
+    /// one issue
+    #[arg(long = "name", value_name = "FILE")]
+    pub names: Vec<String>,
+    /// Every issue in the workspace
+    #[arg(long, conflicts_with = "issues")]
+    pub all: bool,
     /// Skip attachments larger than this many bytes (default: no limit)
     #[arg(long)]
     pub max_size: Option<u64>,
+    /// Say what would be downloaded and how much, and download nothing
+    #[arg(long, short = 'n')]
+    pub dry_run: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -133,6 +145,35 @@ pub fn run_attachments(g: &GlobalArgs, cmd: &AttachmentsCmd, out: Out) -> Result
     }
 }
 
+/// Keys from the command line, each one checked against the workspace: a key
+/// it does not have is a typo, and skipping it said nothing was there.
+fn wanted_keys(
+    issues: &[String],
+    files: &std::collections::BTreeMap<String, crate::project::FoundFile>,
+) -> Result<Vec<String>> {
+    let wanted: Vec<String> = issues
+        .iter()
+        .map(|k| crate::project::naming::key_from_input(k))
+        .collect::<Result<_>>()?;
+    if let Some(missing) = wanted.iter().find(|k| !files.contains_key(*k)) {
+        return Err(
+            JiredError::usage(format!("{missing} is not in this workspace"))
+                .with_detail("issue", missing.clone())
+                .with_hint("run `jired pull` first, or check the key"),
+        );
+    }
+    Ok(wanted)
+}
+
+/// Where a file sits, relative to the workspace, as `list` and `pull` report
+/// it: the path an agent reads, without rebuilding the folder's name.
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
 fn list(g: &GlobalArgs, args: &AttachmentsListArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     let engine = Engine::open(&mut ctx)?;
@@ -142,8 +183,10 @@ fn list(g: &GlobalArgs, args: &AttachmentsListArgs, out: Out) -> Result<ExitCode
         .iter()
         .map(|k| crate::project::naming::key_from_input(k))
         .collect::<crate::error::Result<_>>()?;
+    let root = engine.projector.root();
 
     let mut rows = Vec::new();
+    let (mut absent, mut absent_bytes) = (0usize, 0u64);
     for row in engine.state.issues()? {
         if !wanted.is_empty() && !wanted.contains(&row.key) {
             continue;
@@ -153,13 +196,28 @@ fn list(g: &GlobalArgs, args: &AttachmentsListArgs, out: Out) -> Result<ExitCode
         };
         let dir = engine.projector.attachment_dir(&file.relative);
         for a in engine.state.attachments(&row.key)? {
-            let present = dir.join(&a.filename).is_file();
+            let path = dir.join(&a.filename);
+            let present = path.is_file();
+            // Three answers, not two: in an attachless workspace there is no
+            // stub, and calling the absence one told the reader to look for a
+            // file that was never written.
+            let held = if present {
+                "downloaded"
+            } else if attachments::stub_path(&dir, &a.filename).is_file() {
+                "stub"
+            } else {
+                "not downloaded"
+            };
+            if !present {
+                absent += 1;
+                absent_bytes += a.size;
+            }
             out.say(format!(
                 "{:<14} {:<28} {:>10}  {}",
                 row.key,
                 a.filename,
                 crate::sync::render::human_size(a.size),
-                if present { "downloaded" } else { "stub" }
+                held
             ));
             rows.push(serde_json::json!({
                 "key": row.key,
@@ -167,34 +225,75 @@ fn list(g: &GlobalArgs, args: &AttachmentsListArgs, out: Out) -> Result<ExitCode
                 "filename": a.filename,
                 "size": a.size,
                 "mime": a.mime,
+                "author": a.author,
+                "created": a.created.as_ref().map(crate::api::model::format_timestamp),
                 "downloaded": present,
+                "file": present.then(|| relative(root, &path)),
             }));
         }
+    }
+    if absent > 0 {
+        out.say(format!(
+            "{absent} not here ({}) — `jired attachments pull ISSUE [--name FILE]` fetches them",
+            crate::sync::render::human_size(absent_bytes)
+        ));
     }
     out.emit("attachments", &serde_json::json!({ "attachments": rows }));
     Ok(ExitCode::Success)
 }
 
+/// One file `pull` is to fetch.
+struct Wanted {
+    key: String,
+    dir: PathBuf,
+    attachment: crate::api::RemoteAttachment,
+}
+
 fn pull(g: &GlobalArgs, args: &AttachmentsPullArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
-    ctx.lock()?;
+    let mode = attachments::Mode::from_resolver(&mut ctx.resolver)?;
+    if !args.names.is_empty() && args.issues.len() != 1 {
+        return Err(
+            JiredError::usage("--name picks files of one issue; name exactly one")
+                .with_hint("jired attachments pull PROJ-142 --name trace.har"),
+        );
+    }
+    // A workspace that asked to hold no content should not be filled by a
+    // bare command that used to mean "everything": the whole workspace has to
+    // be asked for in so many words.
+    if args.issues.is_empty() && !args.all && mode == attachments::Mode::Attachless {
+        return Err(JiredError::usage(
+            "this workspace is attachless: name the issues to download for, or pass --all",
+        )
+        .with_hint(
+            "`jired attachments list ISSUE` shows what an issue has; \
+             `jired attachments pull ISSUE --name FILE` fetches one file",
+        ));
+    }
+    if !args.dry_run {
+        ctx.lock()?;
+    }
 
     let engine = Engine::open(&mut ctx)?;
-    let client = engine.client(&mut ctx)?;
     let files = engine.projector.scan()?;
-    let wanted: Vec<String> = args
-        .issues
-        .iter()
-        .map(|k| crate::project::naming::key_from_input(k))
-        .collect::<crate::error::Result<_>>()?;
+    // A key the workspace does not have has always downloaded nothing, and
+    // still does; `--name` is new, and a typo there is answered.
+    let wanted = if args.names.is_empty() {
+        args.issues
+            .iter()
+            .map(|k| crate::project::naming::key_from_input(k))
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        wanted_keys(&args.issues, &files)?
+    };
     // No ceiling by default. `attachments.auto_download_max` governs what a
     // *pull* grabs eagerly; asking for attachments by name is an explicit
     // request, and silently skipping the big ones is the opposite of the answer.
     let max = args.max_size.unwrap_or(u64::MAX);
+    let root = engine.projector.root().to_path_buf();
 
-    let mut downloaded = Vec::new();
+    let mut plan: Vec<Wanted> = Vec::new();
     let mut skipped = Vec::new();
-
     for row in engine.state.issues()? {
         if !wanted.is_empty() && !wanted.contains(&row.key) {
             continue;
@@ -203,8 +302,14 @@ fn pull(g: &GlobalArgs, args: &AttachmentsPullArgs, out: Out) -> Result<ExitCode
             continue;
         };
         let dir = engine.projector.attachment_dir(&file.relative);
+        let known = engine.state.attachments(&row.key)?;
+        let chosen = if args.names.is_empty() {
+            known
+        } else {
+            pick_by_name(&row.key, &known, &args.names)?
+        };
 
-        for a in engine.state.attachments(&row.key)? {
+        for a in chosen {
             if dir.join(&a.filename).is_file() {
                 continue;
             }
@@ -214,30 +319,118 @@ fn pull(g: &GlobalArgs, args: &AttachmentsPullArgs, out: Out) -> Result<ExitCode
                 }));
                 continue;
             }
-            attachments::download_one(&engine.state, client.as_ref(), &row.key, &a, &dir)?;
+            plan.push(Wanted {
+                key: row.key.clone(),
+                dir: dir.clone(),
+                attachment: a,
+            });
+        }
+    }
+
+    let row_of = |w: &Wanted| {
+        serde_json::json!({
+            "key": w.key,
+            "filename": w.attachment.filename,
+            "size": w.attachment.size,
+            "file": relative(&root, &w.dir.join(&w.attachment.filename)),
+        })
+    };
+    let total: u64 = plan.iter().map(|w| w.attachment.size).sum();
+    let skipped_note = if skipped.is_empty() {
+        String::new()
+    } else {
+        format!(", skipped {} over --max-size", skipped.len())
+    };
+
+    if args.dry_run {
+        for w in &plan {
+            out.say(format!(
+                "{:<14} {:<28} {:>10}",
+                w.key,
+                w.attachment.filename,
+                crate::sync::render::human_size(w.attachment.size)
+            ));
+        }
+        out.say(format!(
+            "would download {} attachment(s), {}{skipped_note}",
+            plan.len(),
+            crate::sync::render::human_size(total)
+        ));
+        out.emit(
+            "attachments-pull",
+            &serde_json::json!({
+                "downloaded": plan.iter().map(row_of).collect::<Vec<_>>(),
+                "skipped": skipped,
+                "dry_run": true,
+            }),
+        );
+        return Ok(ExitCode::Success);
+    }
+
+    let mut downloaded = Vec::new();
+    // Only now, and only with something to fetch: a run with nothing missing
+    // needs no server at all.
+    if !plan.is_empty() {
+        let client = engine.client(&mut ctx)?;
+        for w in &plan {
+            // The folder is made by the download that fills it, so a failure
+            // leaves no empty one behind.
+            attachments::download_one(
+                &engine.state,
+                client.as_ref(),
+                &w.key,
+                &w.attachment,
+                &w.dir,
+            )?;
             // The stub has served its purpose once the content is there.
-            let _ = std::fs::remove_file(attachments::stub_path(&dir, &a.filename));
-            out.say(format!("{:<14} {}", row.key, a.filename));
-            downloaded.push(serde_json::json!({
-                "key": row.key, "filename": a.filename, "size": a.size
-            }));
+            let _ = std::fs::remove_file(attachments::stub_path(&w.dir, &w.attachment.filename));
+            out.say(format!("{:<14} {}", w.key, w.attachment.filename));
+            downloaded.push(row_of(w));
         }
     }
 
     out.say(format!(
-        "downloaded {} attachment(s){}",
+        "downloaded {} attachment(s){skipped_note}",
         downloaded.len(),
-        if skipped.is_empty() {
-            String::new()
-        } else {
-            format!(", skipped {} over --max-size", skipped.len())
-        }
     ));
     out.emit(
         "attachments-pull",
-        &serde_json::json!({ "downloaded": downloaded, "skipped": skipped }),
+        &serde_json::json!({ "downloaded": downloaded, "skipped": skipped, "dry_run": false }),
     );
     Ok(ExitCode::Success)
+}
+
+/// The attachments `--name` asked for, by file name or by id: an id is the
+/// one way to tell apart two attachments Jira let share a name.
+fn pick_by_name(
+    key: &str,
+    known: &[crate::api::RemoteAttachment],
+    names: &[String],
+) -> Result<Vec<crate::api::RemoteAttachment>> {
+    let mut out: Vec<crate::api::RemoteAttachment> = Vec::new();
+    for name in names {
+        let Some(a) = known
+            .iter()
+            .find(|a| &a.filename == name)
+            .or_else(|| known.iter().find(|a| &a.id == name))
+        else {
+            let have: Vec<&str> = known.iter().map(|a| a.filename.as_str()).collect();
+            return Err(
+                JiredError::usage(format!("{key} has no attachment `{name}`"))
+                    .with_detail("issue", key.to_string())
+                    .with_detail("attachments", serde_json::json!(have))
+                    .with_hint(if have.is_empty() {
+                        format!("{key} has no attachments")
+                    } else {
+                        format!("{key} has: {}", have.join(", "))
+                    }),
+            );
+        };
+        if !out.iter().any(|o| o.id == a.id) {
+            out.push(a.clone());
+        }
+    }
+    Ok(out)
 }
 
 /// True for a placeholder file rather than real content.

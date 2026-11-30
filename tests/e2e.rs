@@ -5718,6 +5718,89 @@ fn the_mode_does_not_change_the_issue_files() {
 }
 
 #[test]
+fn attachments_list_says_offline_what_a_stub_said() {
+    let ws = Ws::attachless(Deployment::Cloud);
+    ws.json(&["pull"]);
+    // No server at all: the list is answered from the workspace.
+    std::fs::remove_dir_all(&ws.fixtures).unwrap();
+
+    let listed = ws.json(&["attachments", "list", "PROJ-142"]);
+    let entry = &listed["attachments"][0];
+    assert_eq!(entry["filename"], ws.deployment.attachment());
+    assert_eq!(entry["size"], 2_200_000);
+    assert!(entry["id"].is_string());
+    assert!(entry["mime"].is_string(), "{entry}");
+    assert!(entry["author"].is_string(), "{entry}");
+    assert!(entry["created"].as_str().unwrap().ends_with('Z'), "{entry}");
+    assert_eq!(entry["downloaded"], false);
+    assert!(entry["file"].is_null());
+}
+
+#[test]
+fn a_bare_attachments_pull_is_refused_when_attachless() {
+    let ws = Ws::attachless(Deployment::Cloud);
+    ws.json(&["pull"]);
+    let err = ws.json_err(&["attachments", "pull"], 2);
+    assert!(err.to_string().contains("--all"), "{err}");
+    assert!(!ws.attachment_folder().exists());
+
+    let all = ws.json(&["attachments", "pull", "--all", "--dry-run"]);
+    assert_eq!(all["downloaded"][0]["filename"], ws.deployment.attachment());
+}
+
+#[test]
+fn one_attachment_is_fetched_by_name_and_only_when_asked() {
+    let ws = Ws::attachless(Deployment::Cloud);
+    ws.json(&["pull"]);
+    let name = ws.deployment.attachment();
+
+    let dry = ws.json(&[
+        "attachments",
+        "pull",
+        "PROJ-142",
+        "--name",
+        name,
+        "--dry-run",
+    ]);
+    assert_eq!(dry["dry_run"], true);
+    assert_eq!(dry["downloaded"][0]["size"], 2_200_000);
+    assert!(!ws.attachment_folder().exists(), "a dry run fetched");
+
+    let err = ws.json_err(
+        &["attachments", "pull", "PROJ-142", "--name", "nope.txt"],
+        2,
+    );
+    assert!(
+        err.to_string().contains(name),
+        "the error lists what there is: {err}"
+    );
+    assert!(
+        !ws.attachment_folder().exists(),
+        "a refused pull made the folder"
+    );
+
+    let got = ws.json(&["attachments", "pull", "PROJ-142", "--name", name]);
+    let file = got["downloaded"][0]["file"].as_str().unwrap().to_string();
+    assert_eq!(
+        std::fs::metadata(ws.path().join(&file)).unwrap().len(),
+        2_200_000
+    );
+    let entries: Vec<_> = std::fs::read_dir(ws.attachment_folder())
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(entries.len(), 1, "exactly the one file, no stub");
+
+    let listed = ws.json(&["attachments", "list", "PROJ-142"]);
+    assert_eq!(listed["attachments"][0]["downloaded"], true);
+    assert_eq!(listed["attachments"][0]["file"], file.as_str());
+
+    let again = ws.json(&["attachments", "pull", "PROJ-142", "--name", name]);
+    assert!(again["downloaded"].as_array().unwrap().is_empty());
+    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn an_attachless_workspace_uploads_as_any_other() {
     for deployment in [Deployment::Cloud, Deployment::DataCenter] {
         let ws = Ws::attachless(deployment);
