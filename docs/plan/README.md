@@ -26,6 +26,7 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | M5 | [m5-agent-json-polish.md](milestones/m5-agent-json-polish.md) | JSON schemas, agent docs, completion, hardening, release | contract, security and the checklist adapter done; **packaging not built** |
 | M6 | [m6-datacenter-spec-client.md](milestones/m6-datacenter-spec-client.md) | Data Center client rewritten against the server's own API description (10.7.4 WADL): route table + contract test, assignable users, complete comments, assignee route, screen checks, floor 10.0 | done |
 | M7 | [m7-cloud-verification.md](milestones/m7-cloud-verification.md) | Jira Cloud verified for real: OpenAPI route contract, fixtures recorded from a sandbox site, ADF corpus, live suite, weekly drift job | **backlog** — jired has never talked to a real Cloud site |
+| M8 | [m8-attachless.md](milestones/m8-attachless.md) | Attachless mode: a workspace that keeps attachment metadata only — `pull` fetches no content and writes no stubs or folders; content by issue or by file on request; `prune` to give it back; and a fix for deleted attachments being uploaded back | **backlog** |
 
 ## Where the project stands
 
@@ -62,6 +63,7 @@ Guards that hold the design in place, each verified rather than asserted:
 **Not built:** the TUI, release packaging, and
 recording fixtures from real instances (`jired-record` exists but needs
 credentials to run). **Not verified:** anything on Jira Cloud — M7 is the plan.
+**Planned:** a mode that holds no attachment content at all — M8.
 
 ## Tracking conventions
 
@@ -101,6 +103,7 @@ Full rationale lives with each decision ID in the reference docs.
 | D25 | Hand-written wiki⇄AST converter sharing `JiredAst` with ADF |
 | D26 | Client rate limiter (8 rps Cloud / 4 rps DC) + `Retry-After` backoff, 5 retries |
 | D27 | Data Center routes come from a hand-written table (`src/api/datacenter/routes.rs`), named by the WADL's own method ids and checked against the vendored 10.7.4 description by a test (`tests/dc_spec_contract.rs`); no codegen, since the WADL carries no payload schema |
+| D28 | Attachless mode (M8, planned): `attachments.mode = attachless` keeps metadata only — no download, stub or dot-folder on pull; content only through `attachments pull`. The default stays `lazy` (D5), and the issue file is the same bytes in both ⚠ |
 
 ## Open `[NEEDS CONFIRMATION]` items (⚠ above)
 
@@ -108,3 +111,6 @@ Full rationale lives with each decision ID in the reference docs.
 2. **D11** — headless fallback requires `JIRED_SECRET_KEY` (else explicit `--insecure-store`)?
 3. **D12** — checkbox→transition disabled by default?
 4. **gitignore** — should attachment dot-folders default to gitignored?
+5. **D28** — in attachless mode, is a bare `attachments pull` refused (vs downloading
+   everything), does an uploaded file's local copy stay after the push (vs being
+   removed), and is the setting spelled `attachments.mode = "lazy" | "attachless"`?
