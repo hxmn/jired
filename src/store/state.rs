@@ -436,6 +436,52 @@ impl StateStore {
         }
     }
 
+    fn delete_meta(&self, key: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM workspace WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
+    /// A project's permission scheme as the server sent it: as last fetched,
+    /// or as the scheme file was last synced with.
+    pub fn permission_scheme(
+        &self,
+        project: &str,
+        side: SchemeSide,
+    ) -> Result<Option<serde_json::Value>> {
+        // A snapshot this binary cannot read is a cache miss, as a version is.
+        Ok(self
+            .get_meta(&scheme_key(project, side))?
+            .and_then(|text| serde_json::from_str(&text).ok()))
+    }
+
+    /// Store a snapshot, or drop it with `None`.
+    pub fn set_permission_scheme(
+        &self,
+        project: &str,
+        side: SchemeSide,
+        raw: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        let key = scheme_key(project, side);
+        match raw {
+            Some(raw) => self.set_meta(&key, &serde_json::to_string(raw)?),
+            None => self.delete_meta(&key),
+        }
+    }
+
+    /// The permissions the instance defines, as the last fetch that could
+    /// read them listed them; empty when none could.
+    pub fn permission_catalog(&self) -> Result<Vec<crate::api::PermissionDef>> {
+        Ok(self
+            .get_meta("permission_catalog")?
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn save_permission_catalog(&self, defs: &[crate::api::PermissionDef]) -> Result<()> {
+        self.set_meta("permission_catalog", &serde_json::to_string(defs)?)
+    }
+
     pub fn last_fetch_at(&self) -> Result<Option<DateTime<Utc>>> {
         Ok(self
             .get_meta("last_fetch_at")?
@@ -1520,6 +1566,24 @@ const ISSUE_COLUMNS: &str = "key, id, base_raw, base_updated, base_desc, base_md
      remote_raw, remote_updated, remote_fetched_at, file_path, parent_key, deleted_remote,
      viewed_at";
 
+/// Which of the two permission-scheme snapshots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemeSide {
+    /// What the scheme file was last synced with: what its edits are read
+    /// against.
+    Base,
+    /// What the server held at the last fetch.
+    Remote,
+}
+
+fn scheme_key(project: &str, side: SchemeSide) -> String {
+    let side = match side {
+        SchemeSide::Base => "base",
+        SchemeSide::Remote => "remote",
+    };
+    format!("permission_scheme_{side}:{}", project.to_ascii_uppercase())
+}
+
 fn versions_key(project: &str) -> String {
     format!("versions_listed:{}", project.to_ascii_uppercase())
 }
@@ -2018,6 +2082,33 @@ mod tests {
             .collect();
         assert_eq!(names, ["0.3.0", "0.4.1"]);
         assert!(s.versions("OPS").unwrap().is_empty());
+    }
+
+    #[test]
+    fn permission_scheme_snapshots_are_kept_per_project_and_side() {
+        let s = StateStore::in_memory().unwrap();
+        let raw = json!({"id": 10000, "permissions": []});
+        s.set_permission_scheme("dc", SchemeSide::Remote, Some(&raw))
+            .unwrap();
+        assert_eq!(
+            s.permission_scheme("DC", SchemeSide::Remote).unwrap(),
+            Some(raw.clone())
+        );
+        assert_eq!(s.permission_scheme("DC", SchemeSide::Base).unwrap(), None);
+        s.set_permission_scheme("DC", SchemeSide::Remote, None)
+            .unwrap();
+        assert_eq!(s.permission_scheme("DC", SchemeSide::Remote).unwrap(), None);
+
+        assert!(s.permission_catalog().unwrap().is_empty());
+        let def = crate::api::PermissionDef {
+            key: "BROWSE_PROJECTS".into(),
+            name: "Browse Projects".into(),
+            description: None,
+            project: true,
+        };
+        s.save_permission_catalog(std::slice::from_ref(&def))
+            .unwrap();
+        assert_eq!(s.permission_catalog().unwrap(), [def]);
     }
 
     #[test]

@@ -291,6 +291,15 @@ pub const KEYS: &[KeyDef] = &[
         kind: Kind::Bool,
         doc: "Project closed sprints into sprints/ (default false)",
     },
+    KeyDef {
+        key: "permissions.sync",
+        env: "JIRED_PERMISSIONS_SYNC",
+        flag: None,
+        sensitivity: Sensitivity::Plain,
+        ask: false,
+        kind: Kind::Bool,
+        doc: "Sync the project's permission scheme into permission-scheme.toml (default true)",
+    },
     // A team's sprint page has a house style for its worklog table; these let
     // a workspace say it once rather than on every `report time`.
     KeyDef {

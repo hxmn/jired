@@ -356,6 +356,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("attachments.auto_download_max", "262144"),
     ("attachments.max_upload", "52428800"),
     ("links.mode", "auto"),
+    ("permissions.sync", "true"),
     ("sprints.include_closed", "false"),
     ("tls.insecure", "false"),
 ];

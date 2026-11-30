@@ -22,6 +22,18 @@
       "items": { "type": "string" }
     },
     "fetched_at": { "type": "string", "format": "date-time" },
+    "permission_scheme": {
+      "description": "What became of the project's permission scheme. Absent when the fetch was not of the whole project, or permissions.sync is off",
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "description": "unavailable: the server would not show the scheme, which is what an account without project administration is told",
+          "enum": ["refreshed", "unchanged", "unavailable"]
+        },
+        "reason": { "description": "Why it was unavailable", "type": "string" }
+      }
+    },
     "warnings": {
       "description": "Things worth knowing that did not stop the command",
       "type": "array",

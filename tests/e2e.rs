@@ -13066,3 +13066,322 @@ fn cloud_lists_owned_and_starred_filters_and_stars_with_its_own_call() {
     // No flags at all is a mistake about the command.
     ws.json_err(&["filter", "edit", "id:10501"], 7);
 }
+
+// ---------------------------------------------------------------------------
+// permission scheme
+// ---------------------------------------------------------------------------
+
+const SCHEME_FILE: &str = "permission-scheme.toml";
+
+/// The scheme the shared fixtures do not record, for a test that wants one:
+/// without it the "server" refuses to show the scheme, as most servers refuse
+/// most accounts.
+fn with_permission_scheme(ws: &Ws) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/permission-scheme")
+        .join(ws.deployment.dir());
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        std::fs::copy(entry.path(), ws.fixtures.join(entry.file_name())).unwrap();
+    }
+}
+
+/// Change the scheme on the "server".
+fn mutate_scheme(ws: &Ws, f: impl Fn(&mut Vec<Value>)) {
+    let path = ws.fixtures.join("permissionscheme.json");
+    let mut scheme: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    f(scheme["permissions"].as_array_mut().unwrap());
+    std::fs::write(&path, serde_json::to_string_pretty(&scheme).unwrap()).unwrap();
+}
+
+fn scheme_ws() -> Ws {
+    let ws = Ws::of(Deployment::DataCenter);
+    with_permission_scheme(&ws);
+    ws.init();
+    ws
+}
+
+/// The file, exactly as the milestone plan shows it.
+const SCHEME_EXAMPLE: &str = r#"# Permission scheme of DC — written by `jired pull`, sent back by `jired push`.
+#
+# Each permission lists who holds it. Add a holder to grant it, remove one to
+# revoke it, and `KEY = []` leaves it to nobody; `jired push --dry-run` shows
+# the calls first. A scheme can be shared: every project that uses this one
+# changes with it. `[scheme]` says which scheme this is and is read-only.
+#
+# Holders: anyone, reporter, assignee, projectLead, applicationRole[:KEY],
+# group:NAME, projectRole:NAME, user:USERNAME (an account id on Cloud),
+# userCustomField:FIELD_ID, groupCustomField:FIELD_ID. The comments here are
+# jired's and are rewritten with the file: yours are not kept.
+
+[scheme]
+id = "10000"
+name = "Default software scheme"
+description = "The scheme new software projects are given."
+
+[permissions]
+# Administer Projects
+ADMINISTER_PROJECTS = [
+    "projectRole:Administrators",
+]
+
+# Assignable User
+ASSIGNABLE_USER = [
+    "projectRole:Developers",
+    "user:jane",  # Jane D
+]
+
+# Browse Projects
+BROWSE_PROJECTS = [
+    "applicationRole:jira-software",
+    "projectRole:Developers",
+]
+
+# Create Issues
+CREATE_ISSUES = [
+    "projectRole:Developers",
+]
+
+# Edit Issues
+EDIT_ISSUES = [
+    "group:dc-ops",
+    "reporter",
+]
+
+# Manage Sprints
+MANAGE_SPRINTS_PERMISSION = []
+"#;
+
+fn validate_against(name: &str, doc: &Value) {
+    let schema: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("schemas/{name}.json")),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let errors: Vec<String> = validator.iter_errors(doc).map(|e| e.to_string()).collect();
+    assert!(
+        errors.is_empty(),
+        "jired/{name}/1 violated: {errors:?}\n{doc:#}"
+    );
+}
+
+#[test]
+fn a_project_pull_writes_the_permission_scheme() {
+    let ws = scheme_ws();
+    let report = ws.json(&["pull"]);
+    assert_eq!(ws.read(SCHEME_FILE), SCHEME_EXAMPLE);
+    let scheme = &report["permission_scheme"];
+    assert_eq!(scheme["outcome"], "created", "{report:#}");
+    assert_eq!(scheme["scheme"]["id"], "10000");
+    assert_eq!(scheme["file"], SCHEME_FILE);
+    assert_eq!(
+        report["fetched"]["permission_scheme"]["status"],
+        "refreshed"
+    );
+    validate_against("pull", &report);
+    let fetch = ws.json(&["fetch"]);
+    assert_eq!(fetch["permission_scheme"]["status"], "unchanged", "{fetch:#}");
+    validate_against("fetch", &fetch);
+
+    let out = ws.cmd(&["pull"]).output().unwrap();
+    assert!(out.status.success());
+}
+
+#[test]
+fn a_new_scheme_is_named_in_the_pull_output() {
+    let ws = scheme_ws();
+    let out = ws.cmd(&["pull"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("permission-scheme.toml  Default software scheme"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_servers_grants_are_listed_under_the_scheme_in_one_column() {
+    let ws = scheme_ws();
+    ws.cmd(&["pull"]).assert().success();
+    mutate_scheme(&ws, |grants| {
+        let mut sprint = grants
+            .iter()
+            .find(|g| g["permission"] == "CREATE_ISSUES")
+            .unwrap()
+            .clone();
+        sprint["id"] = serde_json::json!(19999);
+        sprint["permission"] = serde_json::json!("MANAGE_SPRINTS_PERMISSION");
+        grants.push(sprint);
+        grants.retain(|g| !(g["permission"] == "EDIT_ISSUES" && g["holder"]["type"] == "reporter"));
+    });
+    let out = ws.cmd(&["pull"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("+ MANAGE_SPRINTS_PERMISSION  projectRole:Developers\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("- EDIT_ISSUES                reporter\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_account_that_may_not_read_the_scheme_pulls_without_one() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.init();
+    let report = ws.json(&["pull"]);
+    assert!(!ws.path().join(SCHEME_FILE).exists());
+    assert!(report.get("permission_scheme").is_none(), "{report:#}");
+    assert_eq!(
+        report["fetched"]["permission_scheme"]["status"], "unavailable",
+        "{report:#}"
+    );
+}
+
+#[test]
+fn re_pulling_an_unchanged_scheme_does_not_rewrite_the_file() {
+    let ws = scheme_ws();
+    ws.json(&["pull"]);
+    let mine = format!("# my own note\n{}", ws.read(SCHEME_FILE));
+    ws.write(SCHEME_FILE, &mine);
+    let report = ws.json(&["pull"]);
+    assert_eq!(
+        report["permission_scheme"]["outcome"], "unchanged",
+        "{report:#}"
+    );
+    assert_eq!(ws.read(SCHEME_FILE), mine);
+}
+
+#[test]
+fn a_grant_added_on_the_server_merges_into_an_edited_file() {
+    let ws = scheme_ws();
+    ws.json(&["pull"]);
+    let edited = ws.read(SCHEME_FILE).replace(
+        "BROWSE_PROJECTS = [\n",
+        "BROWSE_PROJECTS = [\n    \"group:qa\",\n",
+    );
+    ws.write(SCHEME_FILE, &edited);
+    mutate_scheme(&ws, |grants| {
+        grants.push(serde_json::json!({
+            "id": 10050, "permission": "CREATE_ISSUES",
+            "holder": {"type": "group", "parameter": "jira-administrators",
+                       "group": {"name": "jira-administrators"}}
+        }));
+    });
+    let report = ws.json(&["pull"]);
+    let scheme = &report["permission_scheme"];
+    assert_eq!(scheme["outcome"], "updated", "{report:#}");
+    assert_eq!(
+        scheme["added"],
+        serde_json::json!([{"permission": "CREATE_ISSUES", "holder": "group:jira-administrators"}])
+    );
+    assert_eq!(scheme["local_edits"], 1);
+    let text = ws.read(SCHEME_FILE);
+    assert!(text.contains("\"group:qa\""), "{text}");
+    assert!(text.contains("\"group:jira-administrators\""), "{text}");
+
+    let out = ws.cmd(&["pull"]).output().unwrap();
+    assert!(out.status.success());
+}
+
+#[test]
+fn a_grant_revoked_on_the_server_leaves_the_file_too() {
+    let ws = scheme_ws();
+    ws.json(&["pull"]);
+    mutate_scheme(&ws, |grants| {
+        grants.retain(|g| g["permission"] != "EDIT_ISSUES")
+    });
+    let report = ws.json(&["pull"]);
+    let scheme = &report["permission_scheme"];
+    assert_eq!(scheme["outcome"], "updated", "{report:#}");
+    assert_eq!(scheme["removed"].as_array().unwrap().len(), 2, "{report:#}");
+    assert!(ws.read(SCHEME_FILE).contains("EDIT_ISSUES = []\n"));
+}
+
+#[test]
+fn a_named_pull_leaves_the_scheme_alone() {
+    let ws = scheme_ws();
+    let report = ws.json(&["pull", "DC-77"]);
+    assert!(!ws.path().join(SCHEME_FILE).exists());
+    assert!(report.get("permission_scheme").is_none(), "{report:#}");
+}
+
+#[test]
+fn a_dry_run_pull_writes_no_scheme_file() {
+    let ws = scheme_ws();
+    let report = ws.json(&["pull", "--dry-run"]);
+    assert_eq!(
+        report["permission_scheme"]["outcome"], "created",
+        "{report:#}"
+    );
+    assert!(!ws.path().join(SCHEME_FILE).exists());
+}
+
+#[test]
+fn strategy_theirs_discards_the_schemes_local_edits() {
+    let ws = scheme_ws();
+    ws.json(&["pull"]);
+    let edited = ws.read(SCHEME_FILE).replace("    \"reporter\",\n", "");
+    ws.write(SCHEME_FILE, &edited);
+    let report = ws.json(&["pull", "--strategy", "theirs", "--yes"]);
+    assert_eq!(
+        report["permission_scheme"]["outcome"], "updated",
+        "{report:#}"
+    );
+    assert_eq!(ws.read(SCHEME_FILE), SCHEME_EXAMPLE);
+}
+
+#[test]
+fn a_scheme_file_with_no_synced_copy_is_left_alone() {
+    let ws = scheme_ws();
+    ws.json(&["pull"]);
+    let edited = ws.read(SCHEME_FILE).replace("    \"reporter\",\n", "");
+    ws.write(SCHEME_FILE, &edited);
+    std::fs::remove_file(ws.path().join(".jired/state.db")).unwrap();
+    let report = ws.json(&["pull"]);
+    assert_eq!(
+        report["permission_scheme"]["outcome"], "unsynced",
+        "{report:#}"
+    );
+    assert!(
+        report["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("no synced copy")),
+        "{report:#}"
+    );
+    assert_eq!(ws.read(SCHEME_FILE), edited);
+}
+
+#[test]
+fn permissions_sync_off_writes_no_scheme() {
+    let ws = scheme_ws();
+    let out = ws
+        .cmd(&["pull"])
+        .arg("--json")
+        .env("JIRED_PERMISSIONS_SYNC", "false")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(report.get("permission_scheme").is_none(), "{report:#}");
+    assert!(!ws.path().join(SCHEME_FILE).exists());
+}
+
+#[test]
+fn the_scheme_is_written_on_cloud_too() {
+    let ws = Ws::of(Deployment::Cloud);
+    with_permission_scheme(&ws);
+    ws.init();
+    ws.json(&["pull"]);
+    let text = ws.read(SCHEME_FILE);
+    assert!(text.starts_with("# Permission scheme of PROJ"), "{text}");
+    assert!(
+        text.contains("    \"user:5b1af9jane\",  # Jane D\n"),
+        "{text}"
+    );
+    assert!(text.contains("    \"group:dc-ops\",\n"), "{text}");
+}

@@ -43,6 +43,39 @@ impl PullReport {
             let names = format!("{} → {}", r.from, r.to);
             out.say(format!("  renamed   {}", named(&r.key, &None, Some(names))));
         }
+        if let Some(s) = &self.permission_scheme {
+            let verb = match s.outcome {
+                "created" => "new      ",
+                "updated" => "updated  ",
+                _ => "",
+            };
+            if !verb.is_empty() {
+                out.say(format!(
+                    "  {verb} {}  {}",
+                    crate::style::out(crate::style::CYAN, &s.file),
+                    s.scheme.name
+                ));
+                // Padded to the widest key listed, not to a field's width: keys
+                // like MANAGE_SPRINTS_PERMISSION overrun any fixed column, and
+                // then the holder ran on with one space. Status lines up the
+                // same way.
+                let width = s
+                    .added
+                    .iter()
+                    .chain(&s.removed)
+                    .map(|c| c.permission.len())
+                    .max()
+                    .unwrap_or(0);
+                for (sign, list) in [("+", &s.added), ("-", &s.removed)] {
+                    for c in list {
+                        out.say(format!(
+                            "              {sign} {:<width$}  {}",
+                            c.permission, c.holder
+                        ));
+                    }
+                }
+            }
+        }
         // Shown with the report rather than as they happen: a long pull would
         // otherwise scroll them off the top before anyone read them.
         for w in &self.warnings {

@@ -24,6 +24,10 @@ pub struct FetchReport {
     pub since: Option<String>,
     pub keys: Vec<String>,
     pub fetched_at: String,
+    /// What became of the project's permission scheme; absent when the fetch
+    /// was not of the whole project, or the sync is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_scheme: Option<crate::sync::permissions::SchemeFetch>,
 }
 
 /// What a fetch is asked for: the engine's half of `jired fetch`'s flags.
@@ -78,8 +82,18 @@ pub fn run_with(
         Err(e) => tracing::warn!("cannot refresh field definitions: {}", e.message),
     }
 
+    // The watermark says the whole project was read as of then, so only a
+    // fetch that read the whole project may move it: `pull PROJ-1` moved it
+    // to now, and an edit made to PROJ-7 in between was behind every
+    // incremental pull after that, until `--full`. A sprint or a board is a
+    // narrower scope just as a query is.
+    let named = !args.wanted_issues()?.is_empty();
+    let scope_is_whole_project =
+        !named && args.jql.is_none() && args.sprint.is_none() && args.board.is_none();
+
     // Boards and sprints drive the grouping folders; caching them here is what
     // lets `doctor --regroup` rebuild without a network round trip.
+    let mut permission_scheme = None;
     if let Some(project) = ctx.resolver.get_quiet("workspace.project")? {
         if let Err(e) = cache_agile(engine, client, &project) {
             tracing::debug!("agile metadata unavailable: {}", e.message);
@@ -92,6 +106,11 @@ pub fn run_with(
             Ok(versions) => engine.state.replace_versions(&project, &versions)?,
             Err(e) => tracing::warn!("cannot refresh the versions of {project}: {}", e.message),
         }
+        // The project's, so a fetch of a few of its issues has no business
+        // with it, and a pull of a few would not write it.
+        if scope_is_whole_project && crate::sync::permissions::enabled(ctx)? {
+            permission_scheme = Some(crate::sync::permissions::refresh(engine, client, &project)?);
+        }
     }
     // What `jired link` checks a direction against. Best-effort like the rest:
     // without a list it checks nothing, and push still refuses at plan time.
@@ -101,14 +120,6 @@ pub fn run_with(
         Err(e) => tracing::debug!("cannot list the link types: {}", e.message),
     }
 
-    // The watermark says the whole project was read as of then, so only a
-    // fetch that read the whole project may move it: `pull PROJ-1` moved it
-    // to now, and an edit made to PROJ-7 in between was behind every
-    // incremental pull after that, until `--full`. A sprint or a board is a
-    // narrower scope just as a query is.
-    let named = !args.wanted_issues()?.is_empty();
-    let scope_is_whole_project =
-        !named && args.jql.is_none() && args.sprint.is_none() && args.board.is_none();
     let watermark = engine.state.last_fetch_at()?;
     // Issues asked for by key are read whatever their `updated`: one the
     // watermark had already passed was otherwise never fetched at all.
@@ -228,6 +239,7 @@ pub fn run_with(
         since: since.as_ref().map(crate::api::model::format_timestamp),
         keys: changed_keys,
         fetched_at: crate::api::model::format_timestamp(&started),
+        permission_scheme,
     })
 }
 

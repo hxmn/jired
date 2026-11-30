@@ -55,6 +55,11 @@ pub struct PullReport {
     /// and has its own report.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<crate::sync::status::WorkspaceState>,
+    /// What became of `permission-scheme.toml`; absent when there is no
+    /// scheme to speak of — the account may not read it, the pull named
+    /// issues, or the sync is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_scheme: Option<crate::sync::permissions::SchemePull>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -485,6 +490,33 @@ pub fn run_scoped(
         report.created.clear();
         report.updated.clear();
         return Ok(report);
+    }
+
+    // After the abort above, so that exit 5 still means nothing was written;
+    // before the dry run below, which reports the scheme's plan with the
+    // rest. The scheme is the project's, so a pull of named issues leaves it
+    // be, and a problem with it is a warning: the issues are what a pull is
+    // for.
+    if only.is_none() {
+        let fetched = report
+            .fetched
+            .as_ref()
+            .and_then(|f| f.permission_scheme.clone());
+        match crate::sync::permissions::pull(
+            ctx,
+            &engine,
+            strategy,
+            args.dry_run,
+            fetched.as_ref(),
+            &mut report.warnings,
+        ) {
+            Ok(scheme) => report.permission_scheme = scheme,
+            Err(e) => report.warnings.push(format!(
+                "{}: {}",
+                crate::doc::permissions::FILE_NAME,
+                e.message
+            )),
+        }
     }
 
     // `--dry-run` stops here: everything above is planning, everything below

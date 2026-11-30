@@ -337,6 +337,89 @@
           }
         }
       }
+    },
+    "permission_scheme": {
+      "type": "object",
+      "description": "What became of permission-scheme.toml, the project's permission scheme. Absent when there is none to speak of: the account may not read the scheme, the pull named issues, or permissions.sync is off",
+      "required": [
+        "file",
+        "scheme",
+        "outcome",
+        "local_edits"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "object",
+          "required": [
+            "id",
+            "name"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "created",
+            "updated",
+            "unchanged",
+            "unsynced"
+          ],
+          "description": "unsynced: the file was left as it was, because jired has no synced copy to tell its edits from the server's, or it cannot be read; warnings says which"
+        },
+        "added": {
+          "type": "array",
+          "description": "Grants the server gained since the last sync. Absent when there were none",
+          "items": {
+            "type": "object",
+            "required": [
+              "permission",
+              "holder"
+            ],
+            "properties": {
+              "permission": {
+                "type": "string"
+              },
+              "holder": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "removed": {
+          "type": "array",
+          "description": "Grants the server lost since the last sync. Absent when there were none",
+          "items": {
+            "type": "object",
+            "required": [
+              "permission",
+              "holder"
+            ],
+            "properties": {
+              "permission": {
+                "type": "string"
+              },
+              "holder": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "local_edits": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Grants the file adds or removes that are still waiting for a push"
+        }
+      }
     }
   },
   "$defs": {
