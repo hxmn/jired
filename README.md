@@ -6,7 +6,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hxmn/jired/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/hxmn/jired/actions/workflows/ci.yml/badge.svg"></a>
   <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg"></a>
   <a href="#install"><img alt="Rust 1.89 or newer" src="https://img.shields.io/badge/rust-1.89%2B-orange.svg"></a>
   <a href="#cloud-or-data-center"><img alt="Jira Cloud and Data Center" src="https://img.shields.io/badge/Jira-Cloud%20%C2%B7%20Data%20Center-0052CC.svg"></a>

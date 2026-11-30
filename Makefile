@@ -1,9 +1,9 @@
 # Developer entry points for jired. Everything here is a thin wrapper over
-# cargo; the CI workflow in .github/workflows/ci.yml runs the same commands.
+# cargo. No hosted CI runs any of it: `make ci` before a push is the gate.
 
 CARGO ?= cargo
 # Tests must never touch a developer's real keychain, so they run with the
-# same environment CI uses.
+# keyring off and a passphrase that protects nothing.
 TEST_ENV := JIRED_NO_KEYRING=1 JIRED_SECRET_KEY=dev-test-passphrase
 # Where `make completions` writes generated shell scripts.
 COMPLETION_DIR ?= target/completions
@@ -80,7 +80,7 @@ completions: ## Generate shell completion scripts under target/completions
 	done
 
 .PHONY: ci
-ci: fmt-check lint test-all audit ## Run everything CI runs
+ci: fmt-check lint test-all audit ## Run every check a push should pass
 
 .PHONY: install
 install: ## Install jired into ~/.cargo/bin, with bash and zsh completions
