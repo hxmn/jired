@@ -335,6 +335,75 @@
               }
             }
           }
+        },
+        "permission_scheme": {
+          "type": "object",
+          "description": "permission-scheme.toml, when it holds something to push or cannot be pushed as it stands. Absent when it is level with its synced copy, or there is no file",
+          "required": [
+            "file",
+            "state",
+            "added",
+            "removed",
+            "problems"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "dirty",
+                "unsynced",
+                "invalid"
+              ],
+              "description": "dirty: edits to push. unsynced: no synced copy to tell edits by; pull first. invalid: the file cannot be read, or holds something push would refuse; problems says what"
+            },
+            "added": {
+              "type": "array",
+              "description": "Grants the file adds",
+              "items": {
+                "type": "object",
+                "required": [
+                  "permission",
+                  "holder"
+                ],
+                "properties": {
+                  "permission": {
+                    "type": "string"
+                  },
+                  "holder": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "removed": {
+              "type": "array",
+              "description": "Grants the file removes",
+              "items": {
+                "type": "object",
+                "required": [
+                  "permission",
+                  "holder"
+                ],
+                "properties": {
+                  "permission": {
+                    "type": "string"
+                  },
+                  "holder": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },

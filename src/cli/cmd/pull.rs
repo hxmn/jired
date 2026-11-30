@@ -86,13 +86,24 @@ pub fn run(g: &GlobalArgs, args: &PullArgs, out: Out) -> Result<ExitCode> {
     // `theirs` discards local edits. Name the issues that would lose them before
     // doing it, rather than after.
     if !args.dry_run && matches!(args.effective_strategy(), Strategy::Theirs) {
-        let dirty = crate::sync::status::dirty_keys(&mut ctx)?;
-        if !dirty.is_empty() {
-            for key in &dirty {
-                out.say(format!("  {key} has local edits that will be discarded"));
+        let status = crate::sync::status::run(&mut ctx, &Default::default())?;
+        let mut dirty: Vec<String> = status.dirty.into_iter().map(|d| d.key).collect();
+        dirty.sort();
+        // The scheme file is overwritten under `theirs` as an issue's is, and
+        // named the same way; it is a file, not an issue, so the question
+        // says which it is asking about.
+        let scheme = status.permission_scheme.map(|s| s.file);
+        if !dirty.is_empty() || scheme.is_some() {
+            for name in dirty.iter().chain(&scheme) {
+                out.say(format!("  {name} has local edits that will be discarded"));
             }
+            let what = match (dirty.len(), &scheme) {
+                (0, Some(file)) => file.clone(),
+                (n, None) => format!("{n} issue(s)"),
+                (n, Some(file)) => format!("{n} issue(s) and {file}"),
+            };
             if !crate::cli::cmd::prompt::confirm(
-                &format!("overwrite {} issue(s) with the server's copy?", dirty.len()),
+                &format!("overwrite {what} with the server's copy?"),
                 ctx.yes || !ctx.resolver.interactive(),
                 ctx.resolver.interactive(),
             )? {

@@ -24,6 +24,10 @@ pub struct StatusReport {
     /// Issues with no local changes; only collected under `--all`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unchanged: Vec<UnchangedIssue>,
+    /// `permission-scheme.toml`'s edits, apart from `dirty`: that list is of
+    /// issues, and `reset`, `diff` and a discarding pull walk it as such.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_scheme: Option<crate::sync::permissions::SchemeStatus>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,6 +106,7 @@ impl StatusReport {
             && self.conflicts.is_empty()
             && self.pending_ops.is_empty()
             && self.staged_transitions.is_empty()
+            && self.permission_scheme.is_none()
     }
 }
 
@@ -120,6 +125,8 @@ pub struct WorkspaceState {
     pub staged_transitions: Vec<StagedTransition>,
     pub conflicts: Vec<crate::store::state::ConflictRow>,
     pub pending_ops: Vec<crate::store::state::PendingOp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_scheme: Option<crate::sync::permissions::SchemeStatus>,
 }
 
 impl WorkspaceState {
@@ -133,6 +140,7 @@ impl WorkspaceState {
             staged_transitions: report.staged_transitions,
             conflicts: report.conflicts,
             pending_ops: report.pending_ops,
+            permission_scheme: report.permission_scheme,
         })
     }
 }
@@ -324,6 +332,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         });
     }
 
+    let permission_scheme = crate::sync::permissions::local(ctx, &engine)?;
     let last_fetch = engine.state.last_fetch_at()?;
     let workspace = WorkspaceStatus {
         root: ctx.workspace.root().display().to_string(),
@@ -350,22 +359,12 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         stale_agent_docs: Vec::new(),
         warnings,
         unchanged,
+        permission_scheme,
     })
 }
 
 fn out_warn(ctx: &Context, message: &str) {
     ctx.out.warn(message);
-}
-
-/// Issues whose working copy differs from the last sync.
-///
-/// Used by the commands that are about to overwrite files, so they can name what
-/// would be lost before asking.
-pub fn dirty_keys(ctx: &mut Context) -> Result<Vec<String>> {
-    let report = run(ctx, &StatusOptions::default())?;
-    let mut keys: Vec<String> = report.dirty.into_iter().map(|d| d.key).collect();
-    keys.sort();
-    Ok(keys)
 }
 
 pub fn humanize_age(seconds: i64) -> String {
@@ -411,6 +410,7 @@ mod tests {
             stale_agent_docs: vec![],
             warnings: vec![],
             unchanged: vec![],
+            permission_scheme: None,
         };
         // Being behind the server is not "unclean": a pull fixes it and there
         // is nothing of the user's to lose.

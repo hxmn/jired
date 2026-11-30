@@ -13182,7 +13182,10 @@ fn a_project_pull_writes_the_permission_scheme() {
     );
     validate_against("pull", &report);
     let fetch = ws.json(&["fetch"]);
-    assert_eq!(fetch["permission_scheme"]["status"], "unchanged", "{fetch:#}");
+    assert_eq!(
+        fetch["permission_scheme"]["status"], "unchanged",
+        "{fetch:#}"
+    );
     validate_against("fetch", &fetch);
 
     let out = ws.cmd(&["pull"]).output().unwrap();
@@ -13384,4 +13387,77 @@ fn the_scheme_is_written_on_cloud_too() {
         "{text}"
     );
     assert!(text.contains("    \"group:dc-ops\",\n"), "{text}");
+}
+
+#[test]
+fn status_lists_the_schemes_local_edits() {
+    let ws = scheme_ws();
+    ws.json(&["pull"]);
+    let status = ws.json(&["status"]);
+    assert!(status.get("permission_scheme").is_none(), "{status:#}");
+
+    let edited = ws
+        .read(SCHEME_FILE)
+        .replace("    \"reporter\",\n", "")
+        .replace(
+            "MANAGE_SPRINTS_PERMISSION = []",
+            "MANAGE_SPRINTS_PERMISSION = [\"projectRole:Developers\"]",
+        );
+    ws.write(SCHEME_FILE, &edited);
+    let status = ws.json(&["status"]);
+    let scheme = &status["permission_scheme"];
+    assert_eq!(scheme["state"], "dirty", "{status:#}");
+    assert_eq!(
+        scheme["added"],
+        serde_json::json!([{"permission": "MANAGE_SPRINTS_PERMISSION", "holder": "projectRole:Developers"}])
+    );
+    assert_eq!(
+        scheme["removed"],
+        serde_json::json!([{"permission": "EDIT_ISSUES", "holder": "reporter"}])
+    );
+    validate_against("status", &status);
+
+    let out = ws.cmd(&["status"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("permission-scheme.toml has local edits:"),
+        "{text}"
+    );
+    // Padded to the longest permission listed, MANAGE_SPRINTS_PERMISSION.
+    assert!(
+        text.contains(&format!("  - {:<25}  reporter\n", "EDIT_ISSUES")),
+        "{text}"
+    );
+}
+
+#[test]
+fn status_names_an_unknown_permission() {
+    let ws = scheme_ws();
+    ws.json(&["pull"]);
+    let edited = format!("{}EDIT_ISUES = [\"reporter\"]\n", ws.read(SCHEME_FILE));
+    ws.write(SCHEME_FILE, &edited);
+    let status = ws.json(&["status"]);
+    let scheme = &status["permission_scheme"];
+    assert_eq!(scheme["state"], "invalid", "{status:#}");
+    assert!(
+        scheme["problems"][0]
+            .as_str()
+            .unwrap()
+            .contains("`EDIT_ISUES` is not a permission"),
+        "{status:#}"
+    );
+}
+
+#[test]
+fn a_pull_with_scheme_edits_pending_does_not_end_on_nothing_to_push() {
+    let ws = scheme_ws();
+    ws.json(&["pull"]);
+    let edited = ws.read(SCHEME_FILE).replace("    \"reporter\",\n", "");
+    ws.write(SCHEME_FILE, &edited);
+    let report = ws.json(&["pull"]);
+    assert_eq!(report["state"]["clean"], false, "{report:#}");
+    assert_eq!(report["state"]["permission_scheme"]["state"], "dirty");
+    let out = ws.cmd(&["pull"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(!text.contains("nothing to push"), "{text}");
 }

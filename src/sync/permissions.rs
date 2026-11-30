@@ -14,7 +14,7 @@
 use crate::api::permissions::scheme_from_json;
 use crate::api::{JiraApi, PermissionDef, PermissionScheme};
 use crate::context::Context;
-use crate::doc::permissions::{Notes, SchemeDoc, FILE_NAME};
+use crate::doc::permissions::{split_holder, Notes, SchemeDoc, FILE_NAME};
 use crate::error::Result;
 use crate::store::state::SchemeSide;
 use crate::sync::pull::Strategy;
@@ -367,6 +367,189 @@ pub fn pull(
     Ok(Some(result))
 }
 
+/// What is wrong with a scheme file, before anything is asked of the server.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Problems {
+    /// Reasons the file cannot be pushed as it stands.
+    pub errors: Vec<String>,
+    /// Things worth saying that stop nothing.
+    pub warnings: Vec<String>,
+}
+
+/// Holder types that name something, and so need a `:` and what they name.
+const NAMING: &[&str] = &[
+    "group",
+    "projectRole",
+    "user",
+    "userCustomField",
+    "groupCustomField",
+];
+/// Holder types that name nothing.
+const BARE: &[&str] = &["anyone", "reporter", "assignee", "projectLead"];
+/// The permissions a project is unusable without: emptying one is allowed,
+/// since an administrator may mean it, and said.
+const LOCKOUT: &[&str] = &["ADMINISTER_PROJECTS", "BROWSE_PROJECTS"];
+
+/// The checks that need nothing but the file, the synced copy and the cached
+/// catalog: what `status` reports and what `push` refuses on before it asks
+/// the server anything.
+pub fn validate(working: &SchemeDoc, base: &SchemeDoc, catalog: &[PermissionDef]) -> Problems {
+    let mut p = Problems::default();
+    if let (Some(mine), Some(theirs)) = (&working.id, &base.id) {
+        if mine != theirs {
+            p.errors.push(format!(
+                "`[scheme].id` is {mine}, but this workspace's scheme is {theirs}: \
+                 the file is another scheme's"
+            ));
+        }
+    }
+    for (field, mine, theirs) in [
+        ("name", &working.name, &base.name),
+        ("description", &working.description, &base.description),
+    ] {
+        if mine.is_some() && mine != theirs {
+            p.warnings.push(format!(
+                "`[scheme].{field}` is read-only: the edit is not sent"
+            ));
+        }
+    }
+    let known_kinds: BTreeSet<&str> = base
+        .permissions
+        .values()
+        .flatten()
+        .map(|h| split_holder(h).0)
+        .collect();
+    for (key, holders) in &working.permissions {
+        let known = catalog.iter().any(|d| &d.key == key) || base.permissions.contains_key(key);
+        // An empty catalog is one that could not be read, not a server with
+        // no permissions: unknown is not "no".
+        if !known && !catalog.is_empty() {
+            p.errors
+                .push(format!("`{key}` is not a permission this Jira defines"));
+        }
+        for holder in holders {
+            match split_holder(holder) {
+                (kind, None | Some("")) if NAMING.contains(&kind) => p.errors.push(format!(
+                    "`{key}`: `{kind}` needs to say which, as `{kind}:NAME`"
+                )),
+                (kind, Some(_)) if BARE.contains(&kind) => p.errors.push(format!(
+                    "`{key}`: `{kind}` takes nothing after it, as `{kind}`"
+                )),
+                (kind, _)
+                    if !NAMING.contains(&kind)
+                        && !BARE.contains(&kind)
+                        && kind != "applicationRole"
+                        && !known_kinds.contains(kind) =>
+                {
+                    p.errors.push(format!(
+                        "`{key}`: `{holder}` is not a holder jired knows — see the list at \
+                         the top of the file"
+                    ))
+                }
+                _ => {}
+            }
+        }
+        let had = base.permissions.get(key);
+        if holders.contains("anyone") && !had.is_some_and(|h| h.contains("anyone")) {
+            p.warnings.push(format!(
+                "`{key}` would be granted to anyone, people who are not logged in included"
+            ));
+        }
+        if LOCKOUT.contains(&key.as_str())
+            && holders.is_empty()
+            && had.is_some_and(|h| !h.is_empty())
+        {
+            p.warnings.push(format!("nobody would hold `{key}`"));
+        }
+    }
+    for (key, holders) in &base.permissions {
+        if !holders.is_empty() && !working.permissions.contains_key(key) {
+            p.errors.push(format!(
+                "`{key}` is missing: a deleted line is not read as revoking it from \
+                 everyone — write `{key} = []` for that"
+            ));
+        }
+    }
+    p
+}
+
+/// The scheme file's standing, for `status`.
+#[derive(Debug, Clone, Serialize)]
+pub struct SchemeStatus {
+    pub file: String,
+    /// `dirty`: edits to push. `unsynced`: no synced copy to tell edits by.
+    /// `invalid`: the file cannot be read or cannot be pushed as it is.
+    pub state: &'static str,
+    pub added: Vec<GrantChange>,
+    pub removed: Vec<GrantChange>,
+    pub problems: Vec<String>,
+}
+
+/// The synced copy edits are read against: the base, as long as it is of
+/// the scheme the server last said the project uses.
+fn usable_base(engine: &Engine, project: &str) -> Result<Option<PermissionScheme>> {
+    let remote = stored(engine, project, SchemeSide::Remote)?;
+    Ok(stored(engine, project, SchemeSide::Base)?
+        .filter(|b| remote.as_ref().is_none_or(|r| r.id == b.id)))
+}
+
+/// The scheme file's local edits, or `None` when there are none to speak of.
+pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<SchemeStatus>> {
+    if !enabled(ctx)? {
+        return Ok(None);
+    }
+    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+        return Ok(None);
+    };
+    let path = engine.projector.root().join(FILE_NAME);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(crate::error::io_error("read", &path, e)),
+    };
+    let status = |state, delta: Delta, problems| SchemeStatus {
+        file: FILE_NAME.to_string(),
+        state,
+        added: delta.added,
+        removed: delta.removed,
+        problems,
+    };
+    let working = match SchemeDoc::parse(&text) {
+        Ok(doc) => doc,
+        Err(e) => {
+            return Ok(Some(status(
+                "invalid",
+                Delta::default(),
+                vec![e.message.clone()],
+            )))
+        }
+    };
+    let catalog = engine.state.permission_catalog()?;
+    let Some(base) = usable_base(engine, &project)? else {
+        let remote = stored(engine, &project, SchemeSide::Remote)?;
+        if remote.is_some_and(|r| to_doc(&r, &catalog, &project).0.grants() == working.grants()) {
+            return Ok(None);
+        }
+        return Ok(Some(status(
+            "unsynced",
+            Delta::default(),
+            vec!["no synced copy to compare against — run `jired pull`".to_string()],
+        )));
+    };
+    let base = to_doc(&base, &catalog, &project).0;
+    let delta = diff(&base, &working);
+    let errors = validate(&working, &base, &catalog).errors;
+    if delta.is_empty() && errors.is_empty() {
+        return Ok(None);
+    }
+    let state = if errors.is_empty() {
+        "dirty"
+    } else {
+        "invalid"
+    };
+    Ok(Some(status(state, delta, errors)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -449,6 +632,131 @@ mod tests {
         assert_eq!(merge(&base, &base, &working).grants(), working.grants());
         // Only the server moved: the server's comes in.
         assert_eq!(merge(&base, &both, &base).grants(), both.grants());
+    }
+
+    fn catalog() -> Vec<PermissionDef> {
+        ["ADMINISTER_PROJECTS", "BROWSE_PROJECTS", "EDIT_ISSUES"]
+            .map(|key| PermissionDef {
+                key: key.into(),
+                name: key.into(),
+                description: None,
+                project: true,
+            })
+            .into()
+    }
+
+    fn base() -> SchemeDoc {
+        let mut d = doc(
+            &[
+                ("ADMINISTER_PROJECTS", "projectRole:Administrators"),
+                ("BROWSE_PROJECTS", "projectRole:Developers"),
+                ("EDIT_ISSUES", "reporter"),
+                ("EDIT_ISSUES", "app:custom-holder"),
+            ],
+            &[],
+        );
+        d.name = Some("Default".into());
+        d
+    }
+
+    /// The one problem `edit` makes of the base, and which list it is in.
+    fn only_problem(edit: impl Fn(&mut SchemeDoc)) -> Problems {
+        let mut working = base();
+        edit(&mut working);
+        let p = validate(&working, &base(), &catalog());
+        assert_eq!(p.errors.len() + p.warnings.len(), 1, "{p:?}");
+        p
+    }
+
+    fn grant(d: &mut SchemeDoc, key: &str, holder: &str) {
+        d.permissions
+            .entry(key.into())
+            .or_default()
+            .insert(holder.into());
+    }
+
+    #[test]
+    fn the_synced_scheme_has_no_problems() {
+        assert_eq!(validate(&base(), &base(), &catalog()), Problems::default());
+    }
+
+    #[test]
+    fn a_permission_this_jira_does_not_define_is_an_error() {
+        let p = only_problem(|d| grant(d, "EDIT_ISUES", "reporter"));
+        assert!(
+            p.errors[0].contains("`EDIT_ISUES` is not a permission"),
+            "{p:?}"
+        );
+        // With no catalog to go by, nothing is refused on its account.
+        let mut working = base();
+        grant(&mut working, "EDIT_ISUES", "reporter");
+        assert!(validate(&working, &base(), &[]).errors.is_empty());
+    }
+
+    #[test]
+    fn a_deleted_permission_line_is_an_error_not_a_revoke() {
+        let p = only_problem(|d| {
+            d.permissions.remove("EDIT_ISSUES");
+        });
+        assert!(p.errors[0].contains("`EDIT_ISSUES = []`"), "{p:?}");
+    }
+
+    #[test]
+    fn a_holder_that_needs_a_name_and_has_none_is_an_error() {
+        let p = only_problem(|d| grant(d, "EDIT_ISSUES", "group"));
+        assert!(p.errors[0].contains("`group:NAME`"), "{p:?}");
+        let p = only_problem(|d| grant(d, "EDIT_ISSUES", "user:"));
+        assert!(p.errors[0].contains("`user:NAME`"), "{p:?}");
+    }
+
+    #[test]
+    fn a_holder_that_names_nothing_and_is_given_a_name_is_an_error() {
+        let p = only_problem(|d| grant(d, "EDIT_ISSUES", "assignee:jane"));
+        assert!(p.errors[0].contains("takes nothing after it"), "{p:?}");
+    }
+
+    #[test]
+    fn an_unknown_holder_type_is_an_error_unless_the_scheme_already_has_it() {
+        let p = only_problem(|d| grant(d, "EDIT_ISSUES", "grup:qa"));
+        assert!(p.errors[0].contains("`grup:qa` is not a holder"), "{p:?}");
+        // One the server itself wrote, which jired has simply not heard of.
+        let mut working = base();
+        grant(&mut working, "BROWSE_PROJECTS", "app:other");
+        assert!(validate(&working, &base(), &catalog()).errors.is_empty());
+    }
+
+    #[test]
+    fn another_schemes_file_is_an_error() {
+        let p = only_problem(|d| d.id = Some("10001".into()));
+        assert!(p.errors[0].contains("another scheme's"), "{p:?}");
+    }
+
+    #[test]
+    fn an_edited_name_is_a_warning_and_is_not_sent() {
+        let p = only_problem(|d| d.name = Some("Renamed".into()));
+        assert!(
+            p.warnings[0].contains("`[scheme].name` is read-only"),
+            "{p:?}"
+        );
+        let p = only_problem(|d| d.description = Some("New".into()));
+        assert!(p.warnings[0].contains("`[scheme].description`"), "{p:?}");
+    }
+
+    #[test]
+    fn leaving_a_project_without_administrators_is_a_warning() {
+        let p = only_problem(|d| {
+            d.permissions
+                .get_mut("ADMINISTER_PROJECTS")
+                .unwrap()
+                .clear();
+        });
+        assert_eq!(p.warnings, ["nobody would hold `ADMINISTER_PROJECTS`"]);
+    }
+
+    #[test]
+    fn granting_anyone_is_a_warning() {
+        let p = only_problem(|d| grant(d, "BROWSE_PROJECTS", "anyone"));
+        assert!(p.warnings[0].contains("not logged in"), "{p:?}");
     }
 
     #[test]

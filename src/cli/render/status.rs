@@ -41,6 +41,7 @@ impl StatusReport {
 
         render_new_issues(out, &self.new_issues, width);
         render_dirty(out, &self.dirty, width);
+        render_scheme(out, self.permission_scheme.as_ref());
         render_staged(out, &self.staged_transitions, width);
         if !self.behind.is_empty() {
             out.say(format!(
@@ -130,6 +131,7 @@ impl WorkspaceState {
             .clamp(8, 30);
         render_new_issues(out, &self.new_issues, width);
         render_dirty(out, &self.dirty, width);
+        render_scheme(out, self.permission_scheme.as_ref());
         render_staged(out, &self.staged_transitions, width);
         render_conflicts(out, &self.conflicts, width);
         render_pending(out, &self.pending_ops, width);
@@ -180,6 +182,46 @@ fn render_dirty(out: Out, dirty: &[DirtyIssue], width: usize) {
         }
         out.hint("use \"jired diff\" to review, \"jired push\" to send");
     }
+}
+
+fn render_scheme(out: Out, scheme: Option<&crate::sync::permissions::SchemeStatus>) {
+    use crate::style::{self, BOLD, GREEN, RED, YELLOW};
+    let Some(s) = scheme else {
+        return;
+    };
+    let headline = match s.state {
+        "unsynced" => format!("{} has no synced copy:", s.file),
+        "invalid" => format!("{} cannot be pushed as it stands:", s.file),
+        _ => format!("{} has local edits:", s.file),
+    };
+    out.say(format!("\n{}", style::out(BOLD, headline)));
+    let width = s
+        .added
+        .iter()
+        .chain(&s.removed)
+        .map(|c| c.permission.len())
+        .max()
+        .unwrap_or(0);
+    for c in &s.added {
+        out.say(style::out(
+            GREEN,
+            format!("  + {:<width$}  {}", c.permission, c.holder),
+        ));
+    }
+    for c in &s.removed {
+        out.say(style::out(
+            RED,
+            format!("  - {:<width$}  {}", c.permission, c.holder),
+        ));
+    }
+    for p in &s.problems {
+        out.say(style::out(YELLOW, format!("  ! {p}")));
+    }
+    out.hint(match s.state {
+        "dirty" => "use \"jired push permission-scheme.toml --dry-run\" to see the calls",
+        "unsynced" => "use \"jired pull\" to sync it",
+        _ => "fix the file, or delete it and \"jired pull\" to write it again",
+    });
 }
 
 fn render_staged(out: Out, staged: &[StagedTransition], width: usize) {
