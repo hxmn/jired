@@ -70,7 +70,7 @@ fn derive(passphrase: &str, params: &KdfParams) -> Result<zeroize::Zeroizing<[u8
         JiredError::auth("the stored credential is damaged (malformed salt)")
             .with_hint("run `jired init --force` to store it again")
     })?;
-    let sp = scrypt::Params::new(params.log_n, params.r, params.p, KEY_LEN)
+    let sp = scrypt::Params::new(params.log_n, params.r, params.p)
         .map_err(|e| JiredError::auth(format!("invalid key-derivation parameters: {e}")))?;
     let mut key = zeroize::Zeroizing::new([0u8; KEY_LEN]);
     scrypt::scrypt(passphrase.as_bytes(), &salt, &sp, key.as_mut())

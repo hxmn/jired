@@ -67,7 +67,7 @@ chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.11"
 hex = "0.4"
 chacha20poly1305 = "0.11"
-scrypt = "0.11"
+scrypt = "0.12"
 mime_guess = "2"
 open = "5"
 indicatif = "0.18"
