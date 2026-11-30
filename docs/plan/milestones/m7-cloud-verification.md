@@ -68,13 +68,13 @@ What planning turned up, each one a task below:
 
 ## Acceptance criteria
 
-- [ ] Every route jired sends on Cloud, shared and Cloud-only, is checked in CI against vendored copies of Atlassian's platform v3 and Agile OpenAPI documents; a deprecated operation fails the test unless it is allowlisted with a reason
+- [ ] Every route jired sends on Cloud, shared and Cloud-only, is checked by a test against vendored copies of Atlassian's platform v3 and Agile OpenAPI documents; a deprecated operation fails the test unless it is allowlisted with a reason
 - [ ] `tests/fixtures/cloud-recorded/` holds a scrubbed, reviewed recording from a real Cloud site covering every file `FixtureClient` reads, and the Cloud e2e workflow suite passes against it
 - [ ] An ADF corpus authored in Cloud's own editor, one issue per node and mark family, round-trips: pull renders it as `format-conversion.md` says, an untouched push sends nothing, and an edit beside a node leaves that node byte-identical on re-read
 - [ ] `tests/live_cloud.rs` (ignored by default, enabled by env) passes against the sandbox: every push op is applied and verified by re-read, and the stale-push, partial-failure and resume paths behave as `sync-algorithm.md` says
 - [ ] The incremental-fetch timezone question is settled by a live observation, and fixed with a regression test if it is real
 - [ ] `init` and `whoami` work with a classic API token; a scoped token, a custom domain and a hidden-email account each either work or fail with an exit code and hint that say what to do
-- [ ] A weekly CI job runs the live suite and a shape diff of a fresh recording, and turns drift into a failing run with the diff attached
+- [ ] A weekly scheduled job runs the live suite and a shape diff of a fresh recording, and turns drift into a failing run with the diff attached
 - [ ] No document still says a Cloud behaviour is unverified unless it is, and each fix found along the way shipped as its own patch release
 
 ## The sandbox
@@ -95,8 +95,9 @@ workspace**. M7.1 creates it, and this section says what it must contain.
 | Smart Checklist for Jira (Forge), if the free tier allows it | The Cloud checklist field route; skipped with a note if not |
 | ≥ 250 issues in `PROJ`, created by M7.10's seeding script | `search/jql` token paging past two pages |
 
-Secrets live in a password manager and in the CI secrets `JIRED_CLOUD_URL`,
-`JIRED_CLOUD_EMAIL` and `JIRED_CLOUD_TOKEN`, plus the same three for the peer.
+Secrets live in a password manager and, for the scheduled job, in the secret
+store of whatever runs it, as `JIRED_CLOUD_URL`, `JIRED_CLOUD_EMAIL` and
+`JIRED_CLOUD_TOKEN`, plus the same three for the peer.
 The site name is treated as a secret as well. It never appears in a commit,
 a fixture or a log. Recordings are scrubbed to `fixture.invalid`, and tests
 read the URL from the environment.
@@ -105,8 +106,8 @@ read the URL from the environment.
 
 | Layer | Needs credentials | Runs | Catches |
 |---|---|---|---|
-| OpenAPI contract (M7.2) | no | every CI run | a path, method or query parameter Cloud does not declare; a deprecated route |
-| Recorded fixtures (M7.4–M7.6) | once, to record | every CI run | a payload shape jired misreads; ADF it cannot round-trip |
+| OpenAPI contract (M7.2) | no | every test run | a path, method or query parameter Cloud does not declare; a deprecated route |
+| Recorded fixtures (M7.4–M7.6) | once, to record | every test run | a payload shape jired misreads; ADF it cannot round-trip |
 | Live suite (M7.7–M7.11) | yes | by hand, then weekly | behaviour no description states: re-reads, ordering, permissions, rate limits, redirects |
 | Scheduled drift job (M7.12) | yes | weekly, `main` only | Cloud changing under a release that used to work |
 
@@ -231,10 +232,10 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
 - **Done when:** the numbers are recorded here, and nothing is quadratic.
 
 ### M7.12 The scheduled job
-- [ ] `.github/workflows/cloud-live.yml`: weekly cron plus `workflow_dispatch`; `if: github.repository == 'hxmn/jired'` and never on `pull_request`, so a fork's PR cannot reach the secrets; one `concurrency` group; runs `cargo test --test live_cloud -- --ignored --test-threads=1`, then the cleanup sweep
+- [ ] A scheduled job, weekly and on demand. It was planned as a GitHub Actions workflow (`.github/workflows/cloud-live.yml`), and GitHub Actions left the repository in 0.39.22, so where it runs is to be decided first. Wherever that is: only for the upstream repository's `main` and never for a pull request, so a fork's PR cannot reach the secrets; one run at a time; it runs `cargo test --test live_cloud -- --ignored --test-threads=1`, then the cleanup sweep
 - [ ] Drift check: re-record into a temp directory, then compare *shapes* (keys and value types, with values ignored) against `cloud-recorded/`. A new key is a notice, and a missing or retyped key fails the run with the diff attached
 - [ ] Re-download both OpenAPI documents, and fail the run if a route in `cloud::ALL` has gone or been deprecated since the vendored copy
-- [ ] `security-testing.md`'s "weekly job re-verifies recorded fixtures against a live Cloud sandbox" becomes true, with the workflow named
+- [ ] `security-testing.md`'s "weekly job re-verifies recorded fixtures against a live Cloud sandbox" becomes true, with the job named
 - **Done when:** the job has run green twice on `main`, and once red on a deliberately broken route.
 
 ### M7.13 Docs, plan, version
@@ -248,7 +249,7 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
 
 ## Verification
 
-Offline, every CI run:
+Offline, before every push:
 
 ```sh
 cargo test --test cloud_spec_contract
@@ -281,5 +282,5 @@ the bot's timezone to UTC−8 and watch M7.3's live test; remove
 | Atlassian changes the OpenAPI document daily, and a vendored copy goes stale | The copy is dated; the weekly job compares against a fresh download and fails only on a route jired uses |
 | The free plan lacks something (Smart Checklist, a custom domain, Advanced Roadmaps fields) | Each such bullet says what replaces it: skipped with a note, or a loopback test |
 | Rate-limit probing gets the site throttled | One short burst, sandbox only, recorded once and replayed offline afterwards |
-| A fork's PR reaching the secrets | The workflow never runs on `pull_request` and is pinned to the upstream repository |
+| A fork's PR reaching the secrets | The scheduled job never runs for a pull request, and only for the upstream repository |
 | Fixing the timezone bug changes what an existing workspace re-fetches | It only ever widens the window: the next fetch reads more, never less, and the CHANGELOG says so |

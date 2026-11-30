@@ -24,7 +24,7 @@ custom-field schema) has been observed yet.
 - [x] `pull` writes correct Markdown files (frontmatter + description + raw blocks) for both deployments
 - [x] Second `pull` with no remote changes touches zero files
 - [ ] All commands honor exit codes 0–4, 7–10 and `--json` error shape
-- [ ] CI green on Linux/macOS/Windows
+- [ ] CI green on Linux/macOS/Windows (there is no CI since 0.39.22)
 
 ## Tasks
 
@@ -32,7 +32,7 @@ custom-field schema) has been observed yet.
 - [x] `cargo init` single binary crate; module layout (`cli/`, `config/`, `auth/`, `api/`, `store/`, `convert/`, `sync/`, `project/`)
 - [x] Dependencies pinned: clap, tokio, reqwest(rustls-ring), rusqlite(bundled), serde/serde_json/serde-yaml-ng/toml_edit, comrak, keyring, similar, tracing, secrecy, thiserror, chrono, sha2 (std file locking replaced `fs4`; rustls uses the ring provider to avoid an aws-lc C build)
 - [x] rustfmt.toml, clippy config, `cargo deny` license/advisory check
-- [x] GitHub Actions: {ubuntu, macos, windows} × stable, fmt + clippy -D warnings + test
+- [x] GitHub Actions: {ubuntu, macos, windows} × stable, fmt + clippy -D warnings + test (removed in 0.39.22; `make ci`, by hand, is the gate since)
 - **Done when:** empty `jired --help` builds and CI is green on all three OSes.
 
 ### M1.2 Error & exit-code framework

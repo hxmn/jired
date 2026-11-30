@@ -41,10 +41,18 @@
 
 ## CI matrix
 
-- GitHub Actions: {ubuntu, macos, windows} × stable Rust; fmt + clippy -D warnings.
-- Windows job runs symlink-fallback tests with **and** without symlink privilege.
-- Weekly job re-verifies recorded fixtures against a live Cloud sandbox to catch
-  API drift.
+There is none at present. A GitHub Actions workflow ran {ubuntu, macos,
+windows} × stable Rust — tests, fmt, clippy -D warnings, the API docs, a check
+on the minimum Rust version and `cargo deny` — until it was removed in 0.39.22.
+`make ci` runs the tests, the lints and the audit on the machine it is run on;
+the docs build, the minimum Rust version and the other two systems are checked
+by nothing.
+
+What the matrix was to hold as well, and now needs somewhere to run:
+
+- The symlink-fallback tests on Windows, with **and** without symlink privilege.
+- A weekly job that re-verifies recorded fixtures against a live Cloud sandbox,
+  to catch API drift (M7.12).
 
 ## Measured behaviour
 

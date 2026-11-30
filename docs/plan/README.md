@@ -100,7 +100,7 @@ Full rationale lives with each decision ID in the reference docs.
 | D23 | Push order per issue: create → fields → description → transitions → comments → attachments; parents before children |
 | D25 | Hand-written wiki⇄AST converter sharing `JiredAst` with ADF |
 | D26 | Client rate limiter (8 rps Cloud / 4 rps DC) + `Retry-After` backoff, 5 retries |
-| D27 | Data Center routes come from a hand-written table (`src/api/datacenter/routes.rs`), named by the WADL's own method ids and checked against the vendored 10.7.4 description in CI; no codegen, since the WADL carries no payload schema |
+| D27 | Data Center routes come from a hand-written table (`src/api/datacenter/routes.rs`), named by the WADL's own method ids and checked against the vendored 10.7.4 description by a test (`tests/dc_spec_contract.rs`); no codegen, since the WADL carries no payload schema |
 
 ## Open `[NEEDS CONFIRMATION]` items (⚠ above)
 

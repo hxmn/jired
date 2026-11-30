@@ -193,7 +193,7 @@ pub struct Probe {
 /// Minimum Data Center version jired supports (decision D20).
 ///
 /// 10, because that is what is verified rather than assumed: every Data Center
-/// route jired calls is checked in CI against the description a Jira 10.7.4
+/// route jired calls is checked by a test against the description a Jira 10.7.4
 /// publishes of itself (`specs/datacenter/10.7.4/`, and
 /// [`crate::api::datacenter::routes`]). Nothing jired uses was removed between
 /// 9.12 and 10.7, so a 9.x instance would very likely work — but "very likely"
