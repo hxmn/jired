@@ -86,14 +86,12 @@ pub fn seal(plaintext: &[u8], passphrase: &str) -> Result<(Vec<u8>, String)> {
         ..Default::default()
     };
     let key = derive(passphrase, &params)?;
-    let cipher = XChaCha20Poly1305::new(key.as_ref().into());
-    let nonce_bytes = hex::decode(&params.nonce).expect("just encoded");
-    let ciphertext = cipher
-        .encrypt(XNonce::from_slice(&nonce_bytes), plaintext)
-        .map_err(|_| {
-            JiredError::generic("failed to encrypt the credential")
-                .with_hint("report this: encryption should not fail once a key is derived")
-        })?;
+    let cipher = XChaCha20Poly1305::new((&*key).into());
+    let nonce = stored_nonce(&params).expect("just encoded");
+    let ciphertext = cipher.encrypt(&nonce, plaintext).map_err(|_| {
+        JiredError::generic("failed to encrypt the credential")
+            .with_hint("report this: encryption should not fail once a key is derived")
+    })?;
     params.algorithm = "scrypt-xchacha20poly1305".into();
     Ok((ciphertext, serde_json::to_string(&params)?))
 }
@@ -109,23 +107,28 @@ pub fn open(ciphertext: &[u8], kdf_json: &str, passphrase: &str) -> Result<Vec<u
         )));
     }
     let key = derive(passphrase, &params)?;
-    // Hex of the wrong length is as damaged as text that is not hex, and
-    // `XNonce::from_slice` panics on it rather than saying so.
-    let nonce = hex::decode(&params.nonce)
+    let nonce = stored_nonce(&params)?;
+    let cipher = XChaCha20Poly1305::new((&*key).into());
+    cipher.decrypt(&nonce, ciphertext).map_err(|_| {
+        JiredError::auth("cannot decrypt the stored credential").with_hint(format!(
+            "check {} — it must match the value used at init",
+            super::SECRET_KEY_ENV
+        ))
+    })
+}
+
+/// The nonce the parameters carry, as the cipher takes it.
+///
+/// Hex of the wrong length is as damaged as text that is not hex: the file is
+/// one anyone can edit, and the cipher's nonce type is exactly `NONCE_LEN`
+/// bytes wide.
+fn stored_nonce(params: &KdfParams) -> Result<XNonce> {
+    hex::decode(&params.nonce)
         .ok()
-        .filter(|nonce| nonce.len() == NONCE_LEN)
+        .and_then(|bytes| XNonce::try_from(bytes.as_slice()).ok())
         .ok_or_else(|| {
             JiredError::auth("the stored credential is damaged (malformed nonce)")
                 .with_hint("run `jired init --force` to store it again")
-        })?;
-    let cipher = XChaCha20Poly1305::new(key.as_ref().into());
-    cipher
-        .decrypt(XNonce::from_slice(&nonce), ciphertext)
-        .map_err(|_| {
-            JiredError::auth("cannot decrypt the stored credential").with_hint(format!(
-                "check {} — it must match the value used at init",
-                super::SECRET_KEY_ENV
-            ))
         })
 }
 
