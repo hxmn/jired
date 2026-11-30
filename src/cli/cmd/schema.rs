@@ -28,6 +28,10 @@ pub const SCHEMAS: &[(&str, &str)] = &[
         "attachments-pull",
         include_str!("../../../schemas/attachments-pull.json"),
     ),
+    (
+        "attachments-prune",
+        include_str!("../../../schemas/attachments-prune.json"),
+    ),
     ("boards", include_str!("../../../schemas/boards.json")),
     ("clean", include_str!("../../../schemas/clean.json")),
     ("comment", include_str!("../../../schemas/comment.json")),

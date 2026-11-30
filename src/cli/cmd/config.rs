@@ -144,6 +144,24 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
             if a.key == "creds.storage" {
                 out.hint("run \"jired doctor\" to move the stored credential there");
             }
+            // The setting changes what the next pull does, not what is already
+            // on disk; what is there is the user's to keep or free, so it is
+            // counted and the two commands that deal with it are named.
+            if a.key == "attachments.mode" && ctx.workspace.is_initialized() {
+                let held = crate::sync::attachments::Held::survey(ctx.workspace.root());
+                if value == "attachless" && held.stubs + held.files > 0 {
+                    out.hint(format!(
+                        "this workspace still holds {} stub(s) and {} attachment file(s), {}: \
+                         `jired doctor` removes the stubs, `jired attachments prune --all` \
+                         frees the downloaded content",
+                        held.stubs,
+                        held.files,
+                        crate::sync::render::human_size(held.bytes)
+                    ));
+                } else if value == "lazy" {
+                    out.hint("`jired doctor` writes a stub for each attachment not downloaded");
+                }
+            }
             out.emit(
                 "config",
                 &serde_json::json!({"key": a.key, "value": value, "file": path.display().to_string(),

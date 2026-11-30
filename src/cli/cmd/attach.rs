@@ -32,6 +32,8 @@ pub enum AttachmentsCmd {
     Pull(AttachmentsPullArgs),
     /// List known attachments and whether their content is present
     List(AttachmentsListArgs),
+    /// Remove downloaded content the server certainly has, to free space
+    Prune(AttachmentsPruneArgs),
 }
 
 #[derive(Args, Debug, Clone)]
@@ -60,6 +62,19 @@ pub struct AttachmentsListArgs {
     /// Issues to list for: keys or file paths (default: all)
     #[arg(value_delimiter = ',')]
     pub issues: Vec<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct AttachmentsPruneArgs {
+    /// Issues to free content for: keys or file paths (these or --all)
+    #[arg(value_delimiter = ',')]
+    pub issues: Vec<String>,
+    /// Every issue in the workspace
+    #[arg(long, conflicts_with = "issues")]
+    pub all: bool,
+    /// List what would be removed, and remove nothing
+    #[arg(long, short = 'n')]
+    pub dry_run: bool,
 }
 
 pub fn run(g: &GlobalArgs, args: &AttachArgs, out: Out) -> Result<ExitCode> {
@@ -142,6 +157,7 @@ pub fn run_attachments(g: &GlobalArgs, cmd: &AttachmentsCmd, out: Out) -> Result
     match cmd {
         AttachmentsCmd::List(args) => list(g, args, out),
         AttachmentsCmd::Pull(args) => pull(g, args, out),
+        AttachmentsCmd::Prune(args) => prune(g, args, out),
     }
 }
 
@@ -431,6 +447,181 @@ fn pick_by_name(
         }
     }
     Ok(out)
+}
+
+/// A file `prune` removes, or would.
+struct Freed {
+    key: String,
+    dir: PathBuf,
+    path: PathBuf,
+    size: u64,
+    attachment: crate::api::RemoteAttachment,
+}
+
+fn prune(g: &GlobalArgs, args: &AttachmentsPruneArgs, out: Out) -> Result<ExitCode> {
+    let mut ctx = Context::open(g, out)?;
+    if args.issues.is_empty() && !args.all {
+        return Err(JiredError::usage(
+            "name the issues to free attachment content for, or pass --all",
+        )
+        .with_hint("jired attachments prune --all --dry-run lists what would go"));
+    }
+    let mode = attachments::Mode::from_resolver(&mut ctx.resolver)?;
+    if !args.dry_run {
+        ctx.lock()?;
+    }
+    let engine = Engine::open(&mut ctx)?;
+    let files = engine.projector.scan()?;
+    let wanted = wanted_keys(&args.issues, &files)?;
+
+    let mut freed: Vec<Freed> = Vec::new();
+    let mut kept = Vec::new();
+    let mut unverified = 0usize;
+    for row in engine.state.issues()? {
+        if !wanted.is_empty() && !wanted.contains(&row.key) {
+            continue;
+        }
+        let Some(file) = files.get(&row.key) else {
+            continue;
+        };
+        let dir = engine.projector.attachment_dir(&file.relative);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let live = engine.state.attachments(&row.key)?;
+        let hashes = engine.state.attachment_hashes(&row.key)?;
+        let tombstones = engine.state.attachment_tombstones(&row.key)?;
+        let staged = attachments::pending_uploads(&engine.state, &row.key, &dir)?;
+
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
+        paths.sort();
+        for path in paths {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.') || is_stub(name) {
+                continue;
+            }
+            let mut keep = |reason: &str| {
+                kept.push(serde_json::json!({
+                    "key": row.key, "filename": name, "reason": reason
+                }))
+            };
+            if staged.contains(&path) {
+                keep("staged");
+                continue;
+            }
+            let Some(a) = live.iter().find(|a| a.filename == name) else {
+                // Not staged and not live: jired's own copy of an attachment
+                // the server dropped, which the next pull removes.
+                if tombstones.iter().any(|t| t.filename == name) {
+                    keep("deleted in Jira");
+                } else {
+                    keep("staged");
+                }
+                continue;
+            };
+            // Removed only on a hash match with what jired fetched or sent:
+            // the size alone cannot tell an edit that kept the length.
+            let Some(expected) = hashes.get(&a.id) else {
+                unverified += 1;
+                keep("unverified");
+                continue;
+            };
+            let bytes = std::fs::read(&path).map_err(crate::error::io_ctx("read", &path))?;
+            if &attachments::sha256(&bytes) != expected {
+                keep("changed locally");
+                continue;
+            }
+            freed.push(Freed {
+                key: row.key.clone(),
+                dir: dir.clone(),
+                path: path.clone(),
+                size: bytes.len() as u64,
+                attachment: a.clone(),
+            });
+        }
+    }
+
+    let total: u64 = freed.iter().map(|f| f.size).sum();
+    let removed: Vec<serde_json::Value> = freed
+        .iter()
+        .map(|f| {
+            serde_json::json!({
+                "key": f.key, "filename": f.attachment.filename, "size": f.size
+            })
+        })
+        .collect();
+    // Listed before the question, so what is agreed to is on screen.
+    for f in &freed {
+        out.say(format!(
+            "  remove  {:<14} {:<28} {:>10}",
+            f.key,
+            f.attachment.filename,
+            crate::sync::render::human_size(f.size)
+        ));
+    }
+    for k in &kept {
+        out.say(format!(
+            "  keep    {:<14} {:<28} ({})",
+            k["key"].as_str().unwrap_or_default(),
+            k["filename"].as_str().unwrap_or_default(),
+            k["reason"].as_str().unwrap_or_default()
+        ));
+    }
+    if unverified > 0 {
+        out.hint(format!(
+            "jired holds no hash of the server's bytes for {unverified} file(s), so cannot \
+             tell them from an edit; remove one by hand and `jired attachments pull ISSUE \
+             --name FILE` fetches the server's copy"
+        ));
+    }
+    let report = |dry_run: bool| {
+        serde_json::json!({
+            "removed": removed, "kept": kept, "freed": total, "dry_run": dry_run
+        })
+    };
+
+    if freed.is_empty() {
+        out.say("nothing to prune");
+        out.emit("attachments-prune", &report(args.dry_run));
+        return Ok(ExitCode::Success);
+    }
+    let size = crate::sync::render::human_size(total);
+    if args.dry_run {
+        out.say(format!("would free {size} in {} file(s)", freed.len()));
+        out.emit("attachments-prune", &report(true));
+        return Ok(ExitCode::Success);
+    }
+    let question = format!("remove {} downloaded file(s), {size}?", freed.len());
+    if !crate::cli::cmd::prompt::confirm(&question, ctx.yes, ctx.resolver.interactive())? {
+        out.say("cancelled — nothing was removed");
+        let mut doc = report(false);
+        doc["removed"] = serde_json::json!([]);
+        doc["freed"] = 0.into();
+        doc["cancelled"] = true.into();
+        out.emit("attachments-prune", &doc);
+        return Ok(ExitCode::Success);
+    }
+
+    for f in &freed {
+        std::fs::remove_file(&f.path).map_err(crate::error::io_ctx("remove", &f.path))?;
+        match mode {
+            // The folder goes on telling the truth about what the issue has.
+            attachments::Mode::Lazy => attachments::write_stub(&f.dir, &f.attachment)?,
+            // Fails, as it should, while anything else is left in it.
+            attachments::Mode::Attachless => {
+                let _ = std::fs::remove_dir(&f.dir);
+            }
+        }
+    }
+    out.say(format!("freed {size} in {} file(s)", freed.len()));
+    out.emit("attachments-prune", &report(false));
+    Ok(ExitCode::Success)
 }
 
 /// True for a placeholder file rather than real content.

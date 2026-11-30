@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/attachments-prune/1",
+  "title": "jired attachments-prune result",
+  "description": "Downloaded attachment content removed from the workspace, and what was kept and why",
+  "type": "object",
+  "required": [
+    "schema",
+    "removed",
+    "kept",
+    "freed",
+    "dry_run"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/attachments-prune/1"
+    },
+    "removed": {
+      "description": "Files whose bytes match what the server has; with dry_run, the files that would go",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "filename",
+          "size"
+        ]
+      }
+    },
+    "kept": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "staged: a file push would upload. changed locally: it differs from the copy jired fetched. unverified: jired holds no hash of the server's bytes to compare with. deleted in Jira: the server no longer lists it, and the next pull removes jired's copy",
+            "enum": [
+              "staged",
+              "changed locally",
+              "unverified",
+              "deleted in Jira"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "filename",
+          "reason"
+        ]
+      }
+    },
+    "freed": {
+      "description": "Bytes removed, or that would be with dry_run",
+      "type": "integer"
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "cancelled": {
+      "description": "Present and true when the confirmation was declined; nothing was removed",
+      "type": "boolean"
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

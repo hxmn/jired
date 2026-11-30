@@ -257,6 +257,7 @@ fn command_output_matches_its_published_schema() {
         vec!["attachments", "list"],
         vec!["attachments", "pull", "--max-size", "1"],
         vec!["attachments", "pull", "PROJ-142", "--dry-run"],
+        vec!["attachments", "prune", "--all", "--dry-run"],
         vec!["push", "--dry-run"],
         vec!["resolve", "--list"],
         vec!["reset", "--dry-run"],

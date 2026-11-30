@@ -44,6 +44,54 @@ impl Mode {
     }
 }
 
+/// What a workspace's attachment folders hold, counted from the disk alone.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Held {
+    pub stubs: usize,
+    /// Everything else: downloads, uploads and files staged for upload.
+    pub files: usize,
+    pub bytes: u64,
+}
+
+impl Held {
+    /// Walk the dot-folders beside the issue files. Offline, and cheap enough
+    /// for `config set` to report what a change of mode leaves behind.
+    pub fn survey(root: &Path) -> Self {
+        let mut held = Held::default();
+        let Ok(entries) = std::fs::read_dir(root) else {
+            return held;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let is_folder = name
+                .strip_prefix('.')
+                .and_then(crate::project::naming::key_from_file_name)
+                .is_some();
+            if !is_folder || !entry.path().is_dir() {
+                continue;
+            }
+            for file in std::fs::read_dir(entry.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let name = file.file_name().to_string_lossy().into_owned();
+                let Ok(meta) = file.metadata() else { continue };
+                if !meta.is_file() || name.starts_with('.') {
+                    continue;
+                }
+                if name.ends_with(STUB_SUFFIX) {
+                    held.stubs += 1;
+                } else {
+                    held.files += 1;
+                    held.bytes += meta.len();
+                }
+            }
+        }
+        held
+    }
+}
+
 /// Suffix marking a placeholder for content that has not been downloaded.
 pub const STUB_SUFFIX: &str = ".jiredstub";
 

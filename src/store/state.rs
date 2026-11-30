@@ -920,6 +920,21 @@ impl StateStore {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
+    /// The recorded hash of each live attachment whose content jired fetched
+    /// or sent, by id: what `attachments prune` compares a file with before
+    /// it removes it.
+    pub fn attachment_hashes(
+        &self,
+        issue_key: &str,
+    ) -> Result<std::collections::HashMap<String, String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, sha256 FROM attachment
+             WHERE issue_key = ?1 AND deleted_remote = 0 AND sha256 IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([issue_key], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Drop a tombstone once the pull has dealt with its copy.
     pub fn forget_attachment(&self, issue_key: &str, id: &str) -> Result<()> {
         self.conn.execute(

@@ -5892,6 +5892,63 @@ fn doctor_brings_the_folders_into_line_with_the_mode() {
     assert!(stub.is_file(), "the stub comes back in lazy mode");
 }
 
+/// `prune` removes a file only when it is, byte for byte, what the server
+/// has; everything else stays, with the reason.
+#[test]
+fn prune_frees_only_what_the_server_certainly_has() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+    let folder = ws.attachment_folder();
+    let name = ws.deployment.attachment();
+    ws.json(&["attachments", "pull", "PROJ-142"]);
+    let original = std::fs::read(folder.join(name)).unwrap();
+
+    // Uploaded, then edited: the server has other bytes.
+    let source = ws.path().join("evidence.txt");
+    std::fs::write(&source, b"captured during the incident").unwrap();
+    ws.json(&["attach", "PROJ-142", source.to_str().unwrap(), "--push"]);
+    std::fs::write(folder.join("evidence.txt"), b"edited since").unwrap();
+    // Staged, not pushed: the folder holds its only copy.
+    std::fs::write(folder.join("staged.txt"), b"not sent yet").unwrap();
+
+    ws.json_err(&["attachments", "prune"], 2);
+    let refused = ws.cmd(&["attachments", "prune", "--all"]).output().unwrap();
+    assert_eq!(
+        refused.status.code(),
+        Some(7),
+        "non-interactive needs --yes"
+    );
+
+    let dry = ws.json(&["attachments", "prune", "--all", "--dry-run"]);
+    assert_eq!(dry["removed"][0]["filename"], name);
+    assert!(folder.join(name).is_file());
+
+    let done = ws.json(&["attachments", "prune", "--all", "-y"]);
+    assert_eq!(done["removed"].as_array().unwrap().len(), 1);
+    assert_eq!(done["freed"], 2_200_000);
+    let reasons: Vec<(String, String)> = done["kept"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| {
+            (
+                k["filename"].as_str().unwrap().to_string(),
+                k["reason"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert!(reasons.contains(&("evidence.txt".into(), "changed locally".into())));
+    assert!(reasons.contains(&("staged.txt".into(), "staged".into())));
+    assert!(!folder.join(name).exists());
+    // Lazy: the folder goes on saying what the issue has.
+    assert!(folder.join(format!("{name}.jiredstub")).is_file());
+    assert!(folder.join("evidence.txt").is_file() && folder.join("staged.txt").is_file());
+
+    ws.json(&["attachments", "pull", "PROJ-142", "--name", name]);
+    assert_eq!(std::fs::read(folder.join(name)).unwrap(), original);
+}
+
 #[test]
 fn attach_stages_a_file_that_push_uploads() {
     let ws = Ws::new();
