@@ -2200,12 +2200,7 @@ fn differences(
             continue;
         }
         let have_simple = crate::api::custom::simplify(&have);
-        // A number is a number whether YAML read `3` or Jira sent `3.0`.
-        let same = match (want.as_f64(), have_simple.as_f64()) {
-            (Some(w), Some(h)) => w == h,
-            _ => want == have_simple,
-        };
-        if !same {
+        if canonical(&want) != canonical(&have_simple) {
             out.push((format!("custom.{id}"), want, have));
         }
     }
@@ -2238,6 +2233,30 @@ fn differences(
         ));
     }
     out
+}
+
+/// A custom value reduced to what it says, for verify to compare.
+///
+/// The server's copy is the same value in another spelling, and comparing
+/// spellings failed correct pushes with exit 10 (live run F-016): a datetime
+/// comes back as the same instant in the profile's zone and to the
+/// millisecond, an option — a cascading select's parent and child — with the
+/// `self` and `id` it was given, and a number YAML read as `3` as Jira's `3.0`.
+fn canonical(v: &Value) -> Value {
+    match v {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(k, _)| !matches!(k.as_str(), "self" | "id"))
+                .map(|(k, v)| (k.clone(), canonical(v)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(canonical).collect()),
+        Value::String(s) if crate::value::names_a_zone(s) => crate::value::parse_timestamp(s)
+            .map(|at| json!(crate::api::model::format_timestamp(&at)))
+            .unwrap_or_else(|| v.clone()),
+        Value::Number(n) => n.as_f64().map(|f| json!(f)).unwrap_or_else(|| v.clone()),
+        other => other.clone(),
+    }
 }
 
 /// Whether two values of the frontmatter field `name` say the same thing.
@@ -4329,6 +4348,49 @@ mod tests {
 
     fn at(text: &str) -> chrono::DateTime<chrono::Utc> {
         crate::api::model::parse_timestamp(text).expect("a timestamp")
+    }
+
+    /// Verify held the server to the file's spelling of a custom value, and
+    /// the server spells it its own way: a datetime in the profile's zone, a
+    /// cascading select with `self` and `id` on both levels (live run F-016).
+    #[test]
+    fn verify_compares_custom_values_by_what_they_say() {
+        let doc = |custom: &str| {
+            crate::doc::IssueDoc::parse(&format!(
+                "---\nkey: PROJ-1\nid: '1'\nsummary: s\ncustom:\n{custom}jired: {{}}\n---\n\n# s\n"
+            ))
+            .unwrap()
+        };
+        let asked = doc(
+            "  customfield_1: 2026-12-24T10:00:00Z\n  customfield_2: {value: EU, child: {value: Paris}}\n",
+        );
+        let server = doc(concat!(
+            "  customfield_1: 2026-12-24T11:00:00.000+0100\n",
+            "  customfield_2: {self: 'https://x/1', id: '1', value: EU,",
+            " child: {self: 'https://x/2', id: '2', value: Paris}}\n",
+        ));
+        let found = differences(
+            &asked,
+            &server,
+            false,
+            &[],
+            &crate::api::normalize::FieldMap::default(),
+        );
+        assert!(found.is_empty(), "{found:?}");
+
+        let moved = doc("  customfield_1: 2026-12-24T12:00:00.000+0100\n");
+        let found = differences(
+            &asked,
+            &moved,
+            false,
+            &[],
+            &crate::api::normalize::FieldMap::default(),
+        );
+        assert_eq!(
+            found.len(),
+            2,
+            "a different instant still differs: {found:?}"
+        );
     }
 
     /// Cloud's Forge app reads the field and no longer the property; Data
