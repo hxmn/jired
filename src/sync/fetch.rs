@@ -169,8 +169,25 @@ pub fn run_with(
     let mut fetched = 0usize;
     let mut changed_keys = Vec::new();
     let mut newest = resume;
+    // Issues named by key are read one by one rather than searched for: the
+    // search index is eventually consistent, so an issue created a moment ago
+    // was not in it yet, and Cloud answers a key it does not have with an
+    // empty page rather than an error — `pull PROJ-92` read nothing and said
+    // it was fine. `GET /issue/{key}` is consistent at once, and says 404.
+    let mut named_page = match named {
+        true => Some(read_named(ctx, client, &args.wanted_issues()?)?),
+        false => None,
+    };
     loop {
-        let page = crate::api::block_on(client.search(&query))?;
+        let page = match named_page.take() {
+            Some(issues) => crate::api::client::SearchPage {
+                total: issues.len(),
+                issues,
+                start_at: 0,
+                next_page_token: None,
+            },
+            None => crate::api::block_on(client.search(&query))?,
+        };
         let count = page.issues.len();
         fetched += count;
         tracing::debug!("page: {fetched} of {} issues", page.total);
@@ -359,6 +376,40 @@ fn cache_agile(engine: &Engine, client: &dyn crate::api::JiraApi, project: &str)
     engine.state.save_boards(&rows)?;
     engine.state.save_sprints(&sprints)?;
     Ok(())
+}
+
+/// Each issue `keys` names, read by key. One the server does not have is a
+/// warning, and every one of them missing is an error: a fetch of nothing
+/// that exits 0 reads as a fetch of something that had not changed.
+fn read_named(
+    ctx: &mut Context,
+    client: &dyn crate::api::JiraApi,
+    keys: &[String],
+) -> Result<Vec<crate::api::RemoteIssue>> {
+    let mut found = Vec::new();
+    let mut missing = Vec::new();
+    for key in keys {
+        match crate::api::block_on(client.issue(key)) {
+            Ok(issue) => found.push(issue),
+            Err(e) if e.details["status"] == 404 => missing.push(key.clone()),
+            Err(e) => return Err(e),
+        }
+    }
+    if !missing.is_empty() && found.is_empty() {
+        return Err(JiredError::usage(format!(
+            "{} not found on the server",
+            missing.join(", ")
+        ))
+        .with_detail("missing", serde_json::json!(missing))
+        .with_hint("check the key; the issue may have been deleted or moved, or the account cannot see it"));
+    }
+    for key in &missing {
+        ctx.out.warn(format!(
+            "{key} was not found on the server: it may have been deleted or moved, or the \
+             account cannot see it"
+        ));
+    }
+    Ok(found)
 }
 
 /// Back-date the watermark slightly: Jira indexes asynchronously, so an issue

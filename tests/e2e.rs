@@ -3874,6 +3874,37 @@ fn an_incremental_fetch_west_of_utc_sees_what_changed_since_the_last() {
     );
 }
 
+/// A key named to `fetch` or `pull` went through the search, which is
+/// eventually consistent — an issue created a moment ago was not in it yet —
+/// and Cloud answers a key it does not have with an empty page: fetched 0,
+/// exit 0, nothing said (live run F-024). Named issues are read by key.
+#[test]
+fn a_named_issue_is_read_by_key_and_a_missing_one_is_said() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+
+    // A search that answers nothing useful, as Cloud's index does for an
+    // issue it has not caught up with: a named fetch must not depend on it.
+    ws.write_fixture(
+        "faults.json",
+        serde_json::json!({"POST /search": {"kind": "network", "message": "not indexed"}}),
+    );
+    let fetched = ws.json(&["fetch", "PROJ-142"]);
+    assert_eq!(fetched["fetched"], 1, "{fetched}");
+    std::fs::remove_file(ws.fixtures.join("faults.json")).unwrap();
+
+    let err = ws.json_err(&["fetch", "PROJ-99999"], 2);
+    assert!(err["message"].to_string().contains("PROJ-99999"), "{err}");
+
+    let fetched = ws.json(&["fetch", "PROJ-142", "PROJ-99999"]);
+    assert_eq!(fetched["fetched"], 1, "{fetched}");
+    assert!(
+        fetched["warnings"].to_string().contains("PROJ-99999"),
+        "the missing key is not mentioned: {fetched}"
+    );
+}
+
 /// `--updated-since` reads the part of the project that changed after a time
 /// of its own choosing. It never set the incremental `since`, so the deletion
 /// sweep meant for a walk of the whole project ran after it and marked every

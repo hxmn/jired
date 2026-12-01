@@ -176,7 +176,11 @@ never touches files. Resumable after network failure.
 `last_fetch` is when the whole project was last read, so only a fetch of the
 whole project moves it — not one of named issues, a query, a sprint, a board or
 `--updated-since`, which read part of it; and issues named by key are read
-whatever their `updated`, not only since `last_fetch`. A sprint or board fetch
+whatever their `updated`, not only since `last_fetch` — each by `GET
+/issue/{key}`, not through the search, whose index is eventually consistent and
+on Cloud answers a key it lacks with an empty page. A named key the server does
+not have is a warning, and all of them missing is exit 2 naming them under
+`details.missing`. A sprint or board fetch
 also no longer marks the issues outside it deleted.
 The `last_fetch − 5min` literal is written as the wall time in the zone Jira
 reads JQL dates in — the profile's, not UTC — taken from the offset the server
