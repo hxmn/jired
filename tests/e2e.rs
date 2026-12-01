@@ -4651,19 +4651,59 @@ fn creating_an_issue_sends_every_field_the_file_carries() {
     assert!(created.contains("sprint: Sprint 43"), "{created}");
 }
 
-/// A field jired cannot send must not be reported as a clean success. `epic`
-/// is in the format and in `diff`, and push has no call for it; saying so is
-/// the difference between a known gap and a lost value.
+/// On Cloud an epic is the issue's parent. An `epic:` edit was warned about
+/// as something jired cannot send, with a hint to set it in Jira — where it is
+/// the parent — and `create --epic` sent no parent at all, so the issue was
+/// made outside its epic (live run F-017, F-022).
 #[test]
-fn a_field_push_cannot_send_is_warned_about_rather_than_dropped() {
+fn on_cloud_an_epic_is_sent_as_the_parent() {
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
 
     let text = ws
         .read(ISSUE_FILE)
-        .replace("epic: PROJ-90", "epic: PROJ-100");
+        .replace("epic: PROJ-90", "epic: PROJ-150");
     ws.write(ISSUE_FILE, &text);
+    let dry = ws.json(&["push", "--dry-run"]);
+    let sent = &dry["results"][0]["ops"][0]["request"]["body"]["fields"];
+    assert_eq!(
+        sent["parent"],
+        serde_json::json!({"key": "PROJ-150"}),
+        "{dry}"
+    );
+    assert!(!dry["warnings"].to_string().contains("`epic`"), "{dry}");
+
+    let created = ws.json(&[
+        "create",
+        "--summary",
+        "Under the epic",
+        "--epic",
+        "PROJ-150",
+        "--push",
+        "--dry-run",
+    ]);
+    let body = created["push"]["results"][0]["ops"][0]["request"]["body"]["fields"].clone();
+    assert_eq!(
+        body["parent"],
+        serde_json::json!({"key": "PROJ-150"}),
+        "{created}"
+    );
+}
+
+/// A field jired cannot send must not be reported as a clean success. `epic`
+/// is in the format and in `diff`, and on Data Center — where it is the Epic
+/// Link field — push has no call for it; saying so is the difference between
+/// a known gap and a lost value.
+#[test]
+fn a_field_push_cannot_send_is_warned_about_rather_than_dropped() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.init();
+    ws.json(&["pull"]);
+
+    let file = Deployment::DataCenter.issue_file();
+    let text = ws.read(file).replace("epic: DC-50", "epic: DC-100");
+    ws.write(file, &text);
 
     // `diff` calls it a change, so a push that says nothing has misreported.
     let diff = ws.json(&["diff"]);

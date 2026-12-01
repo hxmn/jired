@@ -605,6 +605,12 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
                 },
             )?
             .doc;
+            epic_as_parent(
+                engine.account.deployment,
+                &base_doc.frontmatter,
+                &mut working.frontmatter,
+                &mut report.warnings,
+            );
 
             // A read-only region that was edited must stop this issue before any
             // call is made, or the original markup would be silently discarded.
@@ -1127,7 +1133,13 @@ fn create_issue(
     args: &PushOptions,
     link_types: &mut LinkTypes<'_>,
 ) -> Result<(IssueResult, Vec<String>)> {
-    let doc = engine.projector.read(file)?;
+    let mut doc = engine.projector.read(file)?;
+    // `create --epic` on Cloud: the epic is the parent the issue is made under.
+    if engine.account.deployment == crate::api::Deployment::Cloud
+        && doc.frontmatter.parent.is_none()
+    {
+        doc.frontmatter.parent = doc.frontmatter.epic.clone();
+    }
     let project = engine
         .state
         .new_issue_project(temp_key)?
@@ -2118,8 +2130,14 @@ fn verify(
                 continue;
             }
         };
-        for (field, expected, actual) in differences(asked, &server, *created, removed, &field_map)
-        {
+        for (field, expected, actual) in differences(
+            asked,
+            &server,
+            *created,
+            removed,
+            &field_map,
+            engine.account.deployment == crate::api::Deployment::Cloud,
+        ) {
             found.push(Mismatch {
                 key: key.clone(),
                 field,
@@ -2151,6 +2169,7 @@ fn differences(
     created: bool,
     removed: &[(String, String)],
     field_map: &crate::api::normalize::FieldMap,
+    cloud: bool,
 ) -> Vec<(String, Value, Value)> {
     let (a, s) = (&asked.frontmatter, &server.frontmatter);
     let mut out = Vec::new();
@@ -2169,6 +2188,16 @@ fn differences(
             continue;
         };
         if created && blank(&want) {
+            continue;
+        }
+        // On Cloud the epic is read off the parent, so a parent set to an
+        // epic brings one the file never named, and a parent cleared takes
+        // it away; the parent itself is what was sent, and checked.
+        if cloud
+            && *name == "epic"
+            && a.parent == s.parent
+            && (s.epic.is_none() || s.epic == s.parent)
+        {
             continue;
         }
         if *name == "links" {
@@ -2233,6 +2262,44 @@ fn differences(
         ));
     }
     out
+}
+
+/// On Cloud an issue's epic is its parent: there is no Epic Link to write, and
+/// `epic:` is read off the parent when the parent is an epic. So an edit to
+/// `epic:` alone is an edit to `parent:`, which is how it is sent. Before
+/// this it was warned about as something jired cannot send, with a hint to set
+/// it in Jira — where it is simply the parent (live run F-017). Both edited to
+/// different issues is one field asked two things; the parent wins, and says so.
+fn epic_as_parent(
+    deployment: crate::api::Deployment,
+    base: &crate::doc::Frontmatter,
+    working: &mut crate::doc::Frontmatter,
+    warnings: &mut Vec<String>,
+) {
+    if deployment != crate::api::Deployment::Cloud || working.epic == base.epic {
+        return;
+    }
+    // A parent that is not the epic is a sub-task's story: the epic is that
+    // story's, and moving the sub-task under the epic is not what was asked.
+    if base.parent.is_some() && base.parent != base.epic {
+        warnings.push(format!(
+            "{}: its parent {} is not an epic, so its epic is the parent's; `epic` was \
+             not sent",
+            base.key,
+            base.parent.as_deref().unwrap_or("")
+        ));
+        return;
+    }
+    if working.parent == base.parent {
+        working.parent = working.epic.clone();
+    } else if working.parent != working.epic {
+        warnings.push(format!(
+            "{}: on Cloud the epic is the parent, and both were edited; `parent: {}` \
+             was sent",
+            base.key,
+            working.parent.as_deref().unwrap_or("")
+        ));
+    }
 }
 
 /// A custom value reduced to what it says, for verify to compare.
@@ -2995,9 +3062,13 @@ pub fn issue_field(
         },
         // Carried by an operation of their own further down.
         "status" | "sprint" | "custom" | "links" => Mapped::Elsewhere,
-        // Known to the format, not yet to push. Warned about rather than
-        // dropped: `diff` calls it sendable, and a push that reported clean
-        // success without it would be lying about what it did.
+        // On Cloud an epic is the parent, and an edit to it was folded into
+        // `parent` before this was asked (see `epic_as_parent`).
+        "epic" if deployment == crate::api::Deployment::Cloud => Mapped::Elsewhere,
+        // Known to the format, not yet to push on Data Center, where it is
+        // the Epic Link field. Warned about rather than dropped: `diff` calls
+        // it sendable, and a push that reported clean success without it
+        // would be lying about what it did.
         "epic" => Mapped::Refused(
             "jired cannot send `epic` yet; set the epic in Jira and pull".to_string(),
         ),
@@ -4350,6 +4421,28 @@ mod tests {
         crate::api::model::parse_timestamp(text).expect("a timestamp")
     }
 
+    /// On Cloud the epic is read off the parent. A parent set to an epic
+    /// brought an `epic` the file never named, and verify failed a correct
+    /// push with exit 10 over it (live run F-017).
+    #[test]
+    fn on_cloud_an_epic_that_follows_the_parent_is_not_a_mismatch() {
+        let doc = |extra: &str| {
+            crate::doc::IssueDoc::parse(&format!(
+                "---\nkey: PROJ-2\nid: '2'\nsummary: s\n{extra}jired: {{}}\n---\n\n# s\n"
+            ))
+            .unwrap()
+        };
+        let asked = doc("parent: PROJ-1\n");
+        let server = doc("parent: PROJ-1\nepic: PROJ-1\n");
+        let map = crate::api::normalize::FieldMap::default();
+        assert!(differences(&asked, &server, false, &[], &map, true).is_empty());
+        // Data Center's epic is a field of its own, and still checked.
+        assert_eq!(
+            differences(&asked, &server, false, &[], &map, false).len(),
+            1
+        );
+    }
+
     /// Verify held the server to the file's spelling of a custom value, and
     /// the server spells it its own way: a datetime in the profile's zone, a
     /// cascading select with `self` and `id` on both levels (live run F-016).
@@ -4375,6 +4468,7 @@ mod tests {
             false,
             &[],
             &crate::api::normalize::FieldMap::default(),
+            true,
         );
         assert!(found.is_empty(), "{found:?}");
 
@@ -4385,6 +4479,7 @@ mod tests {
             false,
             &[],
             &crate::api::normalize::FieldMap::default(),
+            true,
         );
         assert_eq!(
             found.len(),

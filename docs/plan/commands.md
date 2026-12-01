@@ -447,9 +447,14 @@ it is `[]`.
 
 `sprint:` is resolved against the sprints the workspace has fetched, for an
 update and for a create's follow-up alike, and a name no board knows refuses the
-issue at plan time (exit 2, the hint listing the open sprints). `epic` remains the
-one editable field with no call behind it; a change to it is warned about
-rather than sent.
+issue at plan time (exit 2, the hint listing the open sprints). On Data Center
+`epic` remains the one editable field with no call behind it, the Epic Link; a
+change to it is warned about rather than sent. On Cloud an epic is the issue's
+parent, so an edit to `epic:` alone goes out as `parent: {key}`, and so does
+`create --epic`; `epic:` and `parent:` edited to different issues send the
+parent and say so, and a sub-task, whose epic is its story's, is warned about
+rather than moved. Verify on Cloud does not hold `epic` to the file when it is
+just following the parent that was sent.
 
 `fix_versions:` and `affects_versions:` go out by name in the field update, and
 Jira answers a name the project does not have with a 400 — after the issues
