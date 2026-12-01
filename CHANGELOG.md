@@ -8,6 +8,18 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.42.4] — 2026-12-01
+
+### Fixed
+
+- **An incremental fetch west of UTC no longer misses recent updates.** Jira
+  reads the date in a JQL query in your profile's time zone, and jired wrote
+  the last fetch's time in UTC. At UTC−8 the query started eight hours after
+  the last fetch, so anything updated in those hours never arrived; east of
+  UTC, every fetch re-read the last few hours. The time is now written in the
+  zone Jira shows your timestamps in. If a fetch may have missed updates,
+  `jired fetch --full` reads everything again.
+
 ## [0.42.3] — 2026-12-01
 
 ### Fixed
