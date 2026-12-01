@@ -132,15 +132,17 @@ impl Projector {
         let text = doc.render()?;
         let hash = content_hash(&text);
 
-        let mut renamed_from = None;
-        if let Some(prev) = previous {
-            if prev != target {
-                self.rename(prev, &target)?;
-                renamed_from = Some(prev.to_string());
-            }
-        }
-
-        let path = self.path_of(&target);
+        // The content goes in before the name changes, never after. Renamed
+        // first, a process stopped in between left `PROJ-0171. …md` holding
+        // the `NEW-` file's frontmatter: nothing claimed it, and `doctor`,
+        // going by that frontmatter, renamed it back into a new issue that
+        // the next push created twice. Written first, the worst a stop leaves
+        // is the right text under the old name, which the next write renames.
+        let moving = previous.filter(|prev| *prev != target);
+        let written = moving
+            .filter(|prev| self.path_of(prev).exists())
+            .unwrap_or(&target);
+        let path = self.path_of(written);
         let unchanged = std::fs::read_to_string(&path)
             .map(|existing| existing == text)
             .unwrap_or(false);
@@ -150,6 +152,10 @@ impl Projector {
             crate::workspace::write_atomic(&path, &text)
                 .map_err(crate::error::io_ctx("write", &path))?;
         }
+        if let Some(prev) = moving {
+            self.rename(prev, &target)?;
+        }
+        let renamed_from = moving.map(str::to_string);
 
         Ok(WriteOutcome {
             relative: target,

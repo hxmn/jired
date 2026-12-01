@@ -522,7 +522,13 @@ finished as if the create had answered, two or more stop that issue with a
 conflict naming them. A create that was answered but whose re-read failed
 leaves the row with the real key and no base beside the `NEW-` file; the next
 push rebuilds that file from the server under its key, keeping the follow-ups'
-parts as the file had them, and says so in a warning. No follow-up is checked against an edit screen: the edit screen is
+parts as the file had them, and says so in a warning. Until then the `NEW-`
+file is that issue's and no one else's: `status` warns about it rather than
+listing a new issue, `pull` leaves it and the issue alone with the same
+warning, and `push --resume` counts it as unfinished work. A file being renamed
+gets its new text before its new name, so a process stopped between the two
+leaves the right text under the old name and never a real key's file name over
+a `NEW-` frontmatter. No follow-up is checked against an edit screen: the edit screen is
 described per issue, and before the create there is none to ask about. None
 needs to be — Data Center's only follow-up write is the checklist property, and
 Cloud's screens are not checked.

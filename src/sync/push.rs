@@ -387,11 +387,19 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
     // copy still holds the edits, so re-planning reproduces the same work, and
     // the stale journal rows are cleared first so they cannot accumulate.
     if args.resume {
+        // A create that stopped after the server made the issue has no
+        // journal row left to replay, and is the most unfinished work of all.
+        let rows = engine.state.issues()?;
+        let unsettled = rows
+            .iter()
+            .filter(|row| crate::sync::unfinished_create(row, &files).is_some())
+            .map(|row| row.key.clone());
         let unfinished: Vec<String> = engine
             .state
             .pending_ops()?
             .into_iter()
             .map(|op| op.issue_key)
+            .chain(unsettled)
             .collect();
         if unfinished.is_empty() {
             return Ok(PushReport::empty(args.dry_run));
@@ -1400,18 +1408,10 @@ fn finish_unsettled_creates(
     let field_map = engine.field_map()?;
     let mut any = false;
     for row in engine.state.issues()? {
-        if row.base.is_some() || row.key.starts_with("NEW-") {
-            continue;
-        }
-        let Some(path) = &row.file_path else {
+        let Some(file) = crate::sync::unfinished_create(&row, files) else {
             continue;
         };
-        let Some(temp_key) = crate::project::naming::key_from_file_name(path) else {
-            continue;
-        };
-        if !temp_key.starts_with("NEW-") || !files.contains_key(&temp_key) {
-            continue;
-        }
+        let (path, temp_key) = (&file.relative, file.key.clone());
         if !wanted.is_empty() && !wanted.iter().any(|k| *k == temp_key || *k == row.key) {
             continue;
         }

@@ -4385,6 +4385,66 @@ fn a_create_whose_re_read_failed_is_finished_by_the_next_push() {
     );
 }
 
+/// The same unfinished create, met by the commands in the order the live run
+/// met it (F-021): `status` said nothing, `push --resume` found nothing to
+/// resume, and `pull` wrote the issue a second file beside the `NEW-` one —
+/// which then belonged to no row, was adopted as a new issue, and was created
+/// a second time by the next push.
+#[test]
+fn an_unfinished_create_is_left_to_the_push_that_finishes_it() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+    ws.json(&["create", "--summary", "First"]);
+    let first = ws.json(&["push"]);
+    let first_key = first["results"][0]["new_key"].as_str().unwrap().to_string();
+    let (project, number) = first_key.rsplit_once('-').unwrap();
+    let next = format!("{project}-{}", number.parse::<u64>().unwrap() + 1);
+
+    let created = ws.json(&["create", "--summary", "Second"]);
+    let temp_file = created["file"].as_str().unwrap().to_string();
+    ws.write_fixture(
+        "faults.json",
+        serde_json::json!({ format!("GET /issue/{next}"): { "kind": "network", "message": "reset" } }),
+    );
+    ws.json_code(&["push"], 4);
+    std::fs::remove_file(ws.fixtures.join("faults.json")).unwrap();
+
+    let status = ws.json(&["status"]);
+    assert!(
+        status["new_issues"].as_array().unwrap().is_empty(),
+        "{status}"
+    );
+    assert!(status["warnings"].to_string().contains(&next), "{status}");
+
+    let pulled = ws.json(&["pull"]);
+    assert!(pulled["warnings"].to_string().contains(&next), "{pulled}");
+    let number = next.rsplit('-').next().unwrap();
+    let real_file = format!("PROJ-{number:0>4}. Second.md");
+    assert!(
+        !ws.path().join(&real_file).exists(),
+        "pull wrote a second file beside the NEW- one"
+    );
+    assert!(ws.path().join(&temp_file).is_file());
+
+    let (resumed, calls) = journaled(&ws, &["push", "--resume"]);
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c["method"] == "POST" && c["path"] == "/issue"),
+        "created a second time: {calls:?}"
+    );
+    assert!(resumed["warnings"].to_string().contains(&next), "{resumed}");
+    assert!(!ws.path().join(&temp_file).exists());
+    assert!(ws.read(&real_file).contains(&format!("key: {next}")));
+
+    let dry = ws.json(&["push", "--dry-run"]);
+    assert!(
+        !dry.to_string().contains("create_issue"),
+        "a second create is planned: {dry}"
+    );
+}
+
 /// Everything the file says has to reach the server or be complained about.
 /// `assignee` was handled for updates and simply absent from the create call,
 /// so `diff` promised to send it, `push` reported clean success, and the value

@@ -93,6 +93,28 @@ impl Engine {
     }
 }
 
+/// The `NEW-` file of an issue a push created and did not finish, when `row`
+/// is one: the server's key, no base, and a file that is still the `NEW-` one,
+/// because the push stopped between the create and the rebuilt file.
+///
+/// Every command that meets such a row has to leave that file to the push that
+/// finishes it. A pull that wrote the issue a second file, beside it, left the
+/// `NEW-` one belonging to no row — and so adopted as a new issue, which the
+/// next push created a second time.
+pub fn unfinished_create<'a>(
+    row: &crate::store::state::IssueRow,
+    files: &'a std::collections::BTreeMap<String, crate::project::FoundFile>,
+) -> Option<&'a crate::project::FoundFile> {
+    if row.base.is_some() || row.key.starts_with("NEW-") {
+        return None;
+    }
+    let temp_key = crate::project::naming::key_from_file_name(row.file_path.as_deref()?)?;
+    match temp_key.starts_with("NEW-") {
+        true => files.get(&temp_key),
+        false => None,
+    }
+}
+
 /// Escape a value for use inside a double-quoted JQL literal.
 pub fn jql_quote(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))

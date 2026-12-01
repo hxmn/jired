@@ -259,6 +259,17 @@ pub fn run_scoped(
         let existing = files.get(&row.key).map(|f| f.relative.clone());
         let summary = server_summary(&row);
 
+        // Only the push can finish it: it keeps what the file asked of the
+        // follow-ups — sprint, status, links — that the server never got.
+        if let Some(file) = crate::sync::unfinished_create(&row, &files) {
+            report.warnings.push(format!(
+                "{}: created as {} by a push that did not finish; run `jired push` \
+                 to finish it from its file",
+                file.relative, row.key
+            ));
+            continue;
+        }
+
         if row.deleted_remote {
             report.deleted.push(IssueChange {
                 key: row.key.clone(),

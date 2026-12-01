@@ -183,6 +183,18 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
             }
             continue;
         }
+        if let Some(file) = crate::sync::unfinished_create(row, &files) {
+            warnings.push(Warning {
+                key: row.key.clone(),
+                file: file.relative.clone(),
+                message: format!(
+                    "created as {} by a push that did not finish; run `jired push` to \
+                     finish it",
+                    row.key
+                ),
+            });
+            continue;
+        }
         if row.is_behind() && row.base.is_some() {
             behind.push(row.key.clone());
         }
