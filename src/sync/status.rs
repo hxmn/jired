@@ -61,6 +61,18 @@ pub struct Warning {
     pub message: String,
 }
 
+impl Warning {
+    /// The warning as one line: the file it is about, then what about it. A
+    /// warning about no one file — a board move's — is the message alone,
+    /// where it used to start with a bare `: `.
+    pub fn line(&self) -> String {
+        match self.file.is_empty() {
+            true => self.message.clone(),
+            false => format!("{}: {}", self.file, self.message),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkspaceStatus {
     pub root: String,

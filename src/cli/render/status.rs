@@ -75,7 +75,7 @@ impl StatusReport {
             }
         }
         for w in &self.warnings {
-            out.warn(format!("{}: {}", w.file, w.message));
+            out.warn(w.line());
         }
         // After the warnings and before the all-clear: it is not a reason to
         // stop, but an agent reading instructions from an older jired is

@@ -3941,8 +3941,11 @@ fn an_edited_key_is_refused_and_doctor_does_not_follow_it() {
     ws.write(ISSUE_FILE, &text);
 
     let status = ws.json(&["status"]);
+    let warnings = status["warnings"].as_array().unwrap();
+    // Once: a rendered copy of it came back as a second entry (F-039).
+    assert_eq!(warnings.len(), 1, "{status}");
     assert!(
-        status["warnings"].to_string().contains("PROJ-99998"),
+        warnings[0]["message"].to_string().contains("PROJ-99998"),
         "{status}"
     );
 

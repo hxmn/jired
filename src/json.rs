@@ -407,9 +407,16 @@ fn merge_parked(doc: &mut serde_json::Value, parked: Vec<String>) {
         // would mix shapes and break the schema it publishes.
         let objects = list.iter().any(serde_json::Value::is_object) || status;
         for w in parked {
+            // `status` renders an object as `file: message`, so that is the
+            // spelling it comes back parked in; matched on the message
+            // alone, every warning `status` gave was in its document twice.
             let seen = list.iter().any(|have| {
+                let field = |k: &str| have.get(k).and_then(serde_json::Value::as_str);
                 have.as_str() == Some(w.as_str())
-                    || have.get("message").and_then(serde_json::Value::as_str) == Some(w.as_str())
+                    || field("message") == Some(w.as_str())
+                    || matches!((field("file"), field("message")),
+                        (Some(file), Some(message)) if !file.is_empty()
+                            && w == format!("{file}: {message}"))
             });
             if !seen {
                 list.push(if objects {
@@ -533,6 +540,32 @@ mod tests {
         let mut bare = serde_json::json!({"schema": "jired/x/1"});
         merge_parked(&mut bare, vec!["w".into()]);
         assert_eq!(bare["warnings"], serde_json::json!(["w"]));
+    }
+
+    /// `status` renders each of its warnings as `file: message`, and that is
+    /// how it comes back parked; matched on the message alone, every one was
+    /// in the document twice (live run F-039).
+    #[test]
+    fn a_status_warning_rendered_with_its_file_is_not_added_again() {
+        let mut d = serde_json::json!({"schema": "jired/status/1", "warnings": [
+            {"key": "PROJ-1", "file": "PROJ-0001. A.md", "message": "key edited"},
+            {"key": "", "file": "", "message": "board move"},
+        ]});
+        merge_parked(
+            &mut d,
+            vec![
+                "PROJ-0001. A.md: key edited".into(),
+                "board move".into(),
+                "something else".into(),
+            ],
+        );
+        let messages: Vec<&str> = d["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["message"].as_str().unwrap())
+            .collect();
+        assert_eq!(messages, ["key edited", "board move", "something else"]);
     }
 
     #[test]
