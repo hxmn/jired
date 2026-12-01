@@ -14,6 +14,7 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | [sync-algorithm.md](sync-algorithm.md) | Three-way merge, conflict model, push concurrency protocol |
 | [security-testing.md](security-testing.md) | Secret storage, threat model, redaction, testing strategy, CI matrix |
 | [cloud-live-test.md](cloud-live-test.md) | Runbook for a by-hand test campaign against a live Cloud sandbox: provisioning, every command, verification by independent re-read, findings format (feeds M7) |
+| [cloud-live-runs/](cloud-live-runs/) | Results of each campaign run: a report (totals, the observations M7 asked for, the M7 tick map) and a findings list, scrubbed |
 | [milestones/](milestones/) | Phased delivery — one file per milestone with task checklists |
 
 ## Milestones
