@@ -552,6 +552,11 @@ impl HttpClient {
         path: &str,
         resp: reqwest::Response,
     ) -> JiredError {
+        // Where the redirects ended, when that is not the configured site.
+        let moved_to = reqwest::Url::parse(&self.base_url)
+            .ok()
+            .filter(|base| base.origin() != resp.url().origin())
+            .map(|_| resp.url().origin().ascii_serialization());
         let body = resp.text().await.unwrap_or_default();
         let detail = extract_error_messages(&body);
 
@@ -567,6 +572,20 @@ impl HttpClient {
         };
 
         let err = match status {
+            // Redirected to another origin — `http://` on to `https://`, most
+            // often — the request arrived without its credential, which the
+            // client drops crossing sites. The 401 is about the URL, and
+            // blaming the token sent people to mint a new one that fared no
+            // better.
+            StatusCode::UNAUTHORIZED if moved_to.is_some() => {
+                let to = moved_to.expect("checked");
+                JiredError::auth(format!(
+                    "{message}: the server sent the request on to {to}, and the credential \
+                     does not follow a redirect to another site"
+                ))
+                .with_detail("redirected_to", to.clone())
+                .with_hint(format!("use that URL: `jired init --force --url {to}`"))
+            }
             StatusCode::UNAUTHORIZED => JiredError::auth(message)
                 .with_hint("the credential was rejected — run `jired init --force`"),
             StatusCode::FORBIDDEN => JiredError::auth(message)

@@ -1139,7 +1139,14 @@ fn normalize_url(url: &str) -> String {
     let rest = rest.split(['?', '#']).next().unwrap_or("");
     let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
     let host = authority.to_ascii_lowercase();
-    let path = match host.ends_with(".atlassian.net") || host.ends_with(".jira.com") {
+    let cloud = host.ends_with(".atlassian.net") || host.ends_with(".jira.com");
+    // Cloud answers plain http only with a redirect to https, which drops the
+    // credential — after it has already crossed the network in the clear.
+    let scheme = match cloud {
+        true => "https".to_string(),
+        false => scheme,
+    };
+    let path = match cloud {
         true => "",
         false => {
             // Pages of Jira's own, which a context path never contains.
@@ -1245,6 +1252,24 @@ mod tests {
         assert_eq!(
             normalize_url("https://jira.corp.example:8443/tools/jira/projects/DC"),
             "https://jira.corp.example:8443/tools/jira"
+        );
+    }
+
+    /// Cloud is https only; an `http://` site sent the credential in the
+    /// clear and then blamed it for the 401 the redirect left (F-004).
+    #[test]
+    fn a_cloud_site_is_always_https() {
+        assert_eq!(
+            normalize_url("http://acme.atlassian.net"),
+            "https://acme.atlassian.net"
+        );
+        assert!(!sends_in_the_clear(&normalize_url(
+            "http://acme.atlassian.net"
+        )));
+        // A server of one's own may really be plain http.
+        assert_eq!(
+            normalize_url("http://jira.corp/jira"),
+            "http://jira.corp/jira"
         );
     }
 

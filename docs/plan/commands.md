@@ -116,7 +116,11 @@ Interactively a three-question wizard — URL, identity, project — and nothing
   Cloud host loses its whole path, a Data Center one only the part from Jira's
   own pages (`/browse/…`, `/secure/…`, `/projects/…`) on, keeping a context
   path such as `/jira` — and the host is lower-cased, so one site is one
-  server however it was typed.
+  server however it was typed. A Cloud site is always `https://`: Cloud
+  answers plain http with a redirect, after the credential has crossed the
+  network in the clear. A 401 from a request a redirect took to another site
+  names the redirect and the URL to use instead of the credential, which the
+  client drops crossing sites (still exit 3).
 * the token prompt links to the page that mints one, and offers to open it.
 * a failed sign-in re-asks rather than aborting: re-enter the token, switch
   deployment, change the URL, or stop.

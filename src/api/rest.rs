@@ -1808,6 +1808,35 @@ mod tests {
         assert!(searches[0].json().get("startAt").is_none());
     }
 
+    /// An `http://` site that redirects to another origin — Cloud's answer to
+    /// plain http is a 301 to https — gets the request without its
+    /// credential, and the 401 that follows was reported as a rejected token
+    /// (live run F-004). It names the redirect instead.
+    #[tokio::test]
+    async fn a_401_after_a_redirect_to_another_site_names_the_redirect() {
+        let (elsewhere, _) = loopback::serve(|r| {
+            assert!(
+                r.header("authorization").is_none(),
+                "the credential followed"
+            );
+            Reply::Json(401, json!({"errorMessages": ["Unauthorized"]}))
+        });
+        let target = elsewhere.clone();
+        let (url, _) = loopback::serve(move |r| {
+            Reply::With(
+                301,
+                vec![format!("Location: {target}{}", r.path)],
+                String::new(),
+            )
+        });
+        let rest = Rest::new(loopback::client(&url, Deployment::Cloud));
+        let err = rest.myself().await.unwrap_err();
+        // Still exit 3: the request was refused for want of a credential.
+        assert_eq!(err.kind.as_str(), "auth", "{err:?}");
+        assert!(err.message.contains(&elsewhere), "{}", err.message);
+        assert!(err.hint.clone().unwrap_or_default().contains(&elsewhere));
+    }
+
     /// Data Center pages comments by offset, and the walk reads until the
     /// total the server reports, a page at a time.
     #[tokio::test]
