@@ -140,8 +140,19 @@ booking and [reports](#commands), and forms and pickers in the terminal.
 
 ## Install
 
-Building from source is the only route today: there is no published crate and no
-release job, so there are no prebuilt binaries or package-manager recipes.
+With [Homebrew](https://brew.sh), on macOS or Linux, which also installs the
+bash, zsh and fish completions:
+
+```sh
+brew install hxmn/taps/jired
+```
+
+Every [release](https://github.com/hxmn/jired/releases) carries a prebuilt
+binary for Linux (x86_64 and arm64, glibc or a static musl build that runs on
+any distribution), macOS (Intel and Apple silicon) and Windows: unpack it and put
+`jired` on your `PATH`. Each archive has a `.sha256` beside it.
+
+Or build it from source; there is no published crate:
 
 ```sh
 cargo install --git https://github.com/hxmn/jired --locked --bin jired
@@ -1115,10 +1126,11 @@ jired completion fish > ~/.config/fish/completions/jired.fish
 `jired completion --help` lists the rest. Config keys, schema names and enum
 values complete; issue keys do not, because completion must not open the database.
 
-From a clone, `make install` writes the bash and zsh ones for you — as does
-`make install-completions` on its own, when only they need refreshing. Both go
-to the XDG user directories, `~/.local/share/bash-completion/completions/jired`
-and `~/.local/share/zsh/site-functions/_jired`, so neither needs root; override
+Homebrew installs all three with the binary. From a clone, `make install`
+writes the bash and zsh ones for you — as does `make install-completions` on its
+own, when only they need refreshing. Both go to the XDG user directories,
+`~/.local/share/bash-completion/completions/jired` and
+`~/.local/share/zsh/site-functions/_jired`, so neither needs root; override
 `BASH_COMPLETION_DIR` or `ZSH_COMPLETION_DIR` to put them elsewhere. zsh only
 reads its directory if that is on `fpath`, which the target checks and tells you
 how to fix. `make uninstall` takes both files back out.
