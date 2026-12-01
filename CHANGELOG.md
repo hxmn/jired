@@ -8,6 +8,15 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.42.2] — 2026-12-01
+
+### Fixed
+
+- **`fetch --updated-since` no longer marks the rest of the project deleted.**
+  Every issue the fetch did not read was recorded as gone from the server, so
+  `status` and `clean` listed its file as removable. A workspace a fetch like
+  that already marked recovers with `jired fetch --full`.
+
 ## [0.42.1] — 2026-12-01
 
 ### Fixed
