@@ -8,6 +8,16 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.41.2] — 2026-12-01
+
+### Added
+
+- **Prebuilt binaries.** Every release now carries an archive for Linux
+  (x86_64 and arm64, glibc or a static musl build), macOS (Intel and Apple
+  silicon) and Windows, each with a `.sha256` beside it, and
+  `brew install hxmn/taps/jired` installs it with its shell completions.
+  Nothing in jired itself changed.
+
 ## [0.41.1] — 2026-12-01
 
 ### Changed
