@@ -1,0 +1,91 @@
+name: Release
+
+# Every push to main is a release (CLAUDE.md). This turns the version a push
+# carries into a tag and a GitHub release whose notes are that version's
+# CHANGELOG section, so each version maps to a commit and says what it changed.
+# It tests nothing: `make ci` before the push is the gate.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Queued, never cancelled: a cancelled run is a version that never gets a tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      # Pinned by commit, with its version beside it: a tag can be moved to
+      # other code, a commit cannot. Nothing bumps it but a person.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      # Fails before anything is built when the changelog was not given the
+      # version's dated section, the second step of the release rule.
+      - name: Read the version and its changelog section
+        id: version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "jired") | .version')
+          awk -v head="## [$version] — " '
+            index($0, head) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error file=CHANGELOG.md::no section for $version: expected a heading '## [$version] — YYYY-MM-DD'"
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      # A tag on another commit means this push kept the version of an earlier
+      # one. That breaks the release rule but is not worth a red run on main,
+      # so it is a warning and the earlier tag stands. A tag on this commit is
+      # a re-run, which only finishes what the first run left undone.
+      - name: Check for an earlier release of this version
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # The peeled line, when there is one, is the commit an annotated tag
+          # points at; it sorts after the tag object's own.
+          tagged=$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f 1)
+          if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::warning::$TAG is already tagged at $tagged; this push did not bump the version in Cargo.toml"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG is already released"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The way the README installs it. `--locked` fails when Cargo.lock still
+      # records the previous version, the third step of the release rule, and
+      # a version people cannot install that way should not be tagged.
+      - name: Build the release binary
+        if: steps.check.outputs.skip != 'true'
+        run: cargo build --release --locked
+
+      - name: Tag and release
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md"

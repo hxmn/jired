@@ -15,6 +15,13 @@ so whatever is on `main` is what `cargo install --git` builds. Before pushing:
    time, not later.
 3. Run `cargo build` so `Cargo.lock` records the new version too, and commit it.
 
+The push itself is answered by `.github/workflows/release.yml`, which tags the
+commit `v<version>` and publishes a GitHub release with that version's
+changelog section as its notes. It fails without the section (step 2) or with
+a `Cargo.lock` that `--locked` rejects (step 3), and it only warns when the
+version was not bumped, leaving the earlier tag where it was. It runs no
+tests: `make ci` before the push is still the only gate.
+
 Which digit moves, [semver](https://semver.org) before 1.0:
 
 | The change | Bump | Example |
