@@ -61,15 +61,22 @@ attachment bytes, and the description endpoint itself).
 
 - **fetch** — `Issues::search(jql, page…)` → normalize (v2/v3 differences, TZ,
   custom fields) → upsert into `state.db` remote-snapshot columns. Never touches files.
+  A fetch of the whole project also stores the permission scheme and the
+  permission catalog, best-effort: a 403 is reported, not failed.
 - **pull** — fetch → per issue: load *base* (state.db) + *remote* (state.db) +
   *working* (parsed `.md`) → three-way merge → projector writes files/renames/symlinks
   → base advanced to remote. Conflicts abort before any write (default strategy).
   Then each written issue's dot-folder is settled (jired's copies of dropped
   attachments and their stubs removed), and in `lazy` mode only, small
   attachments are downloaded and the rest stubbed (D5, D28).
+  With no issue named, `permission-scheme.toml` is then written as the set merge
+  of its synced copy, the server's scheme and the file (never a conflict).
 - **push** — diff working vs base → op list (D23 order) → `--dry-run` prints it →
   per issue: concurrency check (D8) → execute ops → advance base for *that issue
   only* and rewrite its file (real IDs, new `updated`).
+  Then, when no issue was named or the file was, the scheme file's grant delta:
+  validated, checked against the live scheme, grants before revokes, read back,
+  and the file rewritten from what the server now holds plus unsent edits.
 - **diff** — purely local from parsed + cached data. No network.
 
 ## `.jired/session.db` (mode 0600)
@@ -98,6 +105,10 @@ CREATE TABLE account (
 ```sql
 PRAGMA user_version = 1;
 CREATE TABLE workspace (key TEXT PRIMARY KEY, value TEXT);   -- project_key, last_fetch_at, …
+-- and the permission scheme, as the server's raw JSON, per project:
+--   permission_scheme_remote:<PROJECT>  as last fetched
+--   permission_scheme_base:<PROJECT>    as permission-scheme.toml was last synced with
+--   permission_catalog                  JSON array of every permission the server defines
 
 CREATE TABLE issue (
   key TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE,
@@ -165,6 +176,10 @@ exception and a deliberate one — the server does not know when this machine la
 opened an issue and never will, so a fetch cannot rebuild it. It buys the issue
 picker's `viewed` column; losing it with the database costs a sort order and
 nothing else, which is why it does not earn a precious database of its own.
+The permission scheme's synced copy is lost with the database too; the file
+then reads as `unsynced` until a pull: one that matches the server is synced
+again as it is, and one that differs is left alone until `--strategy` says
+whose the difference is (`theirs` the server's, `ours` or `merge` the file's).
 
 ## Frontmatter schema (exact)
 

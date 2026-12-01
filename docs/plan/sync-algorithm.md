@@ -46,6 +46,33 @@ pull(issue):
 relative to base. Comments are individually versioned (own `updated`) and count as
 fields (D21).
 
+### The permission scheme: a set merge
+
+`permission-scheme.toml` is not merged field by field. A grant is the pair
+`(permission, holder)`, and the file, its synced copy and the server's scheme
+are each a set of them:
+
+```text
+merged = (working − (base − remote)) ∪ (remote − base)
+```
+
+What the server revoked since the sync leaves the file; what it granted joins
+it; whatever the file added or removed itself stays as it is. There is no
+conflict to report because a pair has only two states, in the set or not: if
+both sides changed one relative to base, they made the same change. Field
+merging conflicts when two sides pick different values; here there are no
+values to pick between.
+
+Push uses the same merge after it sends, with the scheme read back as remote,
+so a partial push leaves exactly the unsent edits in the file. The stale check
+(live ≠ base) refuses by default only so that a user sees someone else's change
+before sending on top of it; `--force` is always a correct merge for a set, and never
+a lossy one.
+
+The base is usable only while the scheme the project uses is still the one it
+was synced with; a project moved to another scheme has no base for the new one,
+and a file that differs from it is left alone until `--strategy` decides.
+
 ## Push (optimistic concurrency + journal)
 
 ```text

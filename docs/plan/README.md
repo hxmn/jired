@@ -28,7 +28,7 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | M6 | [m6-datacenter-spec-client.md](milestones/m6-datacenter-spec-client.md) | Data Center client rewritten against the server's own API description (10.7.4 WADL): route table + contract test, assignable users, complete comments, assignee route, screen checks, floor 10.0 | done |
 | M7 | [m7-cloud-verification.md](milestones/m7-cloud-verification.md) | Jira Cloud verified for real: OpenAPI route contract, fixtures recorded from a sandbox site, ADF corpus, live suite, weekly drift job | **backlog** — jired has never talked to a real Cloud site |
 | M8 | [m8-attachless.md](milestones/m8-attachless.md) | Attachless mode: a workspace that keeps attachment metadata only — `pull` fetches no content and writes no stubs or folders; content by issue or by file on request; `prune` to give it back; and a fix for deleted attachments being uploaded back | done (0.41.0); the by-hand pass against a real project is not run |
-| M9 | [m9-permission-scheme.md](milestones/m9-permission-scheme.md) | The project's permission scheme as `permission-scheme.toml`: pulled with the project, validated and pushed as grants | in progress |
+| M9 | [m9-permission-scheme.md](milestones/m9-permission-scheme.md) | The project's permission scheme as `permission-scheme.toml`: pulled with the project, validated and pushed as grants | done (0.42.0); not yet run against a live Jira |
 
 ## Where the project stands
 

@@ -671,6 +671,7 @@ pub fn render() -> String {
     s.push_str("| Path | Meaning |\n|---|---|\n");
     s.push_str("| `PROJ-0142. Summary.md` | One issue. The key prefix is its identity; the summary part is cosmetic. The number is zero-padded so files sort numerically — the key itself is `PROJ-142`, which is what the frontmatter and every command use. |\n");
     s.push_str("| `.PROJ-0142. Summary/` | Attachments for that issue. New files here are uploaded on push. Content may not be here: a large file is a `<name>.jiredstub`, and a workspace with `attachments.mode = attachless` downloads nothing and may have no folder at all. A link or image in the file pointing into the folder is then not broken — `jired attachments list KEY --json` says what the issue has and where each file is, and `jired attachments pull KEY --name FILE` fetches one. |\n");
+    s.push_str("| `permission-scheme.toml` | Who holds each of the project's permissions. Written by a pull of the whole project when the account may read the scheme, sent back by `jired push`. See *Permission scheme*. |\n");
     s.push_str("| `by-parent/`, `sprints/`, `boards/` | Grouping links onto the same issue files, regenerated from the database on every pull. Edits are lost, with one exception: moving an entry between `boards/<board>/<column>/` folders stages a transition to that column's status, the way dragging the card would. An explicit `status:` edit in the file wins if the two disagree. `diff` shows the move as a `status` row with `\"origin\": \"board-move\"`; moving the link back drops it. Two boards sharing a name get a folder each, `<name> (<id>)`. |\n");
     s.push_str("| `.jired/` | Machine state: credentials, sync database, templates, logs. Never edit or commit, except `.jired/templates/<name>.md` for `jired create --template <name>`. |\n\n");
 
@@ -1125,6 +1126,30 @@ pub fn render() -> String {
          Center a name is found only among the account's favourites — the server has \
          no filter search — so a filter made with `--no-favourite` is reached by its \
          id there.\n\n",
+    );
+    s.push_str("## Permission scheme\n\n");
+    s.push_str(
+        "`permission-scheme.toml` lists every project permission with who holds it, \
+         one string per holder: `anyone`, `reporter`, `assignee`, `projectLead`, \
+         `applicationRole` or `applicationRole:KEY`, `group:NAME`, \
+         `projectRole:NAME`, `user:USERNAME` (an account id on Cloud), \
+         `userCustomField:FIELD_ID`, `groupCustomField:FIELD_ID`. Add a holder to \
+         grant, remove one to revoke. Never delete a permission's line: that is \
+         exit 2, not \"revoke from everyone\" — write `KEY = []`. `[scheme]` is \
+         read-only, and comments in the file are rewritten, not kept.\n\n",
+    );
+    s.push_str(
+        "After an edit, `jired status` lists the grants added and removed, and \
+         `jired push permission-scheme.toml --dry-run` prints the calls; `jired push \
+         permission-scheme.toml` sends the scheme alone, and `jired push` with no \
+         issue sends it after the issues. No `--push` on another command sends it. \
+         Exit 2: a permission, role, group or user the server does not have, or a \
+         holder written wrong — nothing was sent. Exit 5: someone changed the \
+         scheme on the server since the last pull; `jired pull` merges their change \
+         in (grants never conflict), or `jired push --force` sends the edit on top. \
+         Exit 10: the server answered but does not hold a grant as sent. A scheme \
+         can be shared by other projects, and changing it needs Jira \
+         administration.\n\n",
     );
     s.push_str("## Repairing a workspace\n\n");
     s.push_str(
@@ -1609,6 +1634,22 @@ mod tests {
     /// A board-column move is a staged transition (`tests/e2e.rs`:
     /// `dragging_a_card_between_columns_stages_a_transition`), so telling an
     /// agent the folders are never editable would hide a supported workflow.
+    #[test]
+    fn the_permission_scheme_file_is_documented() {
+        let doc = render();
+        for needle in [
+            "| `permission-scheme.toml` |",
+            "## Permission scheme",
+            "`projectRole:NAME`",
+            // An agent that deletes a line to revoke must learn it is refused.
+            "write `KEY = []`",
+            "jired push permission-scheme.toml --dry-run",
+            "No `--push` on another command sends it",
+        ] {
+            assert!(doc.contains(needle), "generated docs missing {needle:?}");
+        }
+    }
+
     #[test]
     fn board_moves_are_documented_as_editable() {
         let doc = render();

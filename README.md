@@ -101,8 +101,9 @@ usernames, two REST APIs: the files and the commands are the same.
 <td valign="top">
 
 **More than issues.** [Sprints](#sprints), [versions](#versions),
-[saved filters](#saved-filters), [sub-tasks](#sub-tasks), attachments, time
-booking and [reports](#commands), and forms and pickers in the terminal.
+[saved filters](#saved-filters), [sub-tasks](#sub-tasks), the project's
+[permission scheme](#permission-scheme), attachments, time booking and
+[reports](#commands), and forms and pickers in the terminal.
 
 </td>
 </tr>
@@ -121,7 +122,7 @@ booking and [reports](#commands), and forms and pickers in the terminal.
 - [Commands](#commands) — [History](#history) · [Watching](#watching) ·
   [The issue picker](#the-issue-picker) · [Sprints](#sprints) ·
   [Versions](#versions) · [Saved filters](#saved-filters) ·
-  [Sub-tasks](#sub-tasks) · [Grouping folders](#grouping-folders) ·
+  [Permission scheme](#permission-scheme) · [Sub-tasks](#sub-tasks) · [Grouping folders](#grouping-folders) ·
   [Templates](#templates) ·
   [The server's own API reference](#the-servers-own-api-reference) ·
   [Shell completions](#shell-completions)
@@ -563,8 +564,8 @@ the filename you were just editing instead of retyping the key.
 | Command | What it does |
 |---|---|
 | `fetch [ISSUES…]` | update the local snapshot from the server without touching files; `--jql/--sprint/--board/--updated-since` widen the scope, `--full` ignores the incremental watermark, `--slim` skips changelogs to keep `state.db` small |
-| `pull [ISSUES…]` | fetch and merge into the files, naming each issue it wrote by key and summary with what changed in it; `-n/--dry-run` shows what would be written |
-| `push [ISSUES…]` | send staged changes; shows the plan and asks first when interactive (`-y` skips), `-n/--dry-run` (alias `preview`) prints the exact API calls, `--show-body` the description, comment and worklog text as it will be sent, `--refresh-stale` re-fetches and retries the issues the server moved on from, `--verify` reads every pushed issue back and names any field the server does not hold as the file asked (exit 10) |
+| `pull [ISSUES…]` | fetch and merge into the files, naming each issue it wrote by key and summary with what changed in it; a pull of the whole project also writes [`permission-scheme.toml`](#permission-scheme); `-n/--dry-run` shows what would be written |
+| `push [ISSUES…]` | send staged changes, and the [permission scheme](#permission-scheme)'s grants when no issue is named or the file is; shows the plan and asks first when interactive (`-y` skips), `-n/--dry-run` (alias `preview`) prints the exact API calls, `--show-body` the description, comment and worklog text as it will be sent, `--refresh-stale` re-fetches and retries the issues the server moved on from, `--verify` reads every pushed issue back and names any field the server does not hold as the file asked (exit 10) |
 | `diff [ISSUES…]` | `--against base` (default: what `push` would send) or `--against remote` (what `pull` would bring in); `--stat`, `--exit-code` |
 | `status` | dirty, behind, staged, conflicted; `--all` also lists unchanged issues |
 | `edit [ISSUE]` | change an issue on a form; without an issue, pick one from the list — see [The issue picker](#the-issue-picker) |
@@ -919,6 +920,82 @@ A new filter is starred unless you pass `--no-favourite`, as Jira's own "Save
 as" does. On Data Center that matters: the server has no filter search, so
 `filters` and a name only see your favourites, and an unstarred filter is
 reached by its id.
+
+### Permission scheme
+
+Who may do what in a project lives in its permission scheme. A pull of the
+whole project writes it beside the issues as `permission-scheme.toml`, one
+list of holders per permission:
+
+```toml
+[scheme]
+id = "10000"
+name = "Default software scheme"
+description = "The scheme new software projects are given."
+
+[permissions]
+# Assignable User
+ASSIGNABLE_USER = [
+    "projectRole:Developers",
+    "user:jane",  # Jane D
+]
+
+# Edit Issues
+EDIT_ISSUES = [
+    "group:dc-ops",
+    "reporter",
+]
+
+# Manage Sprints
+MANAGE_SPRINTS_PERMISSION = []
+```
+
+Add a holder to grant a permission, remove one to revoke it. `KEY = []` leaves
+a permission to nobody. Deleting a permission's line is refused, not read as
+revoking it from everyone. Every project permission the server defines is
+listed, held or not, so the one you want is already there to add to.
+
+| Holder | Means |
+|---|---|
+| `anyone`, `reporter`, `assignee`, `projectLead` | as Jira says; `anyone` includes people who are not logged in |
+| `applicationRole`, `applicationRole:KEY` | anyone with any application, or with that one |
+| `group:NAME` | a group |
+| `projectRole:NAME` | a role in this project, by name |
+| `user:USERNAME` | one person: the username on Data Center, the account id on Cloud; `user:@[Jane D](jane)` as `jired users` prints it works too |
+| `userCustomField:ID`, `groupCustomField:ID` | whoever a user or group field of the issue names |
+
+A holder type jired does not know is kept as the server wrote it, so it
+survives a round trip. The comments are jired's and are written fresh each
+time: yours are not kept.
+
+```sh
+jired status                                     # + EDIT_ISSUES  projectRole:Users
+jired push permission-scheme.toml --dry-run      # the exact calls
+jired push permission-scheme.toml                # the scheme alone
+jired push                                       # the issues, then the scheme
+```
+
+Before anything is sent, every added grant is checked against the server: the
+permission exists, the role, group or user does. A problem is exit 2 with
+nothing sent. Grants go out before revokes, so swapping one administrator for
+another never leaves a moment with none. Afterwards the scheme is read back,
+and a grant the server answered but did not keep is exit 10. If one call
+fails, the rest are skipped and stay in the file; the next push sends only
+those.
+
+If someone changed the scheme on the server since your last pull, the push is
+refused as stale (exit 5). `jired pull` brings their change in beside yours.
+Grants merge as a set, so the file never conflicts. `jired push --force` sends
+your changes on top of theirs, which for a set comes to the same thing. To
+throw your edits away, delete the file and pull.
+
+Only the whole-project `jired push` and `jired push permission-scheme.toml`
+send the scheme. `--push` on `create`, `edit`, `comment` and the rest never
+does. Reading a scheme needs project or Jira administration, and changing one
+needs Jira administration. An account without them pulls as before, without
+the file. A scheme is often shared: every project that uses it changes with
+it. `jired config set permissions.sync false` keeps the file out of a
+workspace.
 
 ### Sub-tasks
 

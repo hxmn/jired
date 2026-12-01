@@ -8,8 +8,10 @@ Depends on: nothing new. The patterns to copy are named per task below.
 
 ## Status
 
-**In progress.** This file is the handoff: the design is decided
-here, and the tasks are the commits, in order.
+**Done** (0.42.0). The by-hand pass ran against the fixtures only: no live
+Jira has been asked yet, so the two wire details under *What could not be
+verified from here* are still unconfirmed, and step 7 of *Push* is what would
+catch either.
 
 ## How to use this document
 

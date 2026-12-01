@@ -178,6 +178,14 @@ snapshot fetched later is believed; a sub-task the store has no copy of stays as
 the parent listed it. A parent whose list changed is *behind* in `status` and is
 written by the next `pull`, merged like any server-side edit.
 JSON: `{"schema":"jired/fetch/1","fetched":123,"changed":17,"deleted":2}`.
+A fetch of the whole project — no issues, no query, sprint, board or
+`--updated-since` — also reads the project's permission scheme, unless
+`permissions.sync` is `false`, and reports it as `permission_scheme`:
+`{"status":"refreshed"}`, `"unchanged"`, or `"unavailable"` with the server's
+`reason`. Reading a scheme takes project or Jira administration, which most
+accounts pulling a project do not have, so a refusal is reported and fails
+nothing, as versions and boards are best-effort. The field is absent from any
+other fetch.
 
 ### `jired pull`
 `jired pull [ISSUES…] [--no-fetch] [--strategy abort|merge|ours|theirs] [--force] [-n/--dry-run] [fetch scopes…]`
@@ -258,6 +266,25 @@ so it is only needed after the list changed some other way. Fields of a computed
 `devsummary`/`devsummarycf`, `gh-lexo-rank`, `gh-global-rank`, `timeinstatus`,
 `firstresponsedate`, `sd-sla-field`) are ignored the same way without being
 listed: their value changes on its own and would show as a change on every pull.
+
+A pull that names no issue also writes the project's permission scheme to
+`permission-scheme.toml` (see `push` for the file's rules), after the
+abort-on-conflict check, so an exit-5 pull still wrote nothing. Grants merge as
+sets of `(permission, holder)` pairs and cannot conflict
+([sync-algorithm.md](sync-algorithm.md)): an edit to the file and a change on
+the server are both kept, and the file is rewritten only when the server
+changed. Under `theirs` the server's copy replaces local edits, and the
+pre-check names the file among what it is about to discard. A file that does
+not parse, or one that differs from the server with no synced copy to tell
+whose the difference is, is left alone and reported as `unsynced` with a
+warning — `theirs` overwrites it, and `ours`/`merge` keep it as local edits.
+That is never a failed pull and never changes the exit code; `push` refuses the
+file until it is settled. JSON: `permission_scheme` —
+`{"file","scheme":{"id","name"},"outcome":"created|updated|unchanged|unsynced",
+"added":[…],"removed":[…],"local_edits":N}`, `added`/`removed` being what the
+server changed since the last sync, as `{"permission","holder"}`; absent when
+nothing was read. The terminal lists the file under the issues when it was
+created or updated, with the server's grants and revokes beneath it.
 
 ### `jired push`
 `jired push [ISSUE…] [-n/--dry-run|preview] [--show-body] [--force] [--allow-lossy] [--allow-comment-delete] [--allow-worklog-delete] [--resume] [--refresh-stale] [--verify]`
@@ -552,6 +579,38 @@ runs with the flag off, so an issue that goes stale twice in one push reports
 rather than looping. It conflicts with `--force`, which answers the same question
 by not asking it.
 
+The permission scheme is pushed by `jired push` with no issue named (after the
+issues) and by `jired push permission-scheme.toml` (alone) — never with
+`--resume`, and never by another command's `--push`, which builds its options
+from a default that skips it. The file lists every project permission the
+catalog names with its holders, each a string of Jira's own holder type and,
+where it takes one, a parameter after the first `:` — `projectRole:Developers`,
+`group:dc-ops`, `user:jane` (an account id on Cloud; the `@[Name](id)` form is
+accepted), `reporter`. `[scheme]` is read-only. A grant is the pair
+`(permission, holder)` and everything compares pairs as sets, so reformatting
+the file or adding a comment is not an edit. Offline, before any request:
+invalid TOML, an unknown top-level key, a permission jired's cached catalog
+does not define, a holder missing its parameter or given one it cannot take,
+an unknown holder type, a `[scheme].id` of another scheme, and a permission
+that held grants and is missing from the file (a deleted line is not "revoke
+everything"; `KEY = []` is) are usage errors, exit 2. Online: a different
+scheme now assigned to the project is a conflict; live grants that differ from
+the synced copy are stale, exit 5, unless `--force` or `--refresh-stale` — for
+a set, applying the delta on top is always a correct merge. Each added grant's
+permission must be in the live catalog and its holder must resolve — a role
+name to its id, a group, a user (on Data Center sent by user key), a custom
+field — or nothing is sent, exit 2. Ops: `grant_permission` for each added
+pair not already live, then `revoke_permission` for each removed pair that is,
+grants first so replacing an administrator never leaves none; the first
+failure skips the rest. The scheme is then read back: a grant that is not
+there or a revoke that still is fails as `unsupported_server`, exit 10. The
+file is rewritten as the merge of the synced copy, the server's answer and the
+working file, so after a partial push the unsent edits are still there and the
+next push plans only those. JSON: `permission_scheme` beside `results`, the
+same shape as an item of it with `key` `"permission-scheme.toml"`; never inside
+`results`, which stays issues only. `summary.ok`/`failed` count it as one.
+The confirmation names it: `… across N issue(s) and the permission scheme?`.
+
 ### `jired diff`
 `jired diff [ISSUE…] [--against base|remote] [--remote] [--stat] [--exit-code]`
 Modes: working↔base (`--against base`, the default: what `push` would send),
@@ -602,6 +661,15 @@ a file that already carries the block is reported: a workspace that never asked
 for one is not nagged about it. It does not make the workspace unclean — nothing
 is at risk — but a stale doc is what an agent plans against, so it is said out
 loud rather than left to be discovered.
+
+`permission_scheme` reports the scheme file when it holds something to push or
+something in the way of pushing: `{"file","state","added","removed",
+"problems"}`, `state` being `dirty` (grants added or removed against the synced
+copy), `unsynced` (no synced copy to compare against) or `invalid` (the file
+does not parse, or `problems` lists what `push` would refuse offline). Absent
+when the file is clean, missing or the sync is off. Any of the three makes the
+workspace unclean. It is a field of its own, not an entry in `dirty`, which is
+a list of issue keys that `reset`, `diff` and a discarding `pull` walk.
 
 ### `jired log [ISSUE] [--limit N|SPAN] [--field NAME… [--reverse]] [--links] [--refresh]`
 Everything that happened, newest first, each entry tagged with its issue. With
