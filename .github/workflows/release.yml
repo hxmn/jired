@@ -2,7 +2,8 @@ name: Release
 
 # Every push to main is a release (CLAUDE.md). This turns the version a push
 # carries into a tag and a GitHub release whose notes are that version's
-# CHANGELOG section, so each version maps to a commit and says what it changed.
+# CHANGELOG section, so each version maps to a commit and says what it changed,
+# and then attaches a prebuilt binary for each platform to that release.
 # It tests nothing: `make ci` before the push is the gate.
 on:
   push:
@@ -25,6 +26,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      skip: ${{ steps.check.outputs.skip }}
     steps:
       # Pinned by commit, with its version beside it: a tag can be moved to
       # other code, a commit cannot. Nothing bumps it but a person.
@@ -89,3 +93,83 @@ jobs:
         run: |
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" \
             --notes-file "$RUNNER_TEMP/notes.md"
+
+  # After the release, not before it: a platform that fails to build costs that
+  # platform its archive, never the version its tag. "Re-run failed jobs" builds
+  # it again, and `--clobber` lets that replace a half-uploaded archive. The
+  # names are confed's, so the Homebrew tap (hxmn/homebrew-taps) updates both
+  # formulae the same way.
+  binaries:
+    name: build ${{ matrix.target }}
+    needs: release
+    if: needs.release.outputs.skip != 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Native runners for Linux and Windows: SQLite is bundled C, and a
+          # cross build there would need a C toolchain for the target. Apple's
+          # clang builds both macOS architectures from one runner, and Intel
+          # runners are being retired, so x86_64 is built on Apple silicon.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          # Static, for hosts whose glibc is older than the runner's (RHEL 8,
+          # Debian 11, Amazon Linux 2): TLS is rustls with ring and SQLite is
+          # bundled, so musl leaves nothing dynamic. Homebrew on Linux uses these.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          # `macos-latest` rather than a numbered image: a retired image is
+          # refused before any step runs.
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install stable Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update \
+            --target ${{ matrix.target }}
+          rustup default stable
+
+      - name: musl C compiler, for the bundled SQLite and ring
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - run: cargo build --release --locked --bin jired --target ${{ matrix.target }}
+
+      - name: The static binary runs on an old distribution
+        if: contains(matrix.target, 'musl')
+        run: |
+          docker run --rm -v "$PWD/target/${{ matrix.target }}/release:/bin-under-test:ro" \
+            debian:11 /bin-under-test/jired --version
+
+      - name: Package and upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          name="jired-${TAG}-${{ matrix.target }}"
+          mkdir "$name"
+          cp README.md LICENSE-MIT LICENSE-APACHE CHANGELOG.md "$name/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "target/${{ matrix.target }}/release/jired.exe" "$name/"
+            7z a "$name.zip" "$name" >/dev/null
+            archive="$name.zip"
+          else
+            cp "target/${{ matrix.target }}/release/jired" "$name/"
+            tar czf "$name.tar.gz" "$name"
+            archive="$name.tar.gz"
+          fi
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            shasum -a 256 "$archive" > "$archive.sha256"
+          fi
+          gh release upload "$TAG" "$archive" "$archive.sha256" --clobber
