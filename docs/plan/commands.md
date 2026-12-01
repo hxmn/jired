@@ -112,7 +112,11 @@ Interactively a three-question wizard — URL, identity, project — and nothing
 * the URL decides the deployment (`*.atlassian.net`/`*.jira.com` → Cloud, anything
   else → Data Center) and the deployment decides the credential (Cloud: email + API
   token; Data Center: personal access token). The server's own `serverInfo` corrects
-  the guess before anything is written.
+  the guess before anything is written. A pasted page is cut to its site — a
+  Cloud host loses its whole path, a Data Center one only the part from Jira's
+  own pages (`/browse/…`, `/secure/…`, `/projects/…`) on, keeping a context
+  path such as `/jira` — and the host is lower-cased, so one site is one
+  server however it was typed.
 * the token prompt links to the page that mints one, and offers to open it.
 * a failed sign-in re-asks rather than aborting: re-enter the token, switch
   deployment, change the URL, or stop.

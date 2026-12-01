@@ -1121,13 +1121,50 @@ fn host_and_port(url: &str) -> Option<(String, u16)> {
     }
 }
 
-/// Trim a trailing slash so stored URLs concatenate predictably.
+/// The site a pasted URL belongs to, in one spelling.
+///
+/// What people paste is the page they were looking at — a board, an issue —
+/// and the API lives beside it, not under it: `…/browse/PROJ-1` was sent
+/// `/rest/api/…` appended and answered with a web page. A Cloud site has no
+/// context path, so everything after its host goes; a Data Center one may
+/// (`/jira`), so only the part from the first page of Jira's own goes. The
+/// host is lower-cased because a host is case-blind and a stored URL is not:
+/// `ACME.atlassian.net` was offered as a second Jira beside `acme…`.
 fn normalize_url(url: &str) -> String {
-    let url = url.trim().trim_end_matches('/');
-    if url.starts_with("http://") || url.starts_with("https://") {
-        url.to_string()
-    } else {
-        format!("https://{url}")
+    let url = url.trim();
+    let (scheme, rest) = match url.split_once("://") {
+        Some((scheme, rest)) => (scheme.to_ascii_lowercase(), rest),
+        None => ("https".to_string(), url),
+    };
+    let rest = rest.split(['?', '#']).next().unwrap_or("");
+    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = authority.to_ascii_lowercase();
+    let path = match host.ends_with(".atlassian.net") || host.ends_with(".jira.com") {
+        true => "",
+        false => {
+            // Pages of Jira's own, which a context path never contains.
+            const PAGES: [&str; 9] = [
+                "browse",
+                "secure",
+                "projects",
+                "issues",
+                "rest",
+                "plugins",
+                "servicedesk",
+                "login.jsp",
+                "dashboard.jspa",
+            ];
+            let segments: Vec<&str> = path
+                .split('/')
+                .take_while(|s| !PAGES.contains(&s.to_ascii_lowercase().as_str()))
+                .collect();
+            &path[..segments.join("/").len()]
+        }
+    };
+    let path = path.trim_end_matches('/');
+    match path.is_empty() {
+        true => format!("{scheme}://{host}"),
+        false => format!("{scheme}://{host}/{path}"),
     }
 }
 
@@ -1178,6 +1215,36 @@ mod tests {
         assert_eq!(
             normalize_url("http://jira.corp/jira/"),
             "http://jira.corp/jira"
+        );
+    }
+
+    /// What people paste is the page they were on (live run F-003).
+    #[test]
+    fn a_pasted_page_is_cut_to_the_site_and_the_host_lower_cased() {
+        for pasted in [
+            "https://acme.atlassian.net/jira/software/projects/PROJ/boards/1",
+            "https://acme.atlassian.net/browse/PROJ-1",
+            "acme.atlassian.net/browse/PROJ-1?focusedCommentId=1#c1",
+            "https://ACME.Atlassian.NET/",
+        ] {
+            assert_eq!(
+                normalize_url(pasted),
+                "https://acme.atlassian.net",
+                "{pasted}"
+            );
+        }
+        // A Data Center context path stays; Jira's own pages under it go.
+        assert_eq!(
+            normalize_url("https://Jira.Corp.example/jira/browse/DC-77"),
+            "https://jira.corp.example/jira"
+        );
+        assert_eq!(
+            normalize_url("https://jira.corp.example/secure/RapidBoard.jspa?rapidView=3"),
+            "https://jira.corp.example"
+        );
+        assert_eq!(
+            normalize_url("https://jira.corp.example:8443/tools/jira/projects/DC"),
+            "https://jira.corp.example:8443/tools/jira"
         );
     }
 
