@@ -207,8 +207,10 @@ pub fn run_with(
 
     // Only a walk of the whole project from the start can tell "gone" from
     // "outside this query"; one that went on from an earlier stop saw only
-    // what changed since.
-    let deleted = if scope_is_whole_project && since.is_none() {
+    // what changed since, and so did one `--updated-since` started late —
+    // which never sets `since`, and so marked every issue it did not read
+    // deleted, for `clean` to offer their files.
+    let deleted = if scope_is_whole_project && since.is_none() && args.updated_since.is_none() {
         let missing: Vec<String> = engine
             .state
             .issues()?

@@ -3800,6 +3800,25 @@ fn a_field_the_edit_screen_lacks_is_refused_before_the_server_sees_it() {
     assert!(ws.read(file).contains("priority: Low"));
 }
 
+/// `--updated-since` reads the part of the project that changed after a time
+/// of its own choosing. It never set the incremental `since`, so the deletion
+/// sweep meant for a walk of the whole project ran after it and marked every
+/// issue it did not read as gone from the server (live run F-011).
+#[test]
+fn a_fetch_updated_since_a_time_marks_nothing_deleted() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+
+    let fetched = ws.json(&["fetch", "--updated-since", "2099-01-01 00:00"]);
+    assert_eq!(fetched["fetched"], 0, "{fetched}");
+    assert_eq!(fetched["deleted"], 0, "{fetched}");
+
+    let clean = ws.json(&["clean", "--dry-run"]);
+    assert_eq!(clean["kept"], serde_json::json!([]), "{clean}");
+    assert_eq!(clean["removed"], serde_json::json!([]), "{clean}");
+}
+
 /// A Cloud site with both project styles has two story-point fields: `Story
 /// Points`, which a company-managed board estimates with, and `Story point
 /// estimate`, the team-managed one. Bound to whichever `/field` named first,
