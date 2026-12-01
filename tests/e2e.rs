@@ -3893,6 +3893,55 @@ fn a_fetch_updated_since_a_time_marks_nothing_deleted() {
     assert_eq!(clean["removed"], serde_json::json!([]), "{clean}");
 }
 
+/// `set --help` says a list takes commas. A custom list field stored
+/// `red,blue` as one value — a 400 from a multi-select, one label with a
+/// comma from a labels field — and a paragraph field was sent a bare string
+/// where Cloud wants a document (live run F-015).
+#[test]
+fn set_splits_a_custom_list_and_sends_a_paragraph_as_a_document() {
+    let ws = Ws::new();
+    let path = ws.fixtures.join("fields.json");
+    let mut fields: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    fields.as_array_mut().unwrap().push(serde_json::json!({
+        "id": "customfield_10300", "name": "Notes", "custom": true,
+        "schema_type": "string",
+        "custom_type": "com.atlassian.jira.plugin.system.customfieldtypes:textarea"
+    }));
+    std::fs::write(&path, fields.to_string()).unwrap();
+    ws.init();
+    ws.json(&["pull"]);
+
+    ws.json(&[
+        "set",
+        "--field",
+        "customfield_10205",
+        "--value",
+        "Platform, Mobile",
+        "PROJ-142",
+    ]);
+    ws.json(&[
+        "set",
+        "--field",
+        "customfield_10300",
+        "--value",
+        "g08 para",
+        "PROJ-142",
+    ]);
+
+    let dry = ws.json(&["push", "--dry-run"]);
+    let sent = &dry["results"][0]["ops"][0]["request"]["body"]["fields"];
+    assert_eq!(
+        sent["customfield_10205"],
+        serde_json::json!([{"value": "Platform"}, {"value": "Mobile"}]),
+        "{dry}"
+    );
+    assert_eq!(sent["customfield_10300"]["type"], "doc", "{dry}");
+    assert!(
+        sent["customfield_10300"].to_string().contains("g08 para"),
+        "{dry}"
+    );
+}
+
 /// A Cloud site with both project styles has two story-point fields: `Story
 /// Points`, which a company-managed board estimates with, and `Story point
 /// estimate`, the team-managed one. Bound to whichever `/field` named first,

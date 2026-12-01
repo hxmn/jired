@@ -46,6 +46,25 @@ pub struct SetArgs {
     pub dry_run: bool,
 }
 
+/// `a,b` as the list it says, for a custom field whose schema takes several.
+///
+/// `--help` promises "a list takes commas", and the built-in list fields kept
+/// it; a custom one stored `red,blue` as one value, which a multi-select and a
+/// checkbox field refused with a 400 and a labels field took as one label with
+/// a comma in it. A value already written as JSON is left as it was.
+fn list_if_many(value: &str, meta: Option<&crate::api::FieldMeta>) -> String {
+    let many = meta.is_some_and(|m| m.schema_type.as_deref() == Some("array"));
+    if !many || value.is_empty() || serde_json::from_str::<serde_json::Value>(value).is_ok() {
+        return value.to_string();
+    }
+    let items: Vec<&str> = value
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    serde_json::to_string(&items).expect("strings serialize")
+}
+
 pub fn run(g: &GlobalArgs, args: &SetArgs, out: Out) -> Result<ExitCode> {
     let field = args.field.trim().to_string();
     // Both checks happen before a single file is opened: a name nobody can
@@ -65,17 +84,19 @@ pub fn run(g: &GlobalArgs, args: &SetArgs, out: Out) -> Result<ExitCode> {
 
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
+    let engine = crate::sync::Engine::open(&mut ctx)?;
     // A story-point field named by its id is `story_points:`, the only place
     // the file keeps it; a `custom:` copy would never be sent.
-    let field = match crate::sync::Engine::open(&mut ctx)?
-        .field_map()?
-        .story_points
-        .contains(&field)
-    {
+    let field = match engine.field_map()?.story_points.contains(&field) {
         true => "story_points".to_string(),
         false => field,
     };
-    let (name, value) = (field.clone(), args.value.trim().to_string());
+    let value = list_if_many(
+        args.value.trim(),
+        engine.state.field_meta_by_id()?.get(&field),
+    );
+    drop(engine);
+    let (name, value) = (field.clone(), value);
     let staged = stage::stage(&mut ctx, &args.issues, out, move |doc| {
         doc.frontmatter.set_field(&name, &value)
     })?;

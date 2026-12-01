@@ -1798,7 +1798,10 @@ first time the format moves.
 `--value` takes the text a person would type, with commas separating a list and
 an empty string clearing the field (what a push sends as `null`). A custom value
 that parses as JSON is stored as JSON, which is how a multi-select is written in
-the file. `links` is refused — it is a list of maps, not a value — and so are
+the file; otherwise a custom field whose schema is a list — multi-select,
+checkboxes, labels — takes commas like the built-in ones, `red,blue` being two
+values. On Cloud a paragraph field's text is sent as a document, converted the
+way a description is, since Cloud refuses a bare string there. `links` is refused — it is a list of maps, not a value — and so are
 `key` and `id`, which identify the issue.
 
 Both checks happen before a file is opened: a field nobody can write is a

@@ -74,6 +74,17 @@ pub fn expand(
         return Value::Null;
     }
 
+    // Cloud's paragraph field takes a document, and a plain string sent to it
+    // is a 400 asking for "an Atlassian Document". Written as text, it is
+    // converted the way a description is. Data Center's takes the string —
+    // wiki markup already, which a Markdown pass would only mangle.
+    if let (Value::String(text), crate::api::Markup::Adf) = (edited, deployment.markup()) {
+        if is_rich_text(previous, meta) {
+            return crate::convert::from_markdown(text, crate::api::Markup::Adf, &[])
+                .to_field_value();
+        }
+    }
+
     let Some(target) = previous
         .and_then(target_from_value)
         .or_else(|| meta.and_then(target_from_schema))
@@ -143,6 +154,16 @@ fn wrap(scalar: &Value, element: Element, deployment: Deployment) -> Value {
         },
         Element::Plain => scalar.clone(),
     }
+}
+
+/// The custom field type Jira gives a multi-line text field.
+const TEXTAREA: &str = "com.atlassian.jira.plugin.system.customfieldtypes:textarea";
+
+/// Whether the field holds a document rather than a string: its last value
+/// was one, or its type says it is a paragraph.
+fn is_rich_text(previous: Option<&Value>, meta: Option<&FieldMeta>) -> bool {
+    previous.is_some_and(|v| v.get("type").and_then(Value::as_str) == Some("doc"))
+        || meta.is_some_and(|m| m.custom_type.as_deref() == Some(TEXTAREA))
 }
 
 /// What the last value from the server says this field's shape is.
