@@ -8,6 +8,61 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.43.0] — 2026-12-01
+
+### Breaking
+
+- **An edited `key:` or `id:` stops the push of that issue** (exit 2), naming
+  the value to put back. Both identify the issue; the edit used to be ignored,
+  and `jired doctor` would rename the file after the new key. `status` warns
+  about it, and `doctor` now reports it instead of renaming.
+- **A new line under `## Children` stops the push of that issue** (exit 2),
+  and the line stays in the file. A line without a key asks for a new
+  sub-task, which push cannot create yet; it used to be dropped without a
+  word, taking your text with it. The hint names `jired create --parent`.
+- **`fetch --updated-since` refuses a time it cannot read** (exit 2). See
+  below for what it reads.
+- **`fetch` or `pull` of issues none of which exist is exit 2**, naming them
+  under `details.missing`. It used to report fetching nothing and exit 0.
+
+### Fixed
+
+- **`fetch --updated-since` understands the time it is given.** The value
+  went into the Jira query as typed, and Jira Cloud answered a timestamp like
+  `2026-12-01T00:00:00Z`, or `2h`, with no issues and no error. It now takes
+  an ISO-8601 timestamp, a date or time on your own clock (`2026-12-01`,
+  `2026-12-01 10:00`), or a time ago (`2h`, `30m`, `3d`, `1w`).
+- **An issue named to `fetch` or `pull` is found straight after it was
+  created.** Named issues are read by key rather than searched for: Jira's
+  search catches up with a new issue only after a while, and Cloud answers a
+  key it does not have with an empty result. A key that is not found is now a
+  warning.
+- **`init --url` takes the page you pasted.** A board or issue link such as
+  `https://acme.atlassian.net/browse/PROJ-1` is cut to the site, where it used
+  to fail with "answered with a web page". A Data Center context path such as
+  `/jira` is kept. The host is lower-cased, so `ACME.atlassian.net` is no
+  longer offered as a second Jira beside `acme.atlassian.net`.
+- **An `http://` Cloud URL is used as `https://`.** jired used to send the
+  credential over plain http, Jira Cloud answered with a redirect, and the
+  failure was reported as a rejected token. A server that redirects elsewhere
+  now gets a 401 that names the redirect and the URL to use instead of
+  blaming the token. The exit code is still 3.
+- **On Cloud, an epic is set through the parent.** An `epic:` edit is sent
+  as `parent:`, and `create --epic` makes the issue under that epic; both
+  used to be warned about or left out. `push --verify` no longer reports
+  `epic` as wrong after a parent change that brought it along. Data Center,
+  where the epic is the Epic Link field, is unchanged.
+- **`set` splits a custom list field on commas.** `set --field
+  customfield_… --value red,blue` sets two values on a multi-select, checkbox
+  or labels field; it used to send one value `red,blue`, which Jira refused
+  or, for labels, kept as one label with a comma in it. On Cloud, text set on
+  a paragraph field is sent as formatted text, which Cloud requires.
+- **`push --verify` no longer reports correct custom values as wrong.** A
+  date-time Jira returns in your profile's time zone, and a cascading select
+  Jira returns with its own ids added, are compared by what they say.
+- **An unfinished create is reported by `doctor` as well**, which no longer
+  renames its `NEW-` file away from it.
+
 ## [0.42.4] — 2026-12-01
 
 ### Fixed
