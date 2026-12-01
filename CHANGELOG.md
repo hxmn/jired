@@ -8,6 +8,22 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.42.1] — 2026-12-01
+
+### Fixed
+
+- **`story_points` is the field the board estimates with.** A Cloud site with
+  both project styles has two story-point fields, `Story Points` and `Story
+  point estimate`, and jired took whichever Jira listed first. A board's
+  estimate could come back under `custom:` with no `story_points:`, an edit
+  could go to the field the project does not use, and an edit to a file
+  carrying both could clear the board's estimate on the server. Both fields
+  are now `story_points:`, never `custom:`. The value is read from the one
+  that holds it, and a push writes the one the issue's screen carries. A copy
+  an earlier version left under `custom:` is not sent; `jired doctor` takes it
+  out. `set --field customfield_…` naming either field writes
+  `story_points:`.
+
 ## [0.42.0] — 2026-12-01
 
 ### Added
