@@ -97,7 +97,7 @@ jobs:
   # After the release, not before it: a platform that fails to build costs that
   # platform its archive, never the version its tag. "Re-run failed jobs" builds
   # it again, and `--clobber` lets that replace a half-uploaded archive. The
-  # names are confed's, so the Homebrew tap (hxmn/homebrew-taps) updates both
+  # names are confed's, so the Homebrew tap (hxmn/homebrew-tap) updates both
   # formulae the same way.
   binaries:
     name: build ${{ matrix.target }}

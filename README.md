@@ -145,7 +145,7 @@ With [Homebrew](https://brew.sh), on macOS or Linux, which also installs the
 bash, zsh and fish completions:
 
 ```sh
-brew install hxmn/taps/jired
+brew install hxmn/tap/jired
 ```
 
 Every [release](https://github.com/hxmn/jired/releases) carries a prebuilt
