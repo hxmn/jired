@@ -48,6 +48,12 @@ pub struct PushReport {
     /// empty when everything matched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verify: Option<Vec<Mismatch>>,
+    /// What became of `permission-scheme.toml`, in the shape an issue's
+    /// result has. Not in `results`, which is issues: `--verify`, the stale
+    /// list and the journal each read it as such. Absent when the scheme had
+    /// nothing to send, or was not part of the push.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_scheme: Option<IssueResult>,
 }
 
 /// One field the server does not hold the way the file asked for it.
@@ -77,7 +83,7 @@ impl IssueResult {
     ///
     /// Built rather than propagated: one issue that cannot be pushed must not
     /// discard the report of the issues that already went out.
-    fn failed(key: &str, e: &JiredError) -> Self {
+    pub(crate) fn failed(key: &str, e: &JiredError) -> Self {
         Self {
             key: key.to_string(),
             ok: false,
@@ -89,7 +95,7 @@ impl IssueResult {
         }
     }
 
-    fn ok(key: &str, ops: Vec<OpReport>) -> Self {
+    pub(crate) fn ok(key: &str, ops: Vec<OpReport>) -> Self {
         Self {
             key: key.to_string(),
             ok: true,
@@ -126,13 +132,40 @@ pub enum OpOutcome {
 }
 
 impl PushReport {
+    /// A report of nothing yet.
+    pub fn empty(dry_run: bool) -> Self {
+        Self {
+            summary: PushSummary::default(),
+            dry_run,
+            results: Vec::new(),
+            stale: Vec::new(),
+            groups: None,
+            warnings: Vec::new(),
+            verify: None,
+            permission_scheme: None,
+        }
+    }
+
+    /// Every result: the issues', then the scheme's.
+    pub fn all_results(&self) -> impl Iterator<Item = &IssueResult> {
+        self.results.iter().chain(&self.permission_scheme)
+    }
+
+    /// Settled once everything is in: the scheme counts as one result.
+    fn summarize(&mut self) {
+        self.summary = PushSummary {
+            ok: self.all_results().filter(|r| r.ok).count(),
+            failed: self.all_results().filter(|r| !r.ok).count(),
+            stale: self.stale.clone(),
+        };
+    }
+
     pub fn exit_code(&self) -> ExitCode {
         if !self.stale.is_empty() {
             return ExitCode::Conflict;
         }
         let mut kinds: std::collections::BTreeSet<&str> = self
-            .results
-            .iter()
+            .all_results()
             .filter(|r| !r.ok)
             .filter_map(|r| r.error_kind.as_deref())
             .collect();
@@ -165,7 +198,7 @@ impl PushReport {
 
     /// Total operations across every issue, for the confirmation prompt.
     pub fn op_count(&self) -> usize {
-        self.results.iter().map(|r| r.ops.len()).sum()
+        self.all_results().map(|r| r.ops.len()).sum()
     }
 }
 
@@ -280,6 +313,20 @@ enum Action {
     },
 }
 
+/// Whether a push takes in `permission-scheme.toml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SchemePush {
+    /// Issues only: what every caller but `jired push` itself wants. The
+    /// default, so that a command pushing the issue it just staged can never
+    /// send a scheme change along with it.
+    #[default]
+    Skip,
+    /// Issues, and the scheme after them.
+    Include,
+    /// The scheme alone: the file was the only thing named.
+    Only,
+}
+
 /// What a push is asked to do: the engine's half of `jired push`'s flags.
 #[derive(Debug, Clone, Default)]
 pub struct PushOptions {
@@ -292,11 +339,24 @@ pub struct PushOptions {
     pub resume: bool,
     pub refresh_stale: bool,
     pub verify: bool,
+    pub scheme: SchemePush,
 }
 
 pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
     let engine = Engine::open(ctx)?;
     let client = engine.client(ctx)?;
+    if args.scheme == SchemePush::Only {
+        let mut report = PushReport::empty(args.dry_run);
+        report.permission_scheme = crate::sync::permissions::push(
+            ctx,
+            &engine,
+            client.as_ref(),
+            args,
+            &mut report.warnings,
+        )?;
+        report.summarize();
+        return Ok(report);
+    }
     let markup = engine.markup();
     let fields = engine.field_map()?;
     // Custom fields need their schema, not just their name: it is what says
@@ -334,15 +394,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             .map(|op| op.issue_key)
             .collect();
         if unfinished.is_empty() {
-            return Ok(PushReport {
-                summary: PushSummary::default(),
-                dry_run: args.dry_run,
-                results: Vec::new(),
-                stale: Vec::new(),
-                groups: None,
-                warnings: Vec::new(),
-                verify: None,
-            });
+            return Ok(PushReport::empty(args.dry_run));
         }
         for key in &unfinished {
             // A `NEW-` issue's journal is its create, which says whether one
@@ -356,15 +408,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         }
     }
 
-    let mut report = PushReport {
-        summary: PushSummary::default(),
-        dry_run: args.dry_run,
-        results: Vec::new(),
-        stale: Vec::new(),
-        groups: None,
-        warnings: Vec::new(),
-        verify: None,
-    };
+    let mut report = PushReport::empty(args.dry_run);
 
     if !args.dry_run {
         let finished = finish_unsettled_creates(
@@ -777,11 +821,18 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         refresh_parents(ctx, &engine, &mut report)?;
     }
 
-    report.summary = PushSummary {
-        ok: report.results.iter().filter(|r| r.ok).count(),
-        failed: report.results.iter().filter(|r| !r.ok).count(),
-        stale: report.stale.clone(),
-    };
+    // After the issues, which a grant has nothing to do with: a scheme
+    // refused as stale or invalid must not keep an issue from going out.
+    if args.scheme == SchemePush::Include {
+        report.permission_scheme = crate::sync::permissions::push(
+            ctx,
+            &engine,
+            client.as_ref(),
+            args,
+            &mut report.warnings,
+        )?;
+    }
+    report.summarize();
 
     // Work an earlier push left unfinished, for an issue this push did not
     // touch: `failed: 0` above is true of what was attempted now, and a caller
@@ -1850,9 +1901,11 @@ fn retry_stale(ctx: &mut Context, report: &mut PushReport, args: &PushOptions) -
     // `refresh_stale` off, so a second round of staleness reports rather than
     // looping: an issue that goes stale twice in one push is a signal, not
     // something to keep chasing.
+    // The scheme went out with the first round, if it was to go at all.
     let retry = PushOptions {
         issues: retryable.clone(),
         refresh_stale: false,
+        scheme: SchemePush::Skip,
         ..args.clone()
     };
     let second = run(ctx, &retry)?;
@@ -4630,6 +4683,7 @@ mod tests {
             groups: None,
             warnings: vec![],
             verify: None,
+            permission_scheme: None,
         };
         assert_eq!(ok.exit_code(), ExitCode::Success);
 
@@ -4641,6 +4695,7 @@ mod tests {
             groups: None,
             warnings: vec![],
             verify: None,
+            permission_scheme: None,
         };
         assert_eq!(stale.exit_code(), ExitCode::Conflict);
 
@@ -4652,6 +4707,7 @@ mod tests {
             groups: None,
             warnings: vec![],
             verify: None,
+            permission_scheme: None,
         };
         assert_eq!(failed.exit_code(), ExitCode::Generic);
 
@@ -4665,6 +4721,7 @@ mod tests {
             groups: None,
             warnings: vec![],
             verify: None,
+            permission_scheme: None,
         };
         assert_eq!(auth.exit_code(), ExitCode::Auth);
 
@@ -4680,8 +4737,19 @@ mod tests {
             groups: None,
             warnings: vec![],
             verify: None,
+            permission_scheme: None,
         };
         assert_eq!(mixed.exit_code(), ExitCode::Generic);
+
+        // The scheme's failure is a failure of the push like an issue's.
+        let mut scheme = PushReport::empty(false);
+        scheme.permission_scheme = Some(IssueResult::failed(
+            "permission-scheme.toml",
+            &JiredError::usage("no such group"),
+        ));
+        assert_eq!(scheme.exit_code(), ExitCode::Usage);
+        scheme.summarize();
+        assert_eq!((scheme.summary.ok, scheme.summary.failed), (0, 1));
     }
 
     #[test]

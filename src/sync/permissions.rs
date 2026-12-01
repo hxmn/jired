@@ -12,12 +12,13 @@
 //! raw payload is what is worth keeping.
 
 use crate::api::permissions::scheme_from_json;
-use crate::api::{JiraApi, PermissionDef, PermissionScheme};
+use crate::api::{GrantInput, JiraApi, PermissionDef, PermissionScheme};
 use crate::context::Context;
 use crate::doc::permissions::{split_holder, Notes, SchemeDoc, FILE_NAME};
-use crate::error::Result;
+use crate::error::{JiredError, Result};
 use crate::store::state::SchemeSide;
 use crate::sync::pull::Strategy;
+use crate::sync::push::{IssueResult, OpOutcome, OpReport, PushOptions};
 use crate::sync::Engine;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -548,6 +549,404 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<SchemeStatus>>
         "invalid"
     };
     Ok(Some(status(state, delta, errors)))
+}
+
+/// One planned call on the scheme.
+struct SchemeOp {
+    kind: &'static str,
+    summary: String,
+    call: crate::api::filter::Call,
+    /// The pair the re-read has to show, or not show.
+    pair: (String, String),
+    /// The grant a revoke names, for checking it went.
+    grant_id: Option<String>,
+}
+
+fn refused(err: JiredError) -> Result<Option<IssueResult>> {
+    Ok(Some(IssueResult::failed(FILE_NAME, &err)))
+}
+
+/// Turn the file's spelling of a holder into what a grant is sent with.
+///
+/// `Err` is a problem with the file: a role the project lacks, a group or a
+/// user the server has never heard of. A lookup that could not be made is
+/// not one — unknown is not "no" — so the holder goes as written and the
+/// server has the last word.
+struct Resolver<'a> {
+    client: &'a dyn JiraApi,
+    engine: &'a Engine,
+    project: &'a str,
+    roles: Option<Result<Vec<crate::api::ProjectRole>>>,
+    fields: Option<std::collections::BTreeMap<String, crate::api::FieldMeta>>,
+}
+
+impl Resolver<'_> {
+    fn grant(
+        &mut self,
+        permission: &str,
+        holder: &str,
+        warnings: &mut Vec<String>,
+    ) -> std::result::Result<GrantInput, String> {
+        let (kind, parameter) = split_holder(holder);
+        let mut input = GrantInput {
+            permission: permission.to_string(),
+            kind: kind.to_string(),
+            parameter: parameter.map(str::to_string),
+            value: None,
+        };
+        let name = parameter.unwrap_or_default();
+        match kind {
+            "projectRole" => {
+                let roles = self.roles.get_or_insert_with(|| {
+                    crate::api::block_on(self.client.project_roles(self.project))
+                });
+                let roles = match roles {
+                    Ok(roles) => roles,
+                    Err(e) => {
+                        return Err(format!(
+                            "`{permission}`: cannot list the project's roles to find `{name}`: {}",
+                            e.message
+                        ))
+                    }
+                };
+                let role = roles
+                    .iter()
+                    .find(|r| r.name.eq_ignore_ascii_case(name))
+                    .or_else(|| roles.iter().find(|r| r.id == name));
+                match role {
+                    Some(role) => input.parameter = Some(role.id.clone()),
+                    None => {
+                        let mut names: Vec<&str> = roles.iter().map(|r| r.name.as_str()).collect();
+                        names.sort();
+                        return Err(format!(
+                            "`{permission}`: the project has no role `{name}` (it has: {})",
+                            names.join(", ")
+                        ));
+                    }
+                }
+            }
+            "group" => match crate::api::block_on(self.client.find_group(name)) {
+                Ok(Some(group)) => {
+                    input.parameter = Some(group.name);
+                    // Cloud names a group by id too, and prefers it: a name can
+                    // be changed under a grant, an id cannot.
+                    if self.engine.account.deployment == crate::api::Deployment::Cloud {
+                        input.value = group.id;
+                    }
+                }
+                Ok(None) => {
+                    return Err(format!("`{permission}`: there is no group named `{name}`"))
+                }
+                Err(e) => warnings.push(format!(
+                    "{FILE_NAME}: cannot look up the group `{name}` ({}); it is sent as written",
+                    e.message
+                )),
+            },
+            "user" => match crate::api::block_on(self.client.find_user(name)) {
+                // Data Center stores a user grant by key, which is not the
+                // username anybody types.
+                Ok(Some(user)) => input.parameter = Some(user.key.unwrap_or(user.id)),
+                Ok(None) => return Err(format!("`{permission}`: there is no user `{name}`")),
+                Err(e) => warnings.push(format!(
+                    "{FILE_NAME}: cannot look up the user `{name}` ({}); it is sent as written",
+                    e.message
+                )),
+            },
+            "userCustomField" | "groupCustomField" => {
+                if self.fields.is_none() {
+                    self.fields = Some(self.engine.state.field_meta_by_id().unwrap_or_default());
+                }
+                let fields = self.fields.as_ref().expect("just filled");
+                if !fields.is_empty() && !fields.contains_key(name) {
+                    return Err(format!(
+                        "`{permission}`: there is no field `{name}` — `jired fields --custom` lists them"
+                    ));
+                }
+            }
+            "anyone" | "reporter" | "assignee" | "projectLead" | "applicationRole" => {}
+            other => warnings.push(format!(
+                "{FILE_NAME}: `{other}` is not a holder type jired knows; it is sent as written"
+            )),
+        }
+        Ok(input)
+    }
+}
+
+/// Send what the scheme file adds and removes.
+///
+/// `None` when the file has nothing to send. Every refusal is a result rather
+/// than an `Err`: a scheme that cannot be pushed is no reason to lose the
+/// report of the issues that were.
+pub fn push(
+    ctx: &mut Context,
+    engine: &Engine,
+    client: &dyn JiraApi,
+    args: &PushOptions,
+    warnings: &mut Vec<String>,
+) -> Result<Option<IssueResult>> {
+    if !enabled(ctx)? {
+        return Ok(None);
+    }
+    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+        return Ok(None);
+    };
+    let path = engine.projector.root().join(FILE_NAME);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(crate::error::io_error("read", &path, e)),
+    };
+    let working = match SchemeDoc::parse(&text) {
+        Ok(doc) => doc,
+        Err(e) => return refused(e),
+    };
+    let catalog = engine.state.permission_catalog()?;
+    let Some(base) = usable_base(engine, &project)? else {
+        // A file that is the server's scheme has nothing to send, synced copy
+        // or not: the copy is what a rebuilt `state.db` lost.
+        let remote = stored(engine, &project, SchemeSide::Remote)?;
+        if remote.is_some_and(|r| to_doc(&r, &catalog, &project).0.grants() == working.grants()) {
+            return Ok(None);
+        }
+        return refused(
+            JiredError::conflict(format!("{FILE_NAME} has no synced copy to compare against"))
+                .with_hint("run `jired pull` first"),
+        );
+    };
+    let base_doc = to_doc(&base, &catalog, &project).0;
+    let problems = validate(&working, &base_doc, &catalog);
+    warnings.extend(
+        problems
+            .warnings
+            .iter()
+            .map(|w| format!("{FILE_NAME}: {w}")),
+    );
+    let delta = diff(&base_doc, &working);
+    if delta.is_empty() {
+        return Ok(None);
+    }
+    if !problems.errors.is_empty() {
+        return refused(invalid(&problems.errors));
+    }
+
+    let live = match crate::api::block_on(client.permission_scheme(&project)) {
+        Ok(live) => live,
+        Err(e) => return refused(e),
+    };
+    if live.id != base.id {
+        return refused(
+            JiredError::conflict(format!(
+                "{project} now uses the permission scheme `{}` ({}), not `{}` ({}) the file is of",
+                live.name, live.id, base.name, base.id
+            ))
+            .with_hint("`jired pull` writes the new one"),
+        );
+    }
+    let live_doc = to_doc(&live, &catalog, &project).0;
+    if live_doc.grants() != base_doc.grants() && !args.force && !args.refresh_stale {
+        return refused(
+            JiredError::conflict("the permission scheme changed on the server since the last pull")
+                .with_detail("file", FILE_NAME)
+                .with_hint(
+                    "`jired pull` merges it in — grants merge as a set and cannot conflict — \
+                     or `jired push --force` sends your changes on top",
+                ),
+        );
+    }
+
+    // What the server knows now, for the permissions an addition names. The
+    // cached list stands in when it cannot be read; with neither, nothing is
+    // refused on its account.
+    let live_catalog = match crate::api::block_on(client.permission_catalog()) {
+        Ok(defs) if !defs.is_empty() => defs,
+        _ => catalog.clone(),
+    };
+    let mut resolver = Resolver {
+        client,
+        engine,
+        project: &project,
+        roles: None,
+        fields: None,
+    };
+    let deployment = engine.account.deployment;
+    let live_grants = live_doc.grants();
+    let mut errors = Vec::new();
+    let mut ops: Vec<SchemeOp> = Vec::new();
+    for change in &delta.added {
+        if !live_catalog.is_empty() && !live_catalog.iter().any(|d| d.key == change.permission) {
+            errors.push(format!(
+                "`{}` is not a permission this Jira defines",
+                change.permission
+            ));
+            continue;
+        }
+        let pair = (change.permission.clone(), change.holder.clone());
+        if live_grants.contains(&pair) {
+            continue;
+        }
+        match resolver.grant(&change.permission, &change.holder, warnings) {
+            Ok(input) => ops.push(SchemeOp {
+                kind: "grant_permission",
+                summary: format!("{} to {}", change.permission, change.holder),
+                call: crate::api::permissions::add_grant(deployment, &live.id, &input),
+                pair,
+                grant_id: None,
+            }),
+            Err(problem) => errors.push(problem),
+        }
+    }
+    if !errors.is_empty() {
+        return refused(invalid(&errors));
+    }
+    // Revokes after every grant, so that swapping one administrator for
+    // another never leaves the project with none in between.
+    for change in &delta.removed {
+        for grant in live
+            .grants
+            .iter()
+            .filter(|g| g.permission == change.permission && g.holder.spelling() == change.holder)
+        {
+            ops.push(SchemeOp {
+                kind: "revoke_permission",
+                summary: format!("{} from {}", change.permission, change.holder),
+                call: crate::api::permissions::delete_grant(deployment, &live.id, &grant.id),
+                pair: (change.permission.clone(), change.holder.clone()),
+                grant_id: Some(grant.id.clone()),
+            });
+        }
+    }
+
+    let report = |op: &SchemeOp, status, error: Option<String>| OpReport {
+        kind: op.kind,
+        status,
+        summary: Some(op.summary.clone()),
+        request: Some(serde_json::json!({
+            "method": op.call.method,
+            "path": op.call.path,
+            "body": op.call.body,
+        })),
+        error,
+    };
+    if args.dry_run {
+        if ops.is_empty() {
+            return Ok(None);
+        }
+        let planned = ops
+            .iter()
+            .map(|op| report(op, OpOutcome::Planned, None))
+            .collect();
+        return Ok(Some(IssueResult::ok(FILE_NAME, planned)));
+    }
+
+    let mut reports = Vec::with_capacity(ops.len());
+    let mut first_error: Option<JiredError> = None;
+    for op in &ops {
+        if first_error.is_some() {
+            reports.push(report(op, OpOutcome::Skipped, None));
+            continue;
+        }
+        let sent = match op.kind {
+            "grant_permission" => {
+                let input = grant_input_of(&op.call);
+                crate::api::block_on(client.add_permission_grant(&live.id, &input))
+            }
+            _ => crate::api::block_on(
+                client
+                    .delete_permission_grant(&live.id, op.grant_id.as_deref().unwrap_or_default()),
+            ),
+        };
+        match sent {
+            Ok(()) => reports.push(report(op, OpOutcome::Done, None)),
+            Err(e) => {
+                reports.push(report(op, OpOutcome::Failed, Some(e.message.clone())));
+                first_error = Some(e);
+            }
+        }
+    }
+
+    // A 2xx is not taken on trust: what the scheme holds afterwards is.
+    let after = match crate::api::block_on(client.permission_scheme(&project)) {
+        Ok(after) => after,
+        Err(e) => {
+            let mut result = IssueResult::failed(
+                FILE_NAME,
+                &e.with_hint("the grants may have gone out; run `jired pull`"),
+            );
+            result.ops = reports;
+            return Ok(Some(result));
+        }
+    };
+    let (after_doc, notes) = to_doc(&after, &catalog, &project);
+    let held = after_doc.grants();
+    let still: BTreeSet<&str> = after.grants.iter().map(|g| g.id.as_str()).collect();
+    for (op, report) in ops.iter().zip(reports.iter_mut()) {
+        if report.status != OpOutcome::Done {
+            continue;
+        }
+        let applied = match op.kind {
+            "grant_permission" => held.contains(&op.pair),
+            _ => !op.grant_id.as_deref().is_some_and(|id| still.contains(id)),
+        };
+        if !applied {
+            report.status = OpOutcome::Failed;
+            report.error =
+                Some("the server accepted it and the scheme does not show it".to_string());
+            if first_error.is_none() {
+                first_error = Some(
+                    JiredError::unsupported_server(format!(
+                        "{FILE_NAME}: {} — the server accepted it and the scheme does not show it",
+                        op.summary
+                    ))
+                    .with_hint("the change is still in the file; make it in Jira's own screen"),
+                );
+            }
+        }
+    }
+
+    // Settled the same way whatever happened: what the server holds now, with
+    // whatever the file still asks for on top. After a full success that is
+    // the server's scheme; after a partial one the next push plans the rest.
+    let settled = merge(&base_doc, &after_doc, &working);
+    crate::workspace::write_atomic(&path, settled.render(&notes))
+        .map_err(|e| crate::error::io_error("write", &path, e))?;
+    for side in [SchemeSide::Base, SchemeSide::Remote] {
+        engine
+            .state
+            .set_permission_scheme(&project, side, Some(&after.raw))?;
+    }
+
+    Ok(Some(match first_error {
+        None => IssueResult::ok(FILE_NAME, reports),
+        Some(e) => {
+            let mut result = IssueResult::failed(FILE_NAME, &e);
+            result.ops = reports;
+            result
+        }
+    }))
+}
+
+/// The grant a planned call carries, back out of its body: what is sent is
+/// what the dry run printed, with nothing rebuilt in between.
+fn grant_input_of(call: &crate::api::filter::Call) -> GrantInput {
+    let text = |p: &str| {
+        call.body
+            .pointer(p)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+    };
+    GrantInput {
+        permission: text("/permission").unwrap_or_default(),
+        kind: text("/holder/type").unwrap_or_default(),
+        parameter: text("/holder/parameter"),
+        value: text("/holder/value"),
+    }
+}
+
+fn invalid(problems: &[String]) -> JiredError {
+    JiredError::usage(format!("{FILE_NAME}: {}", problems.join("; ")))
+        .with_detail("file", FILE_NAME)
+        .with_detail("problems", serde_json::json!(problems))
+        .with_hint("fix the file and push again; nothing was sent")
 }
 
 #[cfg(test)]

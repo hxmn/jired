@@ -183,10 +183,11 @@
       "properties": {
         "ok": {
           "type": "integer",
-          "description": "Issues every operation of which the server confirmed"
+          "description": "Issues every operation of which the server confirmed, and the permission scheme as one more when it was pushed"
         },
         "failed": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Issues that failed, and the permission scheme as one more when it did"
         },
         "stale": {
           "type": "array",
@@ -194,6 +195,93 @@
             "type": "string"
           },
           "description": "Issues the server had moved on from; nothing was sent for them"
+        }
+      }
+    },
+    "permission_scheme": {
+      "description": "What became of permission-scheme.toml, in the shape of an item of results: key is the file's name, ops are grant_permission and revoke_permission calls. Absent when the file had nothing to send or was not part of the push: a push names no issue, or names the file",
+      "type": "object",
+      "required": [
+        "key",
+        "ok",
+        "ops"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "new_key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Real key assigned to a locally created NEW-* issue. Set on a failed result too when the create went through and a follow-up did not: the issue exists under this key"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "status"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "grant_permission",
+                  "revoke_permission"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "planned",
+                  "done",
+                  "failed",
+                  "skipped"
+                ]
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "request": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Method, path and body preview. Present for every op in --dry-run, and on a real push for one that failed, so what was sent can be read alongside the error"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "hint": {
+          "type": "string",
+          "description": "What to do about `error`; absent when the issue succeeded"
         }
       }
     }

@@ -13461,3 +13461,357 @@ fn a_pull_with_scheme_edits_pending_does_not_end_on_nothing_to_push() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(!text.contains("nothing to push"), "{text}");
 }
+
+/// Run a command expecting `code`, with the calls it sent.
+fn journaled_code(ws: &Ws, args: &[&str], code: i32) -> (Value, Vec<Value>) {
+    let journal = ws.path().join("calls.jsonl");
+    let _ = std::fs::remove_file(&journal);
+    let out = ws
+        .cmd(args)
+        .arg("--json")
+        .env("JIRED_FIXTURE_JOURNAL", &journal)
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(code),
+        "`jired {}`\nstdout: {}\nstderr: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let calls = std::fs::read_to_string(&journal)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .collect();
+    (
+        serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
+        calls,
+    )
+}
+
+/// A pulled scheme workspace with the file edited by `edit`.
+fn edited_scheme(ws: &Ws, edit: impl Fn(String) -> String) {
+    ws.json(&["pull"]);
+    let text = edit(ws.read(SCHEME_FILE));
+    ws.write(SCHEME_FILE, &text);
+}
+
+/// Users get Create Issues; the reporter loses Edit Issues.
+fn grant_and_revoke(text: String) -> String {
+    text.replace(
+        "CREATE_ISSUES = [\n",
+        "CREATE_ISSUES = [\n    \"projectRole:Users\",\n",
+    )
+    .replace("    \"reporter\",\n", "")
+}
+
+fn scheme_calls(calls: &[Value]) -> Vec<&Value> {
+    calls
+        .iter()
+        .filter(|c| c["path"].as_str().unwrap().contains("/permissionscheme/"))
+        .collect()
+}
+
+#[test]
+fn push_dry_run_shows_the_grant_calls_and_sends_nothing() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    let (report, calls) = journaled(&ws, &["push", "--dry-run"]);
+    assert!(calls.is_empty(), "{calls:?}");
+    let scheme = &report["permission_scheme"];
+    assert_eq!(scheme["key"], SCHEME_FILE, "{report:#}");
+    let ops = scheme["ops"].as_array().unwrap();
+    assert_eq!(ops.len(), 2, "{report:#}");
+    assert_eq!(ops[0]["kind"], "grant_permission");
+    assert_eq!(ops[0]["status"], "planned");
+    assert_eq!(ops[0]["summary"], "CREATE_ISSUES to projectRole:Users");
+    assert_eq!(ops[0]["request"]["method"], "POST");
+    assert_eq!(
+        ops[0]["request"]["path"],
+        "/rest/api/2/permissionscheme/10000/permission"
+    );
+    // The role goes out as its id, which is what a grant stores.
+    assert_eq!(
+        ops[0]["request"]["body"],
+        serde_json::json!({"holder": {"type": "projectRole", "parameter": "10000"},
+                           "permission": "CREATE_ISSUES"})
+    );
+    assert_eq!(ops[1]["kind"], "revoke_permission");
+    assert_eq!(ops[1]["request"]["method"], "DELETE");
+    assert_eq!(
+        ops[1]["request"]["path"],
+        "/rest/api/2/permissionscheme/10000/permission/10011"
+    );
+    validate_against("push", &report);
+    assert_eq!(ws.json(&["status"])["permission_scheme"]["state"], "dirty");
+}
+
+#[test]
+fn push_grants_then_revokes_and_leaves_the_scheme_clean() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    let (report, calls) = journaled(&ws, &["push"]);
+    let scheme = &report["permission_scheme"];
+    assert_eq!(scheme["ok"], true, "{report:#}");
+    assert_eq!(report["summary"]["ok"], 1, "{report:#}");
+    let sent = scheme_calls(&calls);
+    assert_eq!(sent.len(), 2, "{calls:?}");
+    assert_eq!(sent[0]["method"], "POST");
+    assert_eq!(sent[1]["method"], "DELETE");
+    assert!(sent[1]["path"]
+        .as_str()
+        .unwrap()
+        .ends_with("/permission/10011"));
+    validate_against("push", &report);
+
+    let status = ws.json(&["status"]);
+    assert!(status.get("permission_scheme").is_none(), "{status:#}");
+    let text = ws.read(SCHEME_FILE);
+    assert!(text.contains("    \"projectRole:Users\",\n"), "{text}");
+    assert!(!text.contains("\"reporter\""), "{text}");
+    // Nothing left to send.
+    let (again, calls) = journaled(&ws, &["push"]);
+    assert!(again.get("permission_scheme").is_none(), "{again:#}");
+    assert!(scheme_calls(&calls).is_empty());
+}
+
+#[test]
+fn a_user_is_granted_by_key_on_data_center() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, |t| {
+        t.replace("EDIT_ISSUES = [\n", "EDIT_ISSUES = [\n    \"user:ilya\",\n")
+    });
+    let (report, _) = journaled(&ws, &["push", "--dry-run"]);
+    assert_eq!(
+        report["permission_scheme"]["ops"][0]["request"]["body"]["holder"],
+        serde_json::json!({"type": "user", "parameter": "JIRAUSER10100"}),
+        "{report:#}"
+    );
+    let report = ws.json(&["push"]);
+    assert_eq!(report["permission_scheme"]["ok"], true, "{report:#}");
+    let text = ws.read(SCHEME_FILE);
+    assert!(text.contains("    \"user:ilya\",  # Ilya A\n"), "{text}");
+}
+
+#[test]
+fn an_unknown_permission_is_refused_before_anything_is_sent() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, |t| format!("{t}EDIT_ISUES = [\"reporter\"]\n"));
+    let (report, calls) = journaled_code(&ws, &["push"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+    let scheme = &report["permission_scheme"];
+    assert_eq!(scheme["ok"], false);
+    assert_eq!(scheme["error_kind"], "usage");
+    assert!(
+        scheme["error"].as_str().unwrap().contains("`EDIT_ISUES`"),
+        "{report:#}"
+    );
+    assert!(ws.read(SCHEME_FILE).contains("EDIT_ISUES"));
+}
+
+#[test]
+fn a_group_the_server_does_not_have_is_refused_before_anything_is_sent() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, |t| {
+        t.replace(
+            "EDIT_ISSUES = [\n",
+            "EDIT_ISSUES = [\n    \"group:nobody\",\n",
+        )
+    });
+    let (report, calls) = journaled_code(&ws, &["push"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert!(
+        report["permission_scheme"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("no group named `nobody`"),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_role_the_project_does_not_have_names_the_ones_it_does() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, |t| {
+        t.replace(
+            "EDIT_ISSUES = [\n",
+            "EDIT_ISSUES = [\n    \"projectRole:Testers\",\n",
+        )
+    });
+    let (report, calls) = journaled_code(&ws, &["push"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert!(
+        report["permission_scheme"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("no role `Testers` (it has: Administrators, Developers, Users)"),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_deleted_permission_line_is_not_read_as_revoke_everything() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, |t| {
+        t.replace(
+            "# Edit Issues\nEDIT_ISSUES = [\n    \"group:dc-ops\",\n    \"reporter\",\n]\n",
+            "",
+        )
+    });
+    let (report, calls) = journaled_code(&ws, &["push"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert!(
+        report["permission_scheme"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("`EDIT_ISSUES = []`"),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_scheme_the_server_changed_is_refused_as_stale() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    mutate_scheme(&ws, |grants| {
+        grants.push(serde_json::json!({
+            "id": 10060, "permission": "BROWSE_PROJECTS",
+            "holder": {"type": "group", "parameter": "qa", "group": {"name": "qa"}}
+        }));
+    });
+    let (report, calls) = journaled_code(&ws, &["push"], 5);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(
+        report["permission_scheme"]["error_kind"], "conflict",
+        "{report:#}"
+    );
+
+    let (report, calls) = journaled(&ws, &["push", "--force"]);
+    assert_eq!(report["permission_scheme"]["ok"], true, "{report:#}");
+    assert_eq!(scheme_calls(&calls).len(), 2, "{calls:?}");
+    // The server's own change is in the file as well as the ones sent.
+    let text = ws.read(SCHEME_FILE);
+    assert!(text.contains("\"group:qa\""), "{text}");
+    assert!(text.contains("\"projectRole:Users\""), "{text}");
+    assert!(ws.json(&["status"]).get("permission_scheme").is_none());
+}
+
+#[test]
+fn a_grant_the_server_accepts_and_ignores_is_exit_10() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, |t| {
+        t.replace(
+            "CREATE_ISSUES = [\n",
+            "CREATE_ISSUES = [\n    \"projectRole:Users\",\n",
+        )
+    });
+    ws.write_fixture(
+        "ignored.json",
+        serde_json::json!(["POST /rest/api/2/permissionscheme/10000/permission"]),
+    );
+    let (report, _) = journaled_code(&ws, &["push"], 10);
+    let scheme = &report["permission_scheme"];
+    assert_eq!(scheme["ops"][0]["status"], "failed", "{report:#}");
+    assert_eq!(scheme["error_kind"], "unsupported_server");
+    assert!(ws.read(SCHEME_FILE).contains("\"projectRole:Users\""));
+    assert_eq!(
+        ws.json(&["status"])["permission_scheme"]["added"][0]["holder"],
+        "projectRole:Users"
+    );
+}
+
+#[test]
+fn a_failed_grant_skips_the_rest_and_keeps_them_in_the_file() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    ws.write_fixture(
+        "faults.json",
+        serde_json::json!({
+            "DELETE /rest/api/2/permissionscheme/10000/permission/10011":
+                {"kind": "generic", "message": "boom"}
+        }),
+    );
+    let (report, _) = journaled_code(&ws, &["push"], 1);
+    let ops = report["permission_scheme"]["ops"].as_array().unwrap();
+    assert_eq!(ops[0]["status"], "done", "{report:#}");
+    assert_eq!(ops[1]["status"], "failed", "{report:#}");
+    assert!(!ws.read(SCHEME_FILE).contains("\"reporter\""));
+
+    std::fs::remove_file(ws.fixtures.join("faults.json")).unwrap();
+    let (report, calls) = journaled(&ws, &["push"]);
+    assert_eq!(report["permission_scheme"]["ok"], true, "{report:#}");
+    let sent = scheme_calls(&calls);
+    assert_eq!(sent.len(), 1, "only the revoke is left: {calls:?}");
+    assert_eq!(sent[0]["method"], "DELETE");
+}
+
+#[test]
+fn naming_the_file_pushes_only_the_scheme() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    let issue = ws
+        .read(ws.issue_file())
+        .replace("See DC-78 for the rollback plan.", "See DC-78 first.");
+    ws.write(ws.issue_file(), &issue);
+    let (report, calls) = journaled(&ws, &["push", SCHEME_FILE]);
+    assert!(
+        report["results"].as_array().unwrap().is_empty(),
+        "{report:#}"
+    );
+    assert_eq!(report["permission_scheme"]["ok"], true, "{report:#}");
+    assert_eq!(scheme_calls(&calls).len(), calls.len(), "{calls:?}");
+    let status = ws.json(&["status"]);
+    assert_eq!(status["dirty"][0]["key"], "DC-77", "{status:#}");
+}
+
+#[test]
+fn naming_an_issue_leaves_the_scheme_alone() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    let issue = ws
+        .read(ws.issue_file())
+        .replace("See DC-78 for the rollback plan.", "See DC-78 first.");
+    ws.write(ws.issue_file(), &issue);
+    let (report, calls) = journaled(&ws, &["push", "DC-77"]);
+    assert!(report.get("permission_scheme").is_none(), "{report:#}");
+    assert!(scheme_calls(&calls).is_empty(), "{calls:?}");
+    assert_eq!(ws.json(&["status"])["permission_scheme"]["state"], "dirty");
+}
+
+#[test]
+fn another_commands_push_never_sends_the_scheme() {
+    let ws = scheme_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    let (_, calls) = journaled(&ws, &["comment", "DC-77", "-m", "on it", "--push"]);
+    assert!(!calls.is_empty());
+    assert!(scheme_calls(&calls).is_empty(), "{calls:?}");
+}
+
+#[test]
+fn a_cloud_group_grant_carries_its_id() {
+    let ws = Ws::of(Deployment::Cloud);
+    with_permission_scheme(&ws);
+    ws.init();
+    edited_scheme(&ws, |t| {
+        t.replace(
+            "CREATE_ISSUES = [\n",
+            "CREATE_ISSUES = [\n    \"group:qa\",\n",
+        )
+    });
+    let report = ws.json(&["push", "--dry-run"]);
+    let op = &report["permission_scheme"]["ops"][0];
+    assert_eq!(
+        op["request"]["path"],
+        "/rest/api/3/permissionscheme/10000/permission"
+    );
+    assert_eq!(
+        op["request"]["body"]["holder"],
+        serde_json::json!({"type": "group", "parameter": "qa",
+                           "value": "6e1d3c2a-0000-4000-8000-000000000003"}),
+        "{report:#}"
+    );
+    let report = ws.json(&["push"]);
+    assert_eq!(report["permission_scheme"]["ok"], true, "{report:#}");
+}

@@ -8,7 +8,8 @@ use clap::Args;
 
 #[derive(Args, Debug, Clone, Default)]
 pub struct PushArgs {
-    /// Push only these issues: keys or file paths (default: every dirty issue)
+    /// Push only these issues: keys or file paths (default: every dirty issue,
+    /// and permission-scheme.toml; name that file to push it alone)
     #[arg(value_delimiter = ',')]
     pub issues: Vec<String>,
 
@@ -68,8 +69,24 @@ pub struct PushArgs {
 impl PushArgs {
     /// What the engine is asked to do; `--show-body` is the report's business.
     pub fn options(&self) -> crate::sync::push::PushOptions {
+        use crate::sync::push::SchemePush;
+        let (files, issues): (Vec<String>, Vec<String>) = self
+            .issues
+            .iter()
+            .cloned()
+            .partition(|a| crate::doc::permissions::names_file(a));
+        // A bare push sends everything there is, the scheme too; naming
+        // something narrows it to what was named. `--resume` is about issues
+        // an earlier push left unfinished, which the scheme never is.
+        let scheme = match (files.is_empty(), issues.is_empty()) {
+            (false, true) => SchemePush::Only,
+            (false, false) => SchemePush::Include,
+            (true, true) if !self.resume => SchemePush::Include,
+            (true, _) => SchemePush::Skip,
+        };
         crate::sync::push::PushOptions {
-            issues: self.issues.clone(),
+            issues,
+            scheme,
             dry_run: self.dry_run,
             force: self.force,
             allow_lossy: self.allow_lossy,
@@ -96,7 +113,7 @@ pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
             ..args.options()
         };
         let plan = crate::sync::push::run(&mut ctx, &plan_args)?;
-        if plan.results.is_empty() {
+        if plan.results.is_empty() && plan.permission_scheme.is_none() {
             plan.render(out);
             out.emit("push", &plan);
             return Ok(ExitCode::Success);
@@ -109,11 +126,12 @@ pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
                 out.say(line);
             }
         }
-        let question = format!(
-            "send {} operation(s) across {} issue(s)?",
-            plan.op_count(),
-            plan.results.len()
-        );
+        let across = match (plan.results.len(), plan.permission_scheme.is_some()) {
+            (n, false) => format!("{n} issue(s)"),
+            (0, true) => "the permission scheme".to_string(),
+            (n, true) => format!("{n} issue(s) and the permission scheme"),
+        };
+        let question = format!("send {} operation(s) across {across}?", plan.op_count());
         if !crate::cli::cmd::prompt::confirm(&question, false, true)? {
             out.say("cancelled — nothing was sent");
             // The plan's own document, said to be cancelled: one with only

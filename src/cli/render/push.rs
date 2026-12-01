@@ -9,7 +9,7 @@ impl PushReport {
     pub fn plan_lines(&self, include_requests: bool) -> Vec<String> {
         use crate::style::{self, CYAN, DIM, GREEN, RED};
         let mut lines = Vec::new();
-        for r in &self.results {
+        for r in self.all_results() {
             let head = match (&r.new_key, r.ok) {
                 (Some(k), _) => format!("{} → {k}", r.key),
                 (None, true) => r.key.clone(),
@@ -94,7 +94,7 @@ impl PushReport {
     /// [`PushReport::render`], with the text of every planned body under
     /// `show_body` in place of the one-line request.
     pub fn render_with(&self, out: Out, show_body: bool) {
-        if self.results.is_empty() {
+        if self.results.is_empty() && self.permission_scheme.is_none() {
             out.say("nothing to push");
             out.hint("use \"jired status\" to see what jired thinks has changed");
             for w in &self.warnings {
@@ -130,11 +130,20 @@ impl PushReport {
         // A count is the one thing a partial failure has to say plainly.
         let failed = self.results.iter().filter(|r| !r.ok).count();
         let total = self.results.len();
-        out.say(match failed {
-            0 => format!("\npushed {total} issue(s)"),
-            n if n == total => format!("\n{n} issue(s) failed, none pushed"),
-            n => format!("\npushed {} of {total} issue(s), {n} failed", total - n),
-        });
+        if total > 0 {
+            out.say(match failed {
+                0 => format!("\npushed {total} issue(s)"),
+                n if n == total => format!("\n{n} issue(s) failed, none pushed"),
+                n => format!("\npushed {} of {total} issue(s), {n} failed", total - n),
+            });
+        }
+        if let Some(scheme) = &self.permission_scheme {
+            out.say(if scheme.ok {
+                "permission scheme updated"
+            } else {
+                "permission scheme not updated"
+            });
+        }
         if failed > 0 {
             out.hint("fix the causes above, then \"jired push --resume\"");
         }
