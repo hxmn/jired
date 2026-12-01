@@ -8,6 +8,20 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.42.3] — 2026-12-01
+
+### Fixed
+
+- **A create that was interrupted is no longer created a second time.** When
+  a push stopped after Jira had made the issue but before its file was
+  rewritten, a following `pull` wrote the issue a second file, and the
+  `NEW-` file left behind was treated as a new issue for the next push to
+  create again. `pull` now leaves such an issue alone and warns, `status`
+  says the create is unfinished, and `push` (or `push --resume`) finishes it
+  from its file. A file being renamed also gets its new text before its new
+  name, so an interruption can no longer leave a file whose name and
+  `key:` disagree.
+
 ## [0.42.2] — 2026-12-01
 
 ### Fixed
