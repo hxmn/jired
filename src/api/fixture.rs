@@ -24,11 +24,28 @@ const LATE: &str = "_fixture_late";
 /// payload has them — it has none — so every read of the issue strips it.
 const REMOTE: &str = "_fixture_remotelinks";
 
-/// An issue as the server would send it: without the fixture's own storage.
-fn served(v: &Value) -> Value {
+/// An issue as the server would send it: without the fixture's own storage,
+/// and with its `created` and `updated` rendered in the profile's zone.
+///
+/// A live Jira renders every timestamp in the zone it reads a JQL date in,
+/// and jired learns that zone from what it renders. The committed fixtures
+/// spell their stamps in more than one zone, and a test's own edit in `Z`, so
+/// served as written they told jired a zone the fixture did not read in.
+fn served(v: &Value, zone: chrono::FixedOffset) -> Value {
     let mut v = v.clone();
     if let Value::Object(map) = &mut v {
         map.remove(REMOTE);
+    }
+    for field in ["created", "updated"] {
+        let Some(stamp) = v.pointer_mut(&format!("/fields/{field}")) else {
+            continue;
+        };
+        if let Some(at) = stamp.as_str().and_then(parse_timestamp) {
+            *stamp = json!(at
+                .with_timezone(&zone)
+                .format("%Y-%m-%dT%H:%M:%S%.3f%z")
+                .to_string());
+        }
     }
     v
 }
@@ -899,7 +916,9 @@ impl Issues for FixtureClient {
 
         let mut parsed = page
             .iter()
-            .map(|v| normalize::issue_from_json(&served(v), self.markup(), &self.field_map))
+            .map(|v| {
+                normalize::issue_from_json(&served(v, self.zone), self.markup(), &self.field_map)
+            })
             .collect::<Result<Vec<_>>>()?;
         for issue in &mut parsed {
             self.complete(issue);
@@ -916,7 +935,7 @@ impl Issues for FixtureClient {
     async fn issue(&self, key: &str) -> Result<RemoteIssue> {
         self.check_fault("GET", &format!("/issue/{key}"))?;
         self.read_once(Some(key));
-        let v = served(&self.issue_value(key)?);
+        let v = served(&self.issue_value(key)?, self.zone);
         let mut issue = normalize::issue_from_json(&v, self.markup(), &self.field_map)?;
         self.complete(&mut issue);
         Ok(issue)
