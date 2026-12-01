@@ -9,6 +9,10 @@ against a sandbox, and a scheduled job that notices when Cloud moves.
 Depends on: nothing new. M6's route table (`src/api/datacenter/routes.rs`) and
 its contract test (`tests/dc_spec_contract.rs`) are the pattern M7.2 copies;
 `jired-record` (`src/bin/record.rs`) is the tool M7.4 extends.
+[cloud-live-test.md](../cloud-live-test.md) is the by-hand campaign that comes
+first: it provisions the sandbox this milestone describes, runs every command
+against it, and returns the live observations M7.1, M7.3 and M7.5–M7.11 ask
+for, mapped to the boxes they would let someone tick.
 
 ## Status
 
