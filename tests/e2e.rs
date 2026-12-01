@@ -3905,6 +3905,46 @@ fn a_named_issue_is_read_by_key_and_a_missing_one_is_said() {
     );
 }
 
+/// `key:` and `id:` identify the issue; an edit to either is a hard error
+/// (architecture.md). It was read as nothing — `status` said nothing to push —
+/// and `doctor` renamed the file after the new key and repointed the issue's
+/// row at it (live run F-029).
+#[test]
+fn an_edited_key_is_refused_and_doctor_does_not_follow_it() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+    let text = ws
+        .read(ISSUE_FILE)
+        .replace("key: PROJ-142", "key: PROJ-99998");
+    ws.write(ISSUE_FILE, &text);
+
+    let status = ws.json(&["status"]);
+    assert!(
+        status["warnings"].to_string().contains("PROJ-99998"),
+        "{status}"
+    );
+
+    let push = ws.json_code(&["push", "--dry-run"], 2);
+    assert_eq!(push["results"][0]["ok"], false, "{push}");
+    assert!(
+        push["results"][0]["error"].to_string().contains("`key:`"),
+        "{push}"
+    );
+
+    let out = ws.cmd(&["doctor", "--json"]).output().unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let names = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "filenames")
+        .cloned()
+        .expect("a filenames check");
+    assert_ne!(names["status"], "fixed", "{report}");
+    assert!(ws.path().join(ISSUE_FILE).is_file(), "doctor renamed it");
+}
+
 /// `--updated-since` reads the part of the project that changed after a time
 /// of its own choosing. It never set the incremental `since`, so the deletion
 /// sweep meant for a walk of the whole project ran after it and marked every

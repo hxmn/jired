@@ -1268,7 +1268,10 @@ Checks a workspace over and repairs what it can: `.jired/` layout and permission
 missing config defaults, settings that changed name (`checklist.done_transition` →
 `children.done_transition`), credentials that are unreadable or no longer where
 `creds.storage` says they belong (it moves them), filenames that predate a naming
-convention (this is the migration path for zero-padded issue numbers), issue files
+convention (this is the migration path for zero-padded issue numbers; a file
+whose `key:` names another issue than the one the workspace holds it for is an
+edited key and is reported, not renamed — nor is a `NEW-` file a create that did
+not finish still owns), issue files
 whose sections predate one — subtasks written under `## Checklist` move to
 `## Children`, and the checklist and the worklogs come back from the last
 snapshot — custom fields

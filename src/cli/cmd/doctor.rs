@@ -495,6 +495,11 @@ fn check_filenames(
     let files = projector.scan()?;
     let state = StateStore::open(&ctx.workspace)?;
 
+    // Which row each file belongs to by the record, whatever its name says.
+    let rows = state.issues()?;
+    let owner = |file: &str| -> Option<&crate::store::state::IssueRow> {
+        rows.iter().find(|r| r.file_path.as_deref() == Some(file))
+    };
     let mut changes = Vec::new();
     let mut blocked = Vec::new();
     let mut final_paths: std::collections::BTreeMap<String, String> = files
@@ -511,6 +516,29 @@ fn check_filenames(
                 continue;
             }
         };
+        // A name that disagrees with the frontmatter about *which* issue this
+        // is — not just how its number is padded — is an edited `key:`, and
+        // following it renamed the file into another issue's name and
+        // repointed that issue's row at it.
+        let named = naming::key_from_file_name(&doc.frontmatter.key).unwrap_or_default();
+        if named != *key {
+            match owner(&file.relative) {
+                // A create that did not finish: the push that finishes it
+                // renames the file, and a rename here lost it its row.
+                Some(row) if row.base.is_none() => blocked.push(format!(
+                    "{} is {}'s, created by a push that did not finish; run `jired push`",
+                    file.relative, row.key
+                )),
+                Some(row) => blocked.push(format!(
+                    "{} says `key: {}`, but it is {}'s file; put back `key: {}`",
+                    file.relative, doc.frontmatter.key, row.key, row.key
+                )),
+                None => {}
+            }
+            if owner(&file.relative).is_some() {
+                continue;
+            }
+        }
         let canonical = naming::file_name(&doc.frontmatter.key, &doc.frontmatter.summary);
         if canonical == file.relative {
             continue;

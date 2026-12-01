@@ -115,6 +115,31 @@ pub fn unfinished_create<'a>(
     }
 }
 
+/// Refuse a file whose `key:` or `id:` no longer names the issue it is.
+///
+/// Both identify the issue, and an edit to either is a hard error
+/// (architecture.md): read as anything else it pointed jired at another
+/// issue's row — `doctor` renamed the file after the new key and repointed the
+/// database at it — while `status` said there was nothing to push.
+pub fn check_identity(key: &str, id: &str, working: &crate::doc::Frontmatter) -> Result<()> {
+    let id_edited = !working.id.is_empty() && !id.is_empty() && working.id != id;
+    if working.key == key && !id_edited {
+        return Ok(());
+    }
+    let (field, was, now) = match working.key == key {
+        true => ("id", id, working.id.as_str()),
+        false => ("key", key, working.key.as_str()),
+    };
+    Err(crate::error::JiredError::usage(format!(
+        "{key}: the file's `{field}:` was edited to `{now}`, and it identifies the issue"
+    ))
+    .with_detail("issue", key.to_string())
+    .with_detail("field", field)
+    .with_hint(format!(
+        "put back `{field}: {was}`; to work on another issue, `jired pull` it into its own file"
+    )))
+}
+
 /// Escape a value for use inside a double-quoted JQL literal.
 pub fn jql_quote(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))

@@ -605,6 +605,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
                 },
             )?
             .doc;
+            crate::sync::check_identity(&row.key, &row.id, &working.frontmatter)?;
             epic_as_parent(
                 engine.account.deployment,
                 &base_doc.frontmatter,

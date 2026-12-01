@@ -244,6 +244,16 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
                 continue;
             }
         };
+        if let Err(e) = crate::sync::check_identity(&row.key, &row.id, &working.frontmatter) {
+            warnings.push(Warning {
+                key: row.key.clone(),
+                file: file.relative.clone(),
+                message: format!(
+                    "{}; push will refuse it",
+                    e.message.trim_start_matches(&format!("{}: ", row.key))
+                ),
+            });
+        }
         let base_doc = crate::sync::render::render_issue(
             &crate::api::normalize::issue_from_json(&base.raw, engine.markup(), &field_map)?,
             &crate::sync::render::RenderContext {
