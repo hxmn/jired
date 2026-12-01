@@ -145,7 +145,7 @@ editing text inside it makes `push` fail with
 
 | Case | Behavior |
 |---|---|
-| (a) Subtasks | Rendered `- [ ] KEY Title` under `## Children` — they are issues of their own, not lines of a list. Checking a box maps to the configured done-transition — **off** until `children.done_transition` is set (D12). Title edits push subtask summary; new unprefixed lines create subtasks. |
+| (a) Subtasks | Rendered `- [ ] KEY Title` under `## Children` — they are issues of their own, not lines of a list. Checking a box maps to the configured done-transition — **off** until `children.done_transition` is set (D12). Title edits push subtask summary; new unprefixed lines are meant to create subtasks — until push can, it refuses the issue (exit 2, the line named, `jired create --parent` as the hint) and the line stays in the file. |
 | (b) ADF task lists in description (Cloud) | Round-trip in place as GFM task lists; checked state pushes. |
 | (c) Plugin checklists (Smart Checklist and the like) | Fields found by display name (`Checklist`, `Checklist Text`, `Checklist Progress`), parsed by `api::checklist` from whichever form the server sends — the Data Center `toString()` dump, the plugin's text syntax, or JSON — and rendered read-only under `## Checklist` as `- [ ] `STATUS` Title`. The fields stay out of `custom:`; an edit to the section is warned about by push, never sent. |
 

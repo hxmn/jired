@@ -2780,6 +2780,39 @@ fn unknown_versions(
 /// a file it already rewrote still says so, and pushing it would empty the
 /// description in Jira. The sign is a section of the file named after a `## `
 /// heading the snapshot's rich text has.
+/// A line added under `## Children` without a key is a sub-task the file
+/// asks for, and push has no call that makes one. It went nowhere: nothing
+/// was sent, nothing was said, and the rewritten file no longer had the line,
+/// so the text was lost (live run F-019). Refused, the issue is left alone
+/// and the line stays where it was written.
+fn refuse_new_children(key: &str, base: &IssueDoc, working: &IssueDoc) -> Result<()> {
+    let added: Vec<&str> = working
+        .children
+        .iter()
+        .filter(|c| c.key.is_none() && !c.title.trim().is_empty())
+        .filter(|c| {
+            !base
+                .children
+                .iter()
+                .any(|b| b.key.is_none() && b.title == c.title)
+        })
+        .map(|c| c.title.as_str())
+        .collect();
+    let Some(first) = added.first() else {
+        return Ok(());
+    };
+    Err(JiredError::usage(format!(
+        "{key}: `{first}` under `## Children` would be a new sub-task, which push cannot \
+         create yet"
+    ))
+    .with_detail("issue", key.to_string())
+    .with_detail("lines", json!(added))
+    .with_hint(format!(
+        "create it with `jired create --parent {key} --summary \"{first}\"`, then take the \
+         line out of `## Children`"
+    )))
+}
+
 fn refuse_displaced_headings(key: &str, base: &IssueDoc, working: &IssueDoc) -> Result<()> {
     let bodies = std::iter::once(base.description.as_str())
         .chain(base.comments.iter().map(|c| c.body.as_str()))
@@ -3254,6 +3287,7 @@ fn plan(
     let wf = &working.frontmatter;
 
     refuse_displaced_headings(&bf.key, base, working)?;
+    refuse_new_children(&bf.key, base, working)?;
 
     let project = project_of(&bf.key, base_raw);
     for (field, before, after) in [

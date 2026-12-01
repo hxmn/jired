@@ -3905,6 +3905,27 @@ fn a_named_issue_is_read_by_key_and_a_missing_one_is_said() {
     );
 }
 
+/// A line added under `## Children` without a key asks for a sub-task, and
+/// push has no call that makes one: it sent nothing, said nothing, and the
+/// rewritten file no longer had the line (live run F-019). Refused, the text
+/// stays.
+#[test]
+fn a_new_line_under_children_is_refused_and_kept() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+    let text = ws
+        .read(ISSUE_FILE)
+        .replace("## Children\n\n", "## Children\n\n- [ ] brand new child\n");
+    assert!(text.contains("brand new child"), "{text}");
+    ws.write(ISSUE_FILE, &text);
+
+    let push = ws.json_code(&["push"], 2);
+    assert_eq!(push["results"][0]["ok"], false, "{push}");
+    assert!(push.to_string().contains("brand new child"), "{push}");
+    assert!(ws.read(ISSUE_FILE).contains("- [ ] brand new child"));
+}
+
 /// `key:` and `id:` identify the issue; an edit to either is a hard error
 /// (architecture.md). It was read as nothing — `status` said nothing to push —
 /// and `doctor` renamed the file after the new key and repointed the issue's
