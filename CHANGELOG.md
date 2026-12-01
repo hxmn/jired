@@ -8,6 +8,15 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.43.1] — 2026-12-01
+
+### Fixed
+
+- **`status --json` lists each warning once.** Every warning appeared a
+  second time, as a `file: message` string after the structured entry. In
+  plain `status`, a warning that is about no one file no longer starts with
+  a bare `: `.
+
 ## [0.43.0] — 2026-12-01
 
 ### Breaking
