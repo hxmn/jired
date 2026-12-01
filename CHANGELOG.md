@@ -8,6 +8,47 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.42.0] — 2026-12-01
+
+### Added
+
+- **The project's permission scheme as a file.** A pull of the whole project
+  writes `permission-scheme.toml` beside the issues: every project permission
+  and who holds it, one holder per line.
+
+  ```toml
+  # Edit Issues
+  EDIT_ISSUES = [
+      "group:dc-ops",
+      "projectRole:Developers",
+      "reporter",
+  ]
+  ```
+
+  Add a holder to grant a permission, remove one to revoke it, and
+  `KEY = []` leaves it to nobody. `jired status` lists the grants added and
+  removed. `jired push permission-scheme.toml --dry-run` prints the calls,
+  `jired push permission-scheme.toml` sends the scheme alone, and
+  `jired push` with no issue sends it after the issues. `--push` on other
+  commands never sends it.
+- **Checked before it is sent, read back after.** Every added grant is
+  checked against the server first: the permission exists, and so does the
+  role, group or user. A problem is exit 2 with nothing sent. Deleting a
+  permission's line is refused instead of being read as revoking it from
+  everyone. Grants go out before revokes, so swapping administrators never
+  leaves a project with none. A grant the server answered but did not keep is
+  exit 10.
+- **Grants merge, never conflict.** A pull brings the server's grants and
+  revokes in beside your edits. A push refused because someone changed the
+  scheme since your last pull (exit 5) goes through after `jired pull`, or
+  with `--force` on top of their change.
+- Reading a scheme needs project or Jira administration, and changing one
+  needs Jira administration. A pull from an account without either works as
+  before, without the file. `jired config set permissions.sync false` keeps
+  the file out of a workspace. A scheme is often shared, and every project
+  that uses it changes with it.
+- `--json`: `permission_scheme` on `fetch`, `pull`, `push` and `status`.
+
 ## [0.41.2] — 2026-12-01
 
 ### Added
