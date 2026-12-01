@@ -65,6 +65,16 @@ pub fn run(g: &GlobalArgs, args: &SetArgs, out: Out) -> Result<ExitCode> {
 
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
+    // A story-point field named by its id is `story_points:`, the only place
+    // the file keeps it; a `custom:` copy would never be sent.
+    let field = match crate::sync::Engine::open(&mut ctx)?
+        .field_map()?
+        .story_points
+        .contains(&field)
+    {
+        true => "story_points".to_string(),
+        false => field,
+    };
     let (name, value) = (field.clone(), args.value.trim().to_string());
     let staged = stage::stage(&mut ctx, &args.issues, out, move |doc| {
         doc.frontmatter.set_field(&name, &value)

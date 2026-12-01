@@ -3800,6 +3800,92 @@ fn a_field_the_edit_screen_lacks_is_refused_before_the_server_sees_it() {
     assert!(ws.read(file).contains("priority: Low"));
 }
 
+/// A Cloud site with both project styles has two story-point fields: `Story
+/// Points`, which a company-managed board estimates with, and `Story point
+/// estimate`, the team-managed one. Bound to whichever `/field` named first,
+/// the board's estimate came back under `custom:` with no `story_points:`, and
+/// an edit went to the field the issue's screen did not carry (live run
+/// F-002).
+#[test]
+fn story_points_follow_the_field_the_issue_and_its_screen_use() {
+    let ws = Ws::new();
+    // The order that caught the live run out: the team-managed field first.
+    ws.write_fixture(
+        "fields.json",
+        serde_json::json!([
+            {"id": "summary", "name": "Summary", "custom": false, "schema_type": "string"},
+            {"id": "customfield_10016", "name": "Story point estimate", "custom": true,
+             "schema_type": "number",
+             "custom_type": "com.pyxis.greenhopper.jira:jsw-story-points"},
+            {"id": "customfield_10043", "name": "Story Points", "custom": true,
+             "schema_type": "number",
+             "custom_type": "com.atlassian.jira.plugin.system.customfieldtypes:float"},
+            {"id": "customfield_10014", "name": "Epic Link", "custom": true, "schema_type": "any"},
+            {"id": "customfield_10020", "name": "Sprint", "custom": true, "schema_type": "array"},
+            {"id": "customfield_10456", "name": "Team", "custom": true, "schema_type": "option"},
+        ]),
+    );
+    ws.mutate_remote("PROJ-142", |issue| {
+        issue["fields"]["customfield_10016"] = Value::Null;
+        issue["fields"]["customfield_10043"] = 5.into();
+    });
+    // PROJ's screens carry the board's field and not the other one.
+    ws.write_fixture(
+        "editmeta-PROJ-142.json",
+        serde_json::json!({"fields": {
+            "summary": {"name": "Summary", "required": true, "operations": ["set"]},
+            "customfield_10043": {"name": "Story Points", "required": false, "operations": ["set"]},
+        }}),
+    );
+    ws.init();
+    ws.json(&["pull"]);
+
+    let text = ws.read(ISSUE_FILE);
+    assert!(text.contains("story_points: 5"), "{text}");
+    for id in ["customfield_10043", "customfield_10016"] {
+        assert!(!text.contains(id), "{id} belongs to story_points:\n{text}");
+    }
+
+    ws.write(
+        ISSUE_FILE,
+        &text.replace("story_points: 5.0", "story_points: 3.0"),
+    );
+    let dry = ws.json(&["push", "--dry-run"]);
+    let sent = &dry["results"][0]["ops"][0]["request"]["body"]["fields"];
+    assert_eq!(sent["customfield_10043"], 3.0, "{dry}");
+    assert!(sent.get("customfield_10016").is_none(), "{dry}");
+
+    // `set` naming the field by id writes the one place the file keeps it.
+    ws.json(&[
+        "set",
+        "--field",
+        "customfield_10043",
+        "--value",
+        "2",
+        "PROJ-142",
+    ]);
+    let text = ws.read(ISSUE_FILE);
+    assert!(text.contains("story_points: 2"), "{text}");
+    assert!(!text.contains("customfield_10043"), "{text}");
+
+    // Named by id on a create, the field comes back as `story_points`, which
+    // is where verify has to look for it rather than reporting it missing.
+    let created = ws.json(&[
+        "create",
+        "--summary",
+        "Estimate by id",
+        "--set",
+        "customfield_10043=3",
+        "--push",
+        "--verify",
+    ]);
+    assert_eq!(
+        created["push"]["verify"],
+        serde_json::json!([]),
+        "{created}"
+    );
+}
+
 /// The description travels in the same `PUT` as the fields, so it is asked
 /// about on the same screen.
 #[test]

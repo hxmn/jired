@@ -16,7 +16,17 @@ use std::collections::BTreeMap;
 /// fields are matched by display name and everything else round-trips by id.
 #[derive(Debug, Clone, Default)]
 pub struct FieldMap {
-    pub story_points: Option<String>,
+    /// Every story-point field the instance has, the one to prefer first.
+    ///
+    /// A Cloud site with both project styles has two: `Story Points`, the
+    /// number field a company-managed board estimates with, and `Story point
+    /// estimate`, the team-managed one. Binding `story_points` to whichever
+    /// the field list happened to name first put the board's estimate under
+    /// `custom:`, sent an edit to the field the screen did not carry, and —
+    /// with the binding flipping between runs — cleared the real one. So an
+    /// issue's own field is read off the issue (the one holding a value) and,
+    /// for a write, off its screen; this order only breaks a tie.
+    pub story_points: Vec<String>,
     pub epic_link: Option<String>,
     pub sprint: Option<String>,
     /// The checklist plugin's own field, and the text mirror of it that the
@@ -78,7 +88,7 @@ impl FieldMap {
             match name.as_str() {
                 // Company-managed and team-managed projects name this differently.
                 "story points" | "story point estimate" => {
-                    map.story_points.get_or_insert(f.id.clone());
+                    map.story_points.push(f.id.clone());
                 }
                 "epic link" => {
                     map.epic_link.get_or_insert(f.id.clone());
@@ -105,7 +115,51 @@ impl FieldMap {
             }
             map.names.insert(f.id.clone(), f.name.clone());
         }
+        // `Story Points` first: a field missing from a project's screens can
+        // never hold a value there, so preferring it costs a team-managed
+        // project nothing, and where both hold one it is the board's. Stable,
+        // so two fields of the same name keep the server's order.
+        let rank = |id: &String| {
+            map.names
+                .get(id)
+                .is_none_or(|n| !n.trim().eq_ignore_ascii_case("story points"))
+        };
+        map.story_points.sort_by_key(rank);
         map
+    }
+
+    /// The story points `fields` — an issue's `fields` object — hold.
+    pub fn story_points_of(&self, fields: &Value) -> Option<f64> {
+        self.story_points
+            .iter()
+            .find_map(|id| fields.get(id).and_then(Value::as_f64))
+    }
+
+    /// The story-point field a write to this issue goes to.
+    ///
+    /// Among the fields its screen carries — all of them when the screen is
+    /// unknown — the one already holding a value, then the preferred one. The
+    /// screen comes first because a write to a field it lacks is refused, or
+    /// on Cloud lands where no board reads it.
+    pub fn story_points_field(
+        &self,
+        fields: &Value,
+        screen: Option<&crate::api::ScreenMeta>,
+    ) -> Option<&str> {
+        let on_screen: Vec<&String> = self
+            .story_points
+            .iter()
+            .filter(|id| screen.is_none_or(|s| s.carries(id)))
+            .collect();
+        let candidates = match on_screen.is_empty() {
+            true => self.story_points.iter().collect(),
+            false => on_screen,
+        };
+        candidates
+            .iter()
+            .find(|id| fields.get(id.as_str()).is_some_and(|v| !v.is_null()))
+            .or(candidates.first())
+            .map(|id| id.as_str())
     }
 
     /// Note which fields `ignored_custom_fields` names.
@@ -171,16 +225,16 @@ impl FieldMap {
     /// `sprint`, `epic`, the checklist section — so it never belongs under
     /// `custom:`, whatever an older jired wrote there.
     pub fn is_well_known(&self, id: &str) -> bool {
-        [
-            &self.story_points,
-            &self.epic_link,
-            &self.sprint,
-            &self.checklist,
-            &self.checklist_text,
-            &self.checklist_progress,
-        ]
-        .iter()
-        .any(|f| f.as_deref() == Some(id))
+        self.story_points.iter().any(|f| f == id)
+            || [
+                &self.epic_link,
+                &self.sprint,
+                &self.checklist,
+                &self.checklist_text,
+                &self.checklist_progress,
+            ]
+            .iter()
+            .any(|f| f.as_deref() == Some(id))
     }
 }
 
@@ -250,11 +304,7 @@ pub fn issue_from_json(v: &Value, markup: Markup, map: &FieldMap) -> Result<Remo
             .into_iter()
             .chain(web_links(v))
             .collect(),
-        story_points: map
-            .story_points
-            .as_ref()
-            .and_then(|id| f.get(id))
-            .and_then(Value::as_f64),
+        story_points: map.story_points_of(f),
         // A system field, so it is read by name rather than through the map —
         // and read at all, which `custom:` never did: `custom_fields` only
         // collects `customfield_*`, so a due date set on the server reached no
@@ -1038,6 +1088,78 @@ mod tests {
         assert_eq!(map.checklist_text.as_deref(), Some("customfield_10206"));
         assert_eq!(map.checklist_progress.as_deref(), Some("customfield_10207"));
         assert!(!map.is_well_known("customfield_10300"));
+    }
+
+    /// A Cloud site with both project styles has two story-point fields, and
+    /// which one `/field` lists first decided the binding — so it flipped
+    /// between runs (live run F-002). Both are kept, `Story Points` first
+    /// whatever the order, and neither is ever a `custom:` entry.
+    #[test]
+    fn both_story_point_fields_are_known_and_ranked_the_same_either_way() {
+        let meta = |id: &str, name: &str| FieldMeta {
+            id: id.into(),
+            name: name.into(),
+            custom: true,
+            schema_type: Some("number".into()),
+            items: None,
+            custom_type: None,
+        };
+        let estimate = meta("customfield_10016", "Story point estimate");
+        let points = meta("customfield_10043", "Story Points");
+        for fields in [
+            [estimate.clone(), points.clone()],
+            [points.clone(), estimate.clone()],
+        ] {
+            let map = FieldMap::from_meta(&fields);
+            assert_eq!(map.story_points, ["customfield_10043", "customfield_10016"]);
+            assert!(map.is_well_known("customfield_10016"));
+            assert!(map.is_well_known("customfield_10043"));
+        }
+    }
+
+    /// Read from the field that holds a value; written to the one the screen
+    /// carries, and among those to the one already holding the estimate.
+    #[test]
+    fn an_issue_s_story_point_field_is_the_one_it_and_its_screen_use() {
+        let map = FieldMap {
+            story_points: vec!["customfield_10043".into(), "customfield_10016".into()],
+            ..FieldMap::default()
+        };
+        let team = serde_json::json!({"customfield_10043": null, "customfield_10016": 8});
+        assert_eq!(map.story_points_of(&team), Some(8.0));
+        assert_eq!(
+            map.story_points_field(&team, None),
+            Some("customfield_10016")
+        );
+
+        let empty = serde_json::json!({});
+        assert_eq!(map.story_points_of(&empty), None);
+        assert_eq!(
+            map.story_points_field(&empty, None),
+            Some("customfield_10043")
+        );
+
+        // A team-managed screen carries only its own field, so an estimate
+        // set for the first time goes there and not to the preferred one.
+        let mut screen = ScreenMeta::default();
+        screen.fields.insert(
+            "customfield_10016".into(),
+            FieldSchema {
+                id: "customfield_10016".into(),
+                name: "Story point estimate".into(),
+                required: false,
+                operations: vec!["set".into()],
+            },
+        );
+        assert_eq!(
+            map.story_points_field(&empty, Some(&screen)),
+            Some("customfield_10016")
+        );
+        // A screen that carries neither is no reason to send nothing.
+        assert_eq!(
+            map.story_points_field(&empty, Some(&ScreenMeta::default())),
+            Some("customfield_10043")
+        );
     }
 
     /// `checklist.field` is the way out for a name no list can predict.

@@ -218,6 +218,15 @@ jired:                   # RO sync block — local edits ignored with a warning
 Edits to RO fields: warning + ignored (rewritten correctly on next pull);
 edits to `key`/`id`: hard error.
 
+`story_points:` is every story-point field the instance has, not one of them. A
+Cloud site with both project styles has two — `Story Points`, which a
+company-managed board estimates with, and `Story point estimate`, the
+team-managed one — and neither is ever a `custom:` entry. The value is read from
+the field that holds one (`Story Points` first where both do); a write goes to
+the field the issue's edit or create screen carries, and among those to the one
+already holding the estimate. `set --field customfield_…` naming either one
+writes `story_points:`.
+
 `sprint:` names every sprint the issue has been through or is queued for, oldest
 first, because Jira's field is a list and an issue that rolls over stays in the
 sprint it came from. One sprint is written as a plain string and read back as a

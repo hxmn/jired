@@ -191,9 +191,10 @@ impl Rest {
                     "duedate",
                 ];
                 fields.extend(
-                    [&map.sprint, &map.epic_link, &map.story_points]
+                    [&map.sprint, &map.epic_link]
                         .into_iter()
                         .flatten()
+                        .chain(&map.story_points)
                         .map(String::as_str),
                 );
                 fields.join(",")

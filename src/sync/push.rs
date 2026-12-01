@@ -582,6 +582,9 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         // throw away the report of everything already pushed.
         let mut asked: Option<IssueDoc> = None;
         let mut removed_links: Vec<(String, String)> = Vec::new();
+        // Asked for at most once per issue: planning may need it to choose a
+        // story-point field, and the screen check below always does.
+        let mut edit_meta: Option<Result<Option<crate::api::ScreenMeta>>> = None;
         let prepared = (|| -> Result<Vec<Op>> {
             let mut working = engine.projector.read(&file.relative)?;
             let base_issue = crate::api::normalize::issue_from_json(&base.raw, markup, &fields)?;
@@ -683,10 +686,24 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             asked = Some(sent);
 
             let raw = engine.state.raw_blocks(&row.key, "description")?;
+            let base_fields = base.raw.get("fields").unwrap_or(&Value::Null);
+            // With two story-point fields, the one this issue's estimate goes
+            // to is the one its edit screen carries — the board's — so the
+            // screen is asked before planning, and only then.
+            let screen = match fields.story_points.len() > 1
+                && base_doc.frontmatter.story_points != working.frontmatter.story_points
+            {
+                true => edit_meta
+                    .get_or_insert_with(|| crate::api::block_on(client.edit_meta(&row.key)))
+                    .as_ref()
+                    .ok()
+                    .and_then(Option::as_ref),
+                false => None,
+            };
             let plan_ctx = PlanContext {
                 field_meta: &field_meta,
-                ignored: &fields.ignored,
-                story_points_field: fields.story_points.as_deref(),
+                fields: &fields,
+                story_points_field: fields.story_points_field(base_fields, screen),
                 checklist_field: fields.checklist_text.as_deref(),
                 sprints: &sprints,
                 markup,
@@ -735,7 +752,9 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             })
             .collect();
         if !edited.is_empty() {
-            let meta = crate::api::block_on(client.edit_meta(&row.key));
+            let meta = edit_meta
+                .take()
+                .unwrap_or_else(|| crate::api::block_on(client.edit_meta(&row.key)));
             if let Err(e) = check_screen(&engine, &row.key, Screen::Edit, meta, edited, &field_meta)
             {
                 report.results.push(IssueResult::failed(&row.key, &e));
@@ -1118,17 +1137,18 @@ fn create_issue(
     }
 
     let markup = engine.markup();
+    let issue_type = match doc.frontmatter.issue_type.is_empty() {
+        true => "Task".to_string(),
+        false => doc.frontmatter.issue_type.clone(),
+    };
+    // Read before the payload is built rather than only to check it: on an
+    // instance with two story-point fields it is the create screen that says
+    // which one this project estimates with.
+    let create_meta = crate::api::block_on(client.create_meta(&project, &issue_type));
     let mut fields = serde_json::Map::new();
     fields.insert("project".into(), json!({ "key": project }));
     fields.insert("summary".into(), json!(doc.frontmatter.summary));
-    fields.insert(
-        "issuetype".into(),
-        json!({ "name": if doc.frontmatter.issue_type.is_empty() {
-            "Task".to_string()
-        } else {
-            doc.frontmatter.issue_type.clone()
-        }}),
-    );
+    fields.insert("issuetype".into(), json!({ "name": issue_type }));
     if !doc.description.trim().is_empty() {
         let rich = convert::from_markdown(&doc.description, markup, &[]);
         fields.insert("description".into(), rich.to_field_value());
@@ -1149,7 +1169,10 @@ fn create_issue(
             name,
             &doc.frontmatter,
             engine.account.deployment,
-            field_map.story_points.as_deref(),
+            field_map.story_points_field(
+                &Value::Null,
+                create_meta.as_ref().ok().and_then(Option::as_ref),
+            ),
         ) {
             Mapped::Send(id, value) if worth_creating(&value) => {
                 fields.insert(id, value);
@@ -1189,17 +1212,11 @@ fn create_issue(
     // Before the create rather than after its 400: a field the create screen
     // does not carry is refused here, naming the field, where `--dry-run` shows
     // it and nothing has been sent.
-    let issue_type = payload
-        .get("issuetype")
-        .and_then(|t| t.get("name"))
-        .and_then(Value::as_str)
-        .unwrap_or("Task")
-        .to_string();
     check_screen(
         engine,
         temp_key,
         Screen::Create,
-        crate::api::block_on(client.create_meta(&project, &issue_type)),
+        create_meta,
         payload
             .as_object()
             .map(|o| {
@@ -1801,7 +1818,7 @@ fn plan_custom_fields(
     wf: &crate::doc::Frontmatter,
     base_raw: &Value,
     field_meta: &std::collections::BTreeMap<String, crate::api::FieldMeta>,
-    ignored: &std::collections::BTreeSet<String>,
+    field_map: &crate::api::normalize::FieldMap,
     engine: &Engine,
     fields: &mut serde_json::Map<String, Value>,
     warnings: &mut Vec<String>,
@@ -1809,7 +1826,21 @@ fn plan_custom_fields(
     let deployment = engine.account.deployment;
     let raw_of = |id: &str| base_raw.get("fields").and_then(|f| f.get(id));
 
+    let ignored = &field_map.ignored;
     for (id, value) in &wf.custom {
+        // A field with a home of its own — a story-point field, the sprint —
+        // is written from there. A copy left under `custom:` by a jired that
+        // bound the other story-point field went out beside it, and clearing
+        // one while setting the other emptied the board's estimate.
+        if field_map.is_well_known(id) {
+            warnings.push(format!(
+                "{}: `{id}` is written through its own frontmatter field, not \
+                 `custom:`, and was not pushed — run `jired doctor` to take it \
+                 out of the file",
+                bf.key
+            ));
+            continue;
+        }
         // An ignored field is missing from base, so every push would otherwise
         // read the file's leftover copy as a new value and send it back.
         if ignored.contains(id) {
@@ -1834,7 +1865,7 @@ fn plan_custom_fields(
     // Deleting the entry is how a file says "clear this field"; leaving the
     // server value in place would make the file lie about the issue.
     for id in bf.custom.keys() {
-        if !wf.custom.contains_key(id) && !ignored.contains(id) {
+        if !wf.custom.contains_key(id) && !ignored.contains(id) && !field_map.is_well_known(id) {
             fields.insert(id.clone(), Value::Null);
         }
     }
@@ -2041,7 +2072,8 @@ fn verify(
     planned: &BTreeMap<String, Asked>,
 ) -> Vec<Mismatch> {
     let mut found = Vec::new();
-    let ignored = engine.field_map().map(|f| f.ignored).unwrap_or_default();
+    let field_map = engine.field_map().unwrap_or_default();
+    let ignored = field_map.ignored.clone();
     let base_url = engine.base_url().to_string();
     for result in &report.results {
         if report.stale.contains(&result.key)
@@ -2086,7 +2118,8 @@ fn verify(
                 continue;
             }
         };
-        for (field, expected, actual) in differences(asked, &server, *created, removed, &ignored) {
+        for (field, expected, actual) in differences(asked, &server, *created, removed, &field_map)
+        {
             found.push(Mismatch {
                 key: key.clone(),
                 field,
@@ -2117,7 +2150,7 @@ fn differences(
     server: &IssueDoc,
     created: bool,
     removed: &[(String, String)],
-    ignored: &std::collections::BTreeSet<String>,
+    field_map: &crate::api::normalize::FieldMap,
 ) -> Vec<(String, Value, Value)> {
     let (a, s) = (&asked.frontmatter, &server.frontmatter);
     let mut out = Vec::new();
@@ -2152,15 +2185,27 @@ fn differences(
         }
     }
     for (id, want) in &a.custom {
-        if ignored.contains(id) {
+        if field_map.ignored.contains(id) {
             continue;
         }
-        let have = s.custom.get(id).cloned().unwrap_or(Value::Null);
+        // `--set customfield_…=3` naming a story-point field: the server's
+        // copy comes back as `story_points`, never under `custom:`, so that
+        // is where it is looked for.
+        let have = match field_map.story_points.contains(id) {
+            true => json!(s.story_points),
+            false => s.custom.get(id).cloned().unwrap_or(Value::Null),
+        };
         let want = crate::api::custom::simplify(want);
         if created && blank(&want) {
             continue;
         }
-        if want != crate::api::custom::simplify(&have) {
+        let have_simple = crate::api::custom::simplify(&have);
+        // A number is a number whether YAML read `3` or Jira sent `3.0`.
+        let same = match (want.as_f64(), have_simple.as_f64()) {
+            (Some(w), Some(h)) => w == h,
+            _ => want == have_simple,
+        };
+        if !same {
             out.push((format!("custom.{id}"), want, have));
         }
     }
@@ -3074,7 +3119,7 @@ fn checklist_write(
 /// and still compile.
 struct PlanContext<'a> {
     field_meta: &'a std::collections::BTreeMap<String, crate::api::FieldMeta>,
-    ignored: &'a std::collections::BTreeSet<String>,
+    fields: &'a crate::api::normalize::FieldMap,
     story_points_field: Option<&'a str>,
     checklist_field: Option<&'a str>,
     sprints: &'a [crate::store::state::SprintRow],
@@ -3101,7 +3146,7 @@ fn plan(
 ) -> Result<Vec<Op>> {
     let PlanContext {
         field_meta,
-        ignored,
+        fields: field_map,
         story_points_field,
         checklist_field,
         sprints,
@@ -3182,7 +3227,7 @@ fn plan(
         wf,
         base_raw,
         field_meta,
-        ignored,
+        field_map,
         engine,
         &mut fields,
         warnings,
