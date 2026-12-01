@@ -73,6 +73,14 @@ pub fn run_with(
     args: &FetchOptions,
 ) -> Result<FetchReport> {
     let started = Utc::now();
+    // Read before anything is asked of the server: a time that means nothing
+    // is a mistake about the command, and found after the field and board
+    // refreshes it would have cost them for nothing.
+    let updated_since = args
+        .updated_since
+        .as_deref()
+        .map(|text| updated_since(text, started))
+        .transpose()?;
 
     // Refresh the field definitions first: everything downstream that re-reads
     // a snapshot resolves custom fields through them.
@@ -142,7 +150,7 @@ pub fn run_with(
         .state
         .server_offset()?
         .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).expect("zero is an offset"));
-    let jql = build_jql(ctx, args, since.as_ref(), offset)?;
+    let jql = build_jql(ctx, args, since.as_ref(), updated_since.as_ref(), offset)?;
     tracing::debug!(%jql, "searching");
 
     // A first fetch of a few hundred issues is several round trips; without
@@ -363,6 +371,7 @@ pub fn build_jql(
     ctx: &mut Context,
     args: &FetchOptions,
     since: Option<&DateTime<Utc>>,
+    updated_since: Option<&DateTime<Utc>>,
     offset: chrono::FixedOffset,
 ) -> Result<String> {
     let mut clauses: Vec<String> = Vec::new();
@@ -393,9 +402,10 @@ pub fn build_jql(
         // Boards are addressed through their filter in JQL.
         clauses.push(format!("filter in (\"{board}\")"));
     }
-    if let Some(ts) = &args.updated_since {
-        clauses.push(format!("updated >= {}", jql_quote(ts)));
-    } else if let Some(since) = since {
+    // Both are instants, written the one way Jira's parser takes and in the
+    // zone it reads them in. Pasted in as typed, `2026-12-01T00:00:00Z` and
+    // `2h` were JQL Cloud answered with an empty page rather than an error.
+    if let Some(since) = updated_since.or(since) {
         clauses.push(format!(
             "updated >= {}",
             jql_quote(&jql_timestamp(since, offset))
@@ -406,10 +416,63 @@ pub fn build_jql(
     Ok(format!("{} ORDER BY updated ASC", clauses.join(" AND ")))
 }
 
+/// `--updated-since` as an instant: an ISO-8601 timestamp, a date or a
+/// wall time (read as the reader's own, like every time jired is given), or a
+/// time ago — `2h`, `-30m`, `3d`, `1w`.
+fn updated_since(text: &str, now: DateTime<Utc>) -> Result<DateTime<Utc>> {
+    let trimmed = text.trim();
+    let ago = trimmed.strip_prefix('-').unwrap_or(trimmed);
+    let unit = ago.chars().last().unwrap_or(' ');
+    let amount = ago[..ago.len() - unit.len_utf8().min(ago.len())].parse::<i64>();
+    let duration = match (unit, amount) {
+        ('m', Ok(n)) => Some(Duration::minutes(n)),
+        ('h', Ok(n)) => Some(Duration::hours(n)),
+        ('d', Ok(n)) => Some(Duration::days(n)),
+        ('w', Ok(n)) => Some(Duration::weeks(n)),
+        _ => None,
+    };
+    duration
+        .map(|d| now - d)
+        .or_else(|| crate::value::parse_local_timestamp(trimmed))
+        .ok_or_else(|| {
+            JiredError::usage(format!("`{text}` is not a time --updated-since can read"))
+                .with_detail("value", text.to_string())
+                .with_hint(
+                    "a timestamp (`2026-12-01T09:00:00Z`, `2026-12-01 10:00`), a date \
+                     (`2026-12-01`) or a time ago (`2h`, `30m`, `3d`, `1w`)",
+                )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::model::parse_timestamp;
+
+    /// Pasted into JQL as typed, every one of these but the bare wall time
+    /// was a query Cloud answered with nothing (live run F-012).
+    #[test]
+    fn updated_since_reads_timestamps_dates_and_times_ago() {
+        let now = parse_timestamp("2026-12-01T12:00:00Z").unwrap();
+        let at = |text: &str| updated_since(text, now).unwrap();
+        assert_eq!(
+            at("2026-12-01T00:00:00Z"),
+            parse_timestamp("2026-12-01T00:00:00Z").unwrap()
+        );
+        assert_eq!(
+            at("2026-12-01T09:00:00+0300"),
+            parse_timestamp("2026-12-01T06:00:00Z").unwrap()
+        );
+        assert_eq!(at("2h"), parse_timestamp("2026-12-01T10:00:00Z").unwrap());
+        assert_eq!(at("-30m"), parse_timestamp("2026-12-01T11:30:00Z").unwrap());
+        assert_eq!(at("1w"), parse_timestamp("2026-11-24T12:00:00Z").unwrap());
+        assert!(updated_since("2026-12-01", now).is_ok());
+        assert!(updated_since("2026-12-01 10:00", now).is_ok());
+        for nonsense in ["yesterday", "", "h", "2x", "12/01/2026"] {
+            let err = updated_since(nonsense, now).unwrap_err();
+            assert_eq!(err.kind.as_str(), "usage", "{nonsense}");
+        }
+    }
 
     #[test]
     fn watermark_is_backdated_for_index_lag() {

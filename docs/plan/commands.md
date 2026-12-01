@@ -176,6 +176,11 @@ rendered the newest stored `updated` in (`…+0100`), since `/myself.timeZone`
 has been seen to disagree with what JQL actually uses. A UTC literal was read
 hours late west of Greenwich, and the updates in between never arrived. With
 nothing stored to read an offset from, it is UTC.
+`--updated-since` takes an ISO-8601 timestamp, a wall time or a date (read in
+the reader's own zone, like every time jired is given), or a time ago — `2h`,
+`30m`, `3d`, `1w` — and goes into the JQL the same way as the watermark.
+Anything else is exit 2 before a request is made: pasted in as typed, Cloud
+answered `updated >= "2h"` with an empty page rather than an error.
 A parent's sub-task list — what `## Children` is rendered from — is then brought
 in line with the sub-tasks stored on their own: Jira does not move a parent's
 `updated` when a sub-task is created under it, moved, renamed or resolved, so an

@@ -3800,6 +3800,33 @@ fn a_field_the_edit_screen_lacks_is_refused_before_the_server_sees_it() {
     assert!(ws.read(file).contains("priority: Low"));
 }
 
+/// `--updated-since` went into the JQL exactly as typed, and Cloud answers
+/// `updated >= "2h"` or an ISO timestamp with an empty page rather than an
+/// error — a fetch that read nothing and said it was fine (live run F-012).
+#[test]
+fn updated_since_is_read_as_a_time_and_written_the_way_jql_takes_it() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+
+    for typed in ["2h", "2026-12-01T00:00:00Z", "2026-12-01"] {
+        let fetched = ws.json(&["fetch", "--updated-since", typed]);
+        let jql = fetched["jql"].as_str().unwrap();
+        let literal = jql
+            .split("updated >= \"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap_or_default();
+        assert!(
+            chrono::NaiveDateTime::parse_from_str(literal, "%Y-%m-%d %H:%M").is_ok(),
+            "{typed} went out as `{literal}`: {jql}"
+        );
+    }
+
+    let err = ws.json_err(&["fetch", "--updated-since", "yesterday"], 2);
+    assert!(err.to_string().contains("yesterday"), "{err}");
+}
+
 /// Jira reads a JQL date literal in the zone of the profile asking — and
 /// renders timestamps in it. The watermark went out as a UTC literal, so at
 /// UTC−8 it was read eight hours late, and an issue edited in those hours

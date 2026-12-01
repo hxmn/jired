@@ -31,8 +31,10 @@ pub struct FetchArgs {
     #[arg(long, value_name = "KEYS", value_delimiter = ',')]
     pub issues: Vec<String>,
 
-    /// Fetch issues updated at or after this timestamp
-    #[arg(long, value_name = "TIMESTAMP")]
+    /// Fetch issues updated at or after this time: `2026-12-01T09:00:00Z`,
+    /// `2026-12-01 10:00` (your own clock), `2026-12-01`, or a time ago
+    /// such as `2h`, `30m`, `3d`, `1w`
+    #[arg(long, value_name = "TIME")]
     pub updated_since: Option<String>,
 
     /// Ignore the incremental watermark and refetch everything in scope
