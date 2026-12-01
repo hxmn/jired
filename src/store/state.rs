@@ -492,6 +492,28 @@ impl StateStore {
         self.set_meta("last_fetch_at", &crate::api::model::format_timestamp(at))
     }
 
+    /// The offset the server rendered the newest stored `updated` in.
+    ///
+    /// Jira renders an issue's timestamps in the zone of the profile asking,
+    /// and reads a JQL date literal in that same zone; `/myself.timeZone` is
+    /// not a reliable way to that zone, having been seen to say `GMT` while
+    /// both went on using +01:00. The newest snapshot is the one nearest the
+    /// watermark, so its offset is the one a daylight-saving change is least
+    /// likely to have moved since. `None` when nothing stored says.
+    pub fn server_offset(&self) -> Result<Option<chrono::FixedOffset>> {
+        let updated: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT json_extract(remote_raw, '$.fields.updated') FROM issue
+                 WHERE remote_raw IS NOT NULL ORDER BY remote_updated DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(updated.as_deref().and_then(crate::value::timestamp_offset))
+    }
+
     // ---- issues --------------------------------------------------------------
 
     /// Record a freshly fetched issue as the remote-tracking snapshot.

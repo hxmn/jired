@@ -136,7 +136,13 @@ pub fn run_with(
     };
     let since = from.map(skew_adjusted);
 
-    let jql = build_jql(ctx, args, since.as_ref())?;
+    // A date literal is written in the zone Jira will read it in, which is the
+    // one it renders timestamps in; with nothing stored to say, UTC.
+    let offset = engine
+        .state
+        .server_offset()?
+        .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).expect("zero is an offset"));
+    let jql = build_jql(ctx, args, since.as_ref(), offset)?;
     tracing::debug!(%jql, "searching");
 
     // A first fetch of a few hundred issues is several round trips; without
@@ -357,6 +363,7 @@ pub fn build_jql(
     ctx: &mut Context,
     args: &FetchOptions,
     since: Option<&DateTime<Utc>>,
+    offset: chrono::FixedOffset,
 ) -> Result<String> {
     let mut clauses: Vec<String> = Vec::new();
 
@@ -389,7 +396,10 @@ pub fn build_jql(
     if let Some(ts) = &args.updated_since {
         clauses.push(format!("updated >= {}", jql_quote(ts)));
     } else if let Some(since) = since {
-        clauses.push(format!("updated >= {}", jql_quote(&jql_timestamp(since))));
+        clauses.push(format!(
+            "updated >= {}",
+            jql_quote(&jql_timestamp(since, offset))
+        ));
     }
 
     // Deterministic ordering keeps pagination stable while issues change.

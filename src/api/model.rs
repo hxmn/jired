@@ -1062,7 +1062,26 @@ mod tests {
     #[test]
     fn jql_literal_has_minute_precision() {
         let dt = parse_timestamp("2026-08-16T12:03:45Z").unwrap();
-        assert_eq!(jql_timestamp(&dt), "2026-08-16 12:03");
+        let utc = chrono::FixedOffset::east_opt(0).unwrap();
+        assert_eq!(jql_timestamp(&dt, utc), "2026-08-16 12:03");
+    }
+
+    /// Jira reads a JQL date literal in the profile's zone, and renders
+    /// timestamps in it too; the literal is written as that wall time. At
+    /// UTC−8 a UTC literal was read eight hours late (live run F-010).
+    #[test]
+    fn jql_literal_is_the_wall_time_in_the_zone_jira_renders_in() {
+        let offset = crate::value::timestamp_offset("2026-12-01T03:48:00.000-0800").unwrap();
+        assert_eq!(offset.local_minus_utc(), -8 * 3600);
+        let dt = parse_timestamp("2026-12-01T11:48:00Z").unwrap();
+        assert_eq!(jql_timestamp(&dt, offset), "2026-12-01 03:48");
+
+        let east = crate::value::timestamp_offset("2026-12-01T12:48:00+01:00").unwrap();
+        assert_eq!(jql_timestamp(&dt, east), "2026-12-01 12:48");
+        assert_eq!(
+            crate::value::timestamp_offset("2026-12-01T11:48:00Z").map(|o| o.local_minus_utc()),
+            Some(0)
+        );
     }
 
     #[test]

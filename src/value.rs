@@ -213,9 +213,29 @@ pub fn format_local_iso(dt: &DateTime<Utc>) -> String {
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// Format a JQL timestamp literal in the shape Jira's parser accepts.
-pub fn jql_timestamp(dt: &DateTime<Utc>) -> String {
-    dt.format("%Y-%m-%d %H:%M").to_string()
+/// Format a JQL timestamp literal in the shape Jira's parser accepts, as the
+/// wall time at `offset`.
+///
+/// Jira reads the literal in the zone of the profile the request runs as, so
+/// it has to be written in that zone: a UTC literal was read eight hours late
+/// at UTC−8, and an incremental fetch from it never saw what changed in those
+/// eight hours. Truncated to the minute, so the window only ever widens.
+pub fn jql_timestamp(dt: &DateTime<Utc>, offset: chrono::FixedOffset) -> String {
+    dt.with_timezone(&offset)
+        .format("%Y-%m-%d %H:%M")
+        .to_string()
+}
+
+/// The offset a server-rendered timestamp was written in:
+/// `2026-12-01T11:48:00.000+0100` → +01:00.
+pub fn timestamp_offset(s: &str) -> Option<chrono::FixedOffset> {
+    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+        return Some(*dt.offset());
+    }
+    ["%Y-%m-%dT%H:%M:%S%.3f%z", "%Y-%m-%dT%H:%M:%S%z"]
+        .iter()
+        .find_map(|fmt| DateTime::parse_from_str(s, fmt).ok())
+        .map(|dt| *dt.offset())
 }
 
 /// Check a duration in Jira's notation, returning it in seconds.

@@ -170,6 +170,12 @@ whole project moves it — not one of named issues, a query, a sprint, a board o
 `--updated-since`, which read part of it; and issues named by key are read
 whatever their `updated`, not only since `last_fetch`. A sprint or board fetch
 also no longer marks the issues outside it deleted.
+The `last_fetch − 5min` literal is written as the wall time in the zone Jira
+reads JQL dates in — the profile's, not UTC — taken from the offset the server
+rendered the newest stored `updated` in (`…+0100`), since `/myself.timeZone`
+has been seen to disagree with what JQL actually uses. A UTC literal was read
+hours late west of Greenwich, and the updates in between never arrived. With
+nothing stored to read an offset from, it is UTC.
 A parent's sub-task list — what `## Children` is rendered from — is then brought
 in line with the sub-tasks stored on their own: Jira does not move a parent's
 `updated` when a sub-task is created under it, moved, renamed or resolved, so an

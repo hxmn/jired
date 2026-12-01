@@ -119,6 +119,10 @@ pub struct FixtureClient {
     /// `search-page.json`'s `{"max": N}`: the most issues a search page
     /// holds, as a server that clamps `maxResults` answers.
     page_size: Option<usize>,
+    /// `profile-zone.json`'s `{"offset": "-08:00"}`: the zone the profile
+    /// asking is in, which a live Jira reads a JQL date literal in. UTC when
+    /// absent, which is where every committed fixture's timestamps are.
+    zone: chrono::FixedOffset,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -225,6 +229,10 @@ impl FixtureClient {
             page_size: read_json(dir, "search-page.json")
                 .and_then(|v| v.get("max").and_then(Value::as_u64))
                 .map(|n| n as usize),
+            zone: read_json(dir, "profile-zone.json")
+                .and_then(|v| v.get("offset").and_then(Value::as_str).map(str::to_string))
+                .and_then(|o| o.parse().ok())
+                .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).expect("zero is an offset")),
         })
     }
 
@@ -859,7 +867,7 @@ impl Issues for FixtureClient {
         let issues = self.issues.lock().expect("fixture lock").clone();
         let mut matching: Vec<Value> = issues
             .values()
-            .filter(|v| jql_matches(&query.jql, v))
+            .filter(|v| jql_matches(&query.jql, v, self.zone))
             .cloned()
             .collect();
         // Deterministic ordering: fixtures must not depend on map iteration.
@@ -2134,7 +2142,7 @@ fn values_of(v: &Value, field: &str) -> Vec<Value> {
 /// Deliberately not a JQL engine: it understands `project`, `key in (...)` and
 /// `updated >=`, which is exactly what fetch builds, and matches everything else
 /// so a hand-written fixture query is never silently empty.
-fn jql_matches(jql: &str, issue: &Value) -> bool {
+fn jql_matches(jql: &str, issue: &Value, zone: chrono::FixedOffset) -> bool {
     let key = issue.get("key").and_then(Value::as_str).unwrap_or("");
     let lower = jql.to_lowercase();
 
@@ -2179,7 +2187,7 @@ fn jql_matches(jql: &str, issue: &Value) -> bool {
         let rest = jql[start + "updated >= ".len()..].trim_start();
         let quoted = rest.trim_start_matches('"');
         if let Some(end) = quoted.find('"') {
-            if let Some(since) = parse_since(&quoted[..end]) {
+            if let Some(since) = parse_since(&quoted[..end], zone) {
                 let updated = issue
                     .get("fields")
                     .and_then(|f| f.get("updated"))
@@ -2196,11 +2204,14 @@ fn jql_matches(jql: &str, issue: &Value) -> bool {
     true
 }
 
-fn parse_since(s: &str) -> Option<DateTime<Utc>> {
+/// A JQL date literal, read as a live Jira reads it: a bare wall time is in
+/// the zone of the profile asking.
+fn parse_since(s: &str, zone: chrono::FixedOffset) -> Option<DateTime<Utc>> {
     parse_timestamp(s).or_else(|| {
         chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M")
             .ok()
-            .map(|dt| dt.and_utc())
+            .and_then(|dt| dt.and_local_timezone(zone).single())
+            .map(|dt| dt.with_timezone(&Utc))
     })
 }
 
@@ -2208,20 +2219,24 @@ fn parse_since(s: &str) -> Option<DateTime<Utc>> {
 mod tests {
     use super::*;
 
+    fn utc() -> chrono::FixedOffset {
+        chrono::FixedOffset::east_opt(0).unwrap()
+    }
+
     #[test]
     fn jql_project_filter() {
         let a = json!({"key": "PROJ-1", "fields": {}});
         let b = json!({"key": "OTHER-1", "fields": {}});
-        assert!(jql_matches("project = PROJ", &a));
-        assert!(!jql_matches("project = PROJ", &b));
-        assert!(jql_matches("project = \"PROJ\" ORDER BY key", &a));
+        assert!(jql_matches("project = PROJ", &a, utc()));
+        assert!(!jql_matches("project = PROJ", &b, utc()));
+        assert!(jql_matches("project = \"PROJ\" ORDER BY key", &a, utc()));
     }
 
     #[test]
     fn jql_key_list_filter() {
         let a = json!({"key": "PROJ-1", "fields": {}});
-        assert!(jql_matches("key in (PROJ-1, PROJ-2)", &a));
-        assert!(!jql_matches("key in (PROJ-3)", &a));
+        assert!(jql_matches("key in (PROJ-1, PROJ-2)", &a, utc()));
+        assert!(!jql_matches("key in (PROJ-3)", &a, utc()));
     }
 
     #[test]
@@ -2229,8 +2244,8 @@ mod tests {
         let old = json!({"key": "PROJ-1", "fields": {"updated": "2026-01-01T00:00:00.000+0000"}});
         let new = json!({"key": "PROJ-2", "fields": {"updated": "2026-08-16T00:00:00.000+0000"}});
         let q = "project = PROJ AND updated >= \"2026-06-01 00:00\"";
-        assert!(!jql_matches(q, &old));
-        assert!(jql_matches(q, &new));
+        assert!(!jql_matches(q, &old, utc()));
+        assert!(jql_matches(q, &new, utc()));
     }
 
     #[test]
@@ -2245,6 +2260,6 @@ mod tests {
     #[test]
     fn unknown_jql_matches_everything_rather_than_nothing() {
         let a = json!({"key": "PROJ-1", "fields": {}});
-        assert!(jql_matches("labels = urgent AND cf[123] ~ x", &a));
+        assert!(jql_matches("labels = urgent AND cf[123] ~ x", &a, utc()));
     }
 }

@@ -3800,6 +3800,53 @@ fn a_field_the_edit_screen_lacks_is_refused_before_the_server_sees_it() {
     assert!(ws.read(file).contains("priority: Low"));
 }
 
+/// Jira reads a JQL date literal in the zone of the profile asking — and
+/// renders timestamps in it. The watermark went out as a UTC literal, so at
+/// UTC−8 it was read eight hours late, and an issue edited in those hours
+/// never arrived (live run F-010, server half confirmed by its probe).
+#[test]
+fn an_incremental_fetch_west_of_utc_sees_what_changed_since_the_last() {
+    let ws = Ws::new();
+    let west = chrono::FixedOffset::west_opt(8 * 3600).unwrap();
+    let rendered = |at: chrono::DateTime<chrono::Utc>| {
+        at.with_timezone(&west)
+            .format("%Y-%m-%dT%H:%M:%S%.3f%z")
+            .to_string()
+    };
+    // The "server" renders in the profile's zone and reads literals in it.
+    ws.write_fixture("profile-zone.json", serde_json::json!({"offset": "-08:00"}));
+    let path = ws.fixtures.join("issues.json");
+    let mut issues: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for issue in issues.as_array_mut().unwrap() {
+        let at = issue["fields"]["updated"]
+            .as_str()
+            .and_then(jired::api::model::parse_timestamp)
+            .unwrap();
+        issue["fields"]["updated"] = rendered(at).into();
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&issues).unwrap()).unwrap();
+
+    ws.init();
+    ws.json(&["pull"]);
+    let path = ws.fixtures.join("issues.json");
+    let mut issues: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for issue in issues.as_array_mut().unwrap() {
+        if issue["key"] == "PROJ-142" {
+            issue["fields"]["summary"] = "Edited at UTC-8".into();
+            issue["fields"]["updated"] = rendered(chrono::Utc::now()).into();
+        }
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&issues).unwrap()).unwrap();
+
+    let fetched = ws.json(&["fetch"]);
+    assert_eq!(fetched["incremental"], true, "{fetched}");
+    assert_eq!(
+        fetched["keys"],
+        serde_json::json!(["PROJ-142"]),
+        "{fetched}"
+    );
+}
+
 /// `--updated-since` reads the part of the project that changed after a time
 /// of its own choosing. It never set the incremental `since`, so the deletion
 /// sweep meant for a walk of the whole project ran after it and marked every
