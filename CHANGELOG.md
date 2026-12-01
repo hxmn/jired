@@ -8,6 +8,14 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.41.1] — 2026-12-01
+
+### Changed
+
+- Nothing in jired itself: each version pushed to `main` gets its tag again,
+  `v0.41.1` the first since `v0.39.21`, and a GitHub release whose notes are
+  its section of this file. Dependabot no longer proposes dependency updates.
+
 ## [0.41.0] — 2026-11-30
 
 ### Added
