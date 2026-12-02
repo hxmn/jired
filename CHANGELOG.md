@@ -8,6 +8,37 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.44.0] — 2026-12-02
+
+### Added
+
+- **Users and groups on the server.** `jired user show|find` looks people up
+  in the server's directory; `jired user create|edit|deactivate|activate|remove`
+  changes accounts. `jired groups` and `jired group show` list groups and who
+  is in them; `jired group create|delete|add|remove` change them. Every write
+  takes `-n`, asks before a deactivation, removal or deletion, and reads the
+  result back: a change the server answered but did not keep is exit 10. jired
+  will not deactivate or remove the account it is signed in as, take it out of
+  a group, or delete a group it is in without `--swap`. On Cloud, `user create`
+  is an invitation, and `edit`, `deactivate` and `activate` are exit 10 —
+  those accounts are changed at admin.atlassian.com.
+- **Project roles.** `jired roles` lists them and `jired role create|edit|delete`
+  changes them. With `jired config add admin.sync roles`, a pull of the whole
+  project writes `admin/roles.toml` — who holds each role in this project, as
+  `user:NAME` and `group:NAME` — which `jired status` reports and `jired push`
+  sends back as members added and removed, merged and checked as
+  `permission-scheme.toml` is. `jired push admin/roles.toml` sends it alone.
+- **Permission schemes as objects.** `jired permission-schemes` lists them,
+  marking the project's; `jired permission-scheme show` prints one;
+  `create` makes one, empty or `--copy-of` another; `edit` renames one without
+  touching its grants; `assign` gives a project another scheme, rewriting
+  `permission-scheme.toml` in the workspace's own project; `delete` removes one.
+
+### Changed
+
+- `jired config add` checks a value as `jired config set` does, for a list
+  setting with a fixed vocabulary: `admin.sync` takes only `roles`.
+
 ## [0.43.2] — 2026-12-02
 
 Nothing in jired itself changed.
