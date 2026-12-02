@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/permission-scheme-update/1",
+  "title": "jired permission-scheme edit result",
+  "description": "A permission scheme renamed or redescribed; its grants untouched",
+  "type": "object",
+  "required": [
+    "schema",
+    "dry_run",
+    "done",
+    "scheme",
+    "changes",
+    "requests"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/permission-scheme-update/1"
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "done": {
+      "type": "boolean",
+      "description": "False on a dry run, when the confirmation was declined, and when there was nothing to change"
+    },
+    "scheme": {
+      "$ref": "#/$defs/scheme"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "from": {},
+          "to": {}
+        }
+      }
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/call"
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "scheme": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "required": [
+        "method",
+        "path",
+        "body"
+      ],
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "body": {
+          "description": "null for the calls that carry none"
+        }
+      }
+    }
+  }
+}

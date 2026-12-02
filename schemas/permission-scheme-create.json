@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/permission-scheme-create/1",
+  "title": "jired permission-scheme create result",
+  "description": "A permission scheme made, empty or as a copy",
+  "type": "object",
+  "required": [
+    "schema",
+    "dry_run",
+    "done",
+    "scheme",
+    "copied_grants",
+    "requests"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/permission-scheme-create/1"
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "done": {
+      "type": "boolean",
+      "description": "False on a dry run, when the confirmation was declined, and when there was nothing to change"
+    },
+    "scheme": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/scheme"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "As read back; null on a dry run"
+    },
+    "copied_grants": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/call"
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "scheme": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "required": [
+        "method",
+        "path",
+        "body"
+      ],
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "body": {
+          "description": "null for the calls that carry none"
+        }
+      }
+    }
+  }
+}

@@ -15718,3 +15718,126 @@ fn an_account_that_may_not_read_schemes_is_exit_3() {
     let err = ws.json_err(&["permission-schemes"], 3);
     assert_eq!(err["kind"], "auth", "{err}");
 }
+
+#[test]
+fn permission_scheme_create_makes_an_empty_scheme() {
+    let ws = schemes_ws();
+    let (doc, calls) = journaled(&ws, &["permission-scheme", "create", "QA"]);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["method"], "POST");
+    assert_eq!(calls[0]["path"], "/rest/api/2/permissionscheme");
+    assert_eq!(calls[0]["body"], json!({"name": "QA"}));
+    assert_eq!(doc["scheme"]["name"], "QA");
+    validate_against("permission-scheme-create", &doc);
+    assert_eq!(scheme_names(&ws).len(), 4);
+}
+
+#[test]
+fn permission_scheme_create_copies_the_grants() {
+    let ws = schemes_ws();
+    let (doc, calls) = journaled(
+        &ws,
+        &["permission-scheme", "create", "QA", "--copy-of", "Support"],
+    );
+    let grants = calls[0]["body"]["permissions"].as_array().unwrap();
+    assert_eq!(grants.len(), 3, "{calls:?}");
+    for g in grants {
+        assert!(g.get("id").is_none(), "{g}");
+        assert!(g["holder"].get("projectRole").is_none(), "{g}");
+    }
+    assert_eq!(doc["copied_grants"], 3);
+    assert_eq!(
+        ws.json(&["permission-scheme", "show", "QA"])["grants"],
+        ws.json(&["permission-scheme", "show", "Support"])["grants"]
+    );
+}
+
+#[test]
+fn permission_scheme_create_refuses_a_name_that_exists() {
+    let ws = schemes_ws();
+    let (_, calls) = journaled_code(
+        &ws,
+        &["permission-scheme", "create", "default permission scheme"],
+        2,
+    );
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn permission_scheme_create_dry_run_sends_nothing() {
+    let ws = schemes_ws();
+    let (doc, calls) = journaled(
+        &ws,
+        &[
+            "permission-scheme",
+            "create",
+            "QA",
+            "--copy-of",
+            "10400",
+            "-n",
+        ],
+    );
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["done"], false);
+    assert_eq!(doc["scheme"], Value::Null);
+    assert_eq!(doc["requests"][0]["method"], "POST");
+    validate_against("permission-scheme-create", &doc);
+    assert_eq!(scheme_names(&ws).len(), 3);
+}
+
+#[test]
+fn permission_scheme_edit_sends_name_and_description_and_no_grants() {
+    let ws = schemes_ws();
+    let (doc, calls) = journaled(
+        &ws,
+        &["permission-scheme", "edit", "Support", "--name", "Helpdesk"],
+    );
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["method"], "PUT");
+    assert_eq!(calls[0]["path"], "/rest/api/2/permissionscheme/10400");
+    assert_eq!(
+        calls[0]["body"],
+        json!({"description": "", "name": "Helpdesk"})
+    );
+    assert_eq!(doc["scheme"]["name"], "Helpdesk");
+    validate_against("permission-scheme-update", &doc);
+    let shown = ws.json(&["permission-scheme", "show", "Helpdesk"]);
+    assert_eq!(shown["grants"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn permission_scheme_edit_with_nothing_new_sends_nothing() {
+    let ws = schemes_ws();
+    let (doc, calls) = journaled(
+        &ws,
+        &["permission-scheme", "edit", "Support", "--name", "Support"],
+    );
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["done"], false);
+}
+
+#[test]
+fn permission_scheme_edit_refuses_another_schemes_name() {
+    let ws = schemes_ws();
+    let (_, calls) = journaled_code(
+        &ws,
+        &[
+            "permission-scheme",
+            "edit",
+            "Support",
+            "--name",
+            "Default software scheme",
+        ],
+        2,
+    );
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn a_create_the_server_accepts_and_ignores_is_exit_10() {
+    let ws = schemes_ws();
+    ws.write_fixture("ignored.json", json!(["POST /rest/api/2/permissionscheme"]));
+    let (_, calls) = journaled_code(&ws, &["permission-scheme", "create", "QA"], 10);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(scheme_names(&ws).len(), 3);
+}

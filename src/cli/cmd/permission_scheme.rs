@@ -10,13 +10,15 @@
 //! The project is jired's global `--project`, resolved as every command
 //! resolves it: `assign` declares no flag of its own, which would collide.
 
+use crate::api::filter::Call;
+use crate::api::permissions as plan;
 use crate::api::{JiraApi, PermissionScheme, SchemeSummary};
-use crate::cli::cmd::session::connect;
+use crate::cli::cmd::session::{connect, say_calls};
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
 use crate::style::{self, DIM};
-use clap::{Args, Subcommand};
+use clap::{ArgGroup, Args, Subcommand};
 use serde_json::{json, Value};
 
 #[derive(Args, Debug, Clone, Default)]
@@ -26,6 +28,49 @@ pub struct PermissionSchemesArgs {}
 pub enum PermissionSchemeCmd {
     /// A scheme and its grants; the project's own without an argument
     Show(ShowArgs),
+    /// Make a scheme, empty or as a copy of another
+    Create(CreateArgs),
+    /// Rename a scheme, or change its description; its grants are left alone
+    Edit(EditArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct CreateArgs {
+    /// What the scheme is called
+    #[arg(value_name = "NAME")]
+    pub name: String,
+
+    /// What the scheme is for
+    #[arg(long, value_name = "TEXT")]
+    pub description: Option<String>,
+
+    /// Start from this scheme's grants: a name, or its id
+    #[arg(long, value_name = "SCHEME")]
+    pub copy_of: Option<String>,
+
+    /// Show the API call without sending it
+    #[arg(long, short = 'n')]
+    pub dry_run: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+#[command(group(ArgGroup::new("change").required(true).multiple(true).args(["name", "description"])))]
+pub struct EditArgs {
+    /// The scheme: a name, or its id
+    #[arg(value_name = "SCHEME")]
+    pub scheme: String,
+
+    /// Rename it
+    #[arg(long, value_name = "TEXT")]
+    pub name: Option<String>,
+
+    /// What the scheme is for; `--description ''` clears it
+    #[arg(long, value_name = "TEXT")]
+    pub description: Option<String>,
+
+    /// Show the API call without sending it
+    #[arg(long, short = 'n')]
+    pub dry_run: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -45,6 +90,8 @@ impl PermissionSchemeCmd {
 pub fn run(g: &GlobalArgs, cmd: &PermissionSchemeCmd, out: Out) -> Result<ExitCode> {
     match cmd {
         PermissionSchemeCmd::Show(args) => show(g, args, out),
+        PermissionSchemeCmd::Create(args) => create(g, args, out),
+        PermissionSchemeCmd::Edit(args) => edit(g, args, out),
     }
 }
 
@@ -181,6 +228,237 @@ fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
+/// A write the server answered and did not keep.
+fn not_kept(what: String) -> JiredError {
+    JiredError::unsupported_server(what)
+        .with_hint("the server accepted the request and kept something else; check it in Jira")
+}
+
+/// One grant as the file spells it.
+type Pair = (String, String);
+
+/// The `(permission, holder)` pairs `b` lacks that `a` has, and the reverse —
+/// both empty when the two schemes grant the same. Grant ids do not count: a
+/// copy has new ones.
+fn grants_differ(a: &PermissionScheme, b: &PermissionScheme) -> (Vec<Pair>, Vec<Pair>) {
+    let (a, b) = (grant_pairs(a), grant_pairs(b));
+    (
+        a.iter().filter(|p| !b.contains(p)).cloned().collect(),
+        b.iter().filter(|p| !a.contains(p)).cloned().collect(),
+    )
+}
+
+fn named(pairs: &[Pair]) -> String {
+    pairs
+        .iter()
+        .map(|(p, h)| format!("{p} {h}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A name another scheme has: two schemes of one name are a trap for every
+/// command that names one.
+fn refuse_taken(schemes: &[SchemeSummary], name: &str, except: Option<&str>) -> Result<()> {
+    match schemes
+        .iter()
+        .find(|s| s.name.eq_ignore_ascii_case(name) && Some(s.id.as_str()) != except)
+    {
+        Some(s) => Err(JiredError::usage(format!(
+            "permission scheme \"{}\" already exists (id {})",
+            s.name, s.id
+        ))
+        .with_detail("scheme", s.id.clone())),
+        None => Ok(()),
+    }
+}
+
+// ---- create ----------------------------------------------------------------
+
+fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
+    let s = connect(g, out)?;
+    let client = s.client.as_ref();
+    let schemes = all(client)?;
+    refuse_taken(&schemes, &args.name, None)?;
+    let source = match &args.copy_of {
+        Some(arg) => {
+            let found = resolve(&schemes, arg)?;
+            Some(crate::api::block_on(
+                client.permission_scheme_by_id(&found.id),
+            )?)
+        }
+        None => None,
+    };
+    let grants: Vec<Value> = source
+        .as_ref()
+        .and_then(|s| s.raw.get("permissions"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let description = args.description.as_deref();
+    let call = plan::create_scheme(client.deployment(), &args.name, description, &grants);
+    let doc = |scheme: Value, done: bool| {
+        json!({
+            "dry_run": args.dry_run,
+            "done": done,
+            "scheme": scheme,
+            "copied_grants": grants.len(),
+            "requests": [&call],
+        })
+    };
+    if args.dry_run {
+        say_calls(std::slice::from_ref(&call), out)?;
+        out.emit("permission-scheme-create", &doc(Value::Null, false));
+        return Ok(ExitCode::Success);
+    }
+    crate::api::block_on(client.create_permission_scheme(&args.name, description, &grants))?;
+    let made = all(client)?
+        .into_iter()
+        .find(|s| s.name == args.name)
+        .ok_or_else(|| {
+            not_kept(format!(
+                "the server accepted permission scheme \"{}\" but it is not there",
+                args.name
+            ))
+        })?;
+    if let Some(source) = &source {
+        let copy = crate::api::block_on(client.permission_scheme_by_id(&made.id))?;
+        let (missing, extra) = grants_differ(source, &copy);
+        if !missing.is_empty() || !extra.is_empty() {
+            return Err(not_kept(format!(
+                "permission scheme \"{}\" (id {}) was made, but not as a copy of \"{}\": \
+                 missing {}; extra {}",
+                made.name,
+                made.id,
+                source.name,
+                if missing.is_empty() {
+                    "nothing".into()
+                } else {
+                    named(&missing)
+                },
+                if extra.is_empty() {
+                    "nothing".into()
+                } else {
+                    named(&extra)
+                },
+            )));
+        }
+    }
+    out.say(match &source {
+        Some(src) => format!(
+            "created permission scheme \"{}\" (id {}), a copy of \"{}\" with {} grant(s)",
+            made.name,
+            made.id,
+            src.name,
+            grants.len()
+        ),
+        None => format!(
+            "created permission scheme \"{}\" (id {})",
+            made.name, made.id
+        ),
+    });
+    out.emit("permission-scheme-create", &doc(scheme_doc(&made), true));
+    Ok(ExitCode::Success)
+}
+
+// ---- edit ------------------------------------------------------------------
+
+fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
+    let s = connect(g, out)?;
+    let client = s.client.as_ref();
+    let schemes = all(client)?;
+    let found = resolve(&schemes, &args.scheme)?;
+    let before = crate::api::block_on(client.permission_scheme_by_id(&found.id))?;
+
+    let name = args.name.as_deref().filter(|n| *n != before.name);
+    // A description is cleared by sending it empty, and read back as none.
+    let wanted = args
+        .description
+        .as_deref()
+        .map(|d| Some(d).filter(|d| !d.is_empty()));
+    let description = wanted.filter(|d| *d != before.description.as_deref());
+    if let Some(n) = name {
+        refuse_taken(&schemes, n, Some(&before.id))?;
+    }
+    let mut changes = Vec::new();
+    if let Some(n) = name {
+        changes.push(json!({ "field": "name", "from": before.name, "to": n }));
+    }
+    if let Some(d) = description {
+        changes.push(json!({ "field": "description", "from": before.description, "to": d }));
+    }
+    let doc = |scheme: &SchemeSummary, done: bool, requests: &[Call]| {
+        json!({
+            "dry_run": args.dry_run,
+            "done": done,
+            "scheme": scheme_doc(scheme),
+            "changes": changes,
+            "requests": requests,
+        })
+    };
+    if changes.is_empty() {
+        out.say(format!(
+            "nothing to change: \"{}\" already has those values",
+            before.name
+        ));
+        out.emit("permission-scheme-update", &doc(&found, false, &[]));
+        return Ok(ExitCode::Success);
+    }
+    let new_name = name.unwrap_or(&before.name);
+    let new_description = description.unwrap_or(before.description.as_deref());
+    let call = plan::update_scheme(client.deployment(), &before.id, new_name, new_description);
+    if args.dry_run {
+        say_calls(std::slice::from_ref(&call), out)?;
+        out.emit(
+            "permission-scheme-update",
+            &doc(&found, false, std::slice::from_ref(&call)),
+        );
+        return Ok(ExitCode::Success);
+    }
+    crate::api::block_on(client.update_permission_scheme(&before.id, new_name, new_description))?;
+    let after = crate::api::block_on(client.permission_scheme_by_id(&before.id))?;
+    if after.name != new_name || after.description.as_deref() != new_description {
+        return Err(not_kept(format!(
+            "the server accepted the change to permission scheme {} but holds \"{}\" ({:?})",
+            before.id, after.name, after.description
+        )));
+    }
+    // The reason the body never carries grants: were one sent, every grant
+    // the scheme had would be replaced. Checked, not assumed.
+    let (lost, gained) = grants_differ(&before, &after);
+    if !lost.is_empty() || !gained.is_empty() {
+        return Err(JiredError::unsupported_server(format!(
+            "permission scheme {} changed its grants when only its name was sent: lost {}; \
+             gained {}",
+            before.id,
+            if lost.is_empty() {
+                "nothing".into()
+            } else {
+                named(&lost)
+            },
+            if gained.is_empty() {
+                "nothing".into()
+            } else {
+                named(&gained)
+            },
+        ))
+        .with_hint("check the scheme in Jira at once: projects that use it are affected"));
+    }
+    for c in &changes {
+        out.say(format!(
+            "permission scheme {}: {} {} → {}",
+            before.id,
+            c["field"].as_str().unwrap_or_default(),
+            c["from"].as_str().unwrap_or("(none)"),
+            c["to"].as_str().unwrap_or("(none)"),
+        ));
+    }
+    out.emit(
+        "permission-scheme-update",
+        &doc(&summary_of(&after), true, std::slice::from_ref(&call)),
+    );
+    Ok(ExitCode::Success)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,5 +507,37 @@ mod tests {
                 .contains("jired permission-schemes"),
             "{err:?}"
         );
+    }
+
+    fn scheme(grants: &[(&str, &str, &str)]) -> PermissionScheme {
+        let v = json!({
+            "id": 1, "name": "S",
+            "permissions": grants.iter().map(|(id, p, g)| json!({
+                "id": id, "permission": p,
+                "holder": {"type": "group", "parameter": g, "group": {"name": g}}
+            })).collect::<Vec<_>>()
+        });
+        crate::api::permissions::scheme_from_json(&v).unwrap()
+    }
+
+    #[test]
+    fn schemes_whose_grant_ids_differ_grant_the_same() {
+        let a = scheme(&[("1", "BROWSE_PROJECTS", "qa")]);
+        let b = scheme(&[("99", "BROWSE_PROJECTS", "qa")]);
+        assert_eq!(grants_differ(&a, &b), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_missing_grant_is_named_and_a_wiped_scheme_names_them_all() {
+        let a = scheme(&[("1", "BROWSE_PROJECTS", "qa"), ("2", "CREATE_ISSUES", "qa")]);
+        let b = scheme(&[("3", "BROWSE_PROJECTS", "qa")]);
+        let (missing, extra) = grants_differ(&a, &b);
+        assert_eq!(
+            missing,
+            [("CREATE_ISSUES".to_string(), "group:qa".to_string())]
+        );
+        assert!(extra.is_empty());
+        let wiped = scheme(&[]);
+        assert_eq!(grants_differ(&a, &wiped).0.len(), 2);
     }
 }
