@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html><head><title>Screens - DC - Jira</title>
+<script type="text/javascript">
+  // Not markup: a class name inside a string must not be read as a row.
+  var rowClass = "<tr class=\"project-config-screens-screen\">";
+</script>
+</head><body>
+<!-- Written by hand from the markup a Data Center 10.7.4 serves, with invented values. -->
+<ul class="aui-nav">
+  <li><a id="view_project_summary" href="/jira/plugins/servlet/project-config/DC/summary">Summary</a></li>
+  <li><a id="view_project_screens" href="/jira/plugins/servlet/project-config/DC/screens">Screens</a></li>
+</ul>
+<div id="project-config-panel-screens" class="project-config-panel">
+  <div class="aui-page-header project-config-panel-header"><div class="aui-page-header-actions">
+    <div id="project-config-tab-actions-list" class="aui-dropdown2  aui-style-default" role="menu" hidden><ul>
+      <li><a id="project-config-screens-scheme-edit" class="aui-list-item-link" data-id="10300" href="/jira/secure/admin/ConfigureIssueTypeScreenScheme.jspa?id=10300">Edit screens</a></li>
+      <li><a id="project-config-screens-scheme-change" class="aui-list-item-link" data-id="10200" href="/jira/secure/project/SelectIssueTypeScreenScheme!default.jspa?projectId=10200">Use a different scheme</a></li>
+    </ul></div></div>
+    <div class="aui-message aui-message-info">The project uses
+      <h4 id="project-config-scheme-name" class="project-config-scheme-name" title="">DC: Issue Type Screen Scheme</h4></div></div>
+  <div id="project-config-screens-10200"
+       class="project-config-scheme-item project-config-webpanel project-config-screenScheme collapsed">
+    <div class="project-config-scheme-item-header">
+      <h3>
+        <span class="project-config-icon24-screen project-config-toggle"></span>
+        <span class="project-config-screenscheme-name project-config-scheme-item-name project-config-toggle"
+              title="">DC: Default Screen Scheme</span>
+        <span class="aui-lozenge status-default">Default</span>
+      </h3>
+      <input class="project-config-screens-field-screen-scheme-id" type="hidden" value="10200"/>
+    </div>
+    <div class="project-config-scheme-item-content project-config-screens-association project-config-split-panel">
+      <div class="project-config-split-panel-nav project-config-screens-issuetypes">
+        <ul class="project-config-list project-config-itemlist">
+          <li><span class="project-config-list-label">
+            <img class="project-config-icon project-config-icon-issuetype" alt="" height="16" src="/jira/secure/viewavatar?size=xsmall&amp;avatarId=10315&amp;avatarType=issuetype" title="Story" width="16" />
+            <span class="project-config-issuetype-name"
+                  title="Story">Story</span>
+            <span class="project-config-list-default aui-lozenge">Default</span>
+          </span></li>
+          <li><span class="project-config-list-label">
+            <img class="project-config-icon project-config-icon-issuetype" alt="" height="16" src="/jira/secure/viewavatar?size=xsmall&amp;avatarId=10315&amp;avatarType=issuetype" title="Task" width="16" />
+            <span class="project-config-issuetype-name"
+                  title="Task">Task</span>
+          </span></li>
+        </ul>
+      </div>
+      <div class="project-config-split-panel-content project-config-screens-definition">
+        <table class="aui project-config-datatable"><tbody>
+          <tr class="project-config-screens-screen">
+            <td class="project-config-screens-screen-operation">Create Issue</td>
+            <td class="project-config-screens-screen-name">
+              <input class="project-config-screens-field-screen-id" type="hidden"
+                     value="10100"/>
+              <a href="/jira/plugins/servlet/project-config/DC/screens/10100"
+                 class="project-config-screen" data-operation-id="0">
+                <span class="icon-default aui-icon aui-icon-small aui-iconfont-admin-jira-screens"></span>DC Default Issue Screen</a>
+            </td>
+          </tr>
+          <tr class="project-config-screens-screen">
+            <td class="project-config-screens-screen-operation">Edit Issue</td>
+            <td class="project-config-screens-screen-name">
+              <input class="project-config-screens-field-screen-id" type="hidden"
+                     value="10100"/>
+              <a href="/jira/plugins/servlet/project-config/DC/screens/10100"
+                 class="project-config-screen" data-operation-id="1">
+                <span class="icon-default aui-icon aui-icon-small aui-iconfont-admin-jira-screens"></span>DC Default Issue Screen</a>
+            </td>
+          </tr>
+          <tr class="project-config-screens-screen">
+            <td class="project-config-screens-screen-operation">View Issue</td>
+            <td class="project-config-screens-screen-name">
+              <input class="project-config-screens-field-screen-id" type="hidden"
+                     value="10100"/>
+              <a href="/jira/plugins/servlet/project-config/DC/screens/10100"
+                 class="project-config-screen" data-operation-id="2">
+                <span class="icon-default aui-icon aui-icon-small aui-iconfont-admin-jira-screens"></span>DC Default Issue Screen</a>
+            </td>
+          </tr>
+        </tbody></table>
+      </div>
+    </div>
+  </div>
+  <div id="project-config-screens-10201"
+       class="project-config-scheme-item project-config-webpanel project-config-screenScheme collapsed">
+    <div class="project-config-scheme-item-header">
+      <h3>
+        <span class="project-config-icon24-screen project-config-toggle"></span>
+        <span class="project-config-screenscheme-name project-config-scheme-item-name project-config-toggle"
+              title="">DC: Bug Screen Scheme</span>
+      </h3>
+      <input class="project-config-screens-field-screen-scheme-id" type="hidden" value="10201"/>
+    </div>
+    <div class="project-config-scheme-item-content project-config-screens-association project-config-split-panel">
+      <div class="project-config-split-panel-nav project-config-screens-issuetypes">
+        <ul class="project-config-list project-config-itemlist">
+          <li><span class="project-config-list-label">
+            <img class="project-config-icon project-config-icon-issuetype" alt="" height="16" src="/jira/secure/viewavatar?size=xsmall&amp;avatarId=10315&amp;avatarType=issuetype" title="Bug" width="16" />
+            <span class="project-config-issuetype-name"
+                  title="Bug">Bug</span>
+          </span></li>
+        </ul>
+      </div>
+      <div class="project-config-split-panel-content project-config-screens-definition">
+        <table class="aui project-config-datatable"><tbody>
+          <tr class="project-config-screens-screen">
+            <td class="project-config-screens-screen-operation">Create Issue</td>
+            <td class="project-config-screens-screen-name">
+              <input class="project-config-screens-field-screen-id" type="hidden"
+                     value="10101"/>
+              <a href="/jira/plugins/servlet/project-config/DC/screens/10101"
+                 class="project-config-screen" data-operation-id="0">
+                <span class="icon-default aui-icon aui-icon-small aui-iconfont-admin-jira-screens"></span>DC Bug Create Screen</a>
+            </td>
+          </tr>
+          <tr class="project-config-screens-screen">
+            <td class="project-config-screens-screen-operation">Edit Issue</td>
+            <td class="project-config-screens-screen-name">
+              <input class="project-config-screens-field-screen-id" type="hidden"
+                     value="10100"/>
+              <a href="/jira/plugins/servlet/project-config/DC/screens/10100"
+                 class="project-config-screen" data-operation-id="1">
+                <span class="icon-default aui-icon aui-icon-small aui-iconfont-admin-jira-screens"></span>DC Default Issue Screen</a>
+            </td>
+          </tr>
+          <tr class="project-config-screens-screen">
+            <td class="project-config-screens-screen-operation">View Issue</td>
+            <td class="project-config-screens-screen-name">
+              <input class="project-config-screens-field-screen-id" type="hidden"
+                     value="10100"/>
+              <a href="/jira/plugins/servlet/project-config/DC/screens/10100"
+                 class="project-config-screen" data-operation-id="2">
+                <span class="icon-default aui-icon aui-icon-small aui-iconfont-admin-jira-screens"></span>DC Default Issue Screen</a>
+            </td>
+          </tr>
+        </tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+</body></html>

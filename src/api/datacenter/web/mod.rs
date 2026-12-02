@@ -17,6 +17,8 @@
 //! This holds the markup half — finding a form, reading its controls, pulling
 //! text out of a page. The requests are [`crate::api::http::HttpClient`]'s.
 
+pub(crate) mod project_screens;
+
 /// One HTML form, as the page declared it.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Form {

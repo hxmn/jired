@@ -234,7 +234,7 @@ fn the_route_ids_match_the_servers_own_names() {
     }
 }
 
-/// The three things jired reaches that the REST API does not offer are listed
+/// The four things jired reaches that the REST API does not offer are listed
 /// in `routes::OUTSIDE_THE_SPEC` with a reason each. This checks the list is
 /// honest: none of them is a route, and none has quietly become one.
 #[test]
@@ -244,8 +244,9 @@ fn what_jired_reaches_outside_the_rest_api_is_listed_and_absent_from_it() {
 
     assert_eq!(
         routes::OUTSIDE_THE_SPEC.len(),
-        3,
-        "the wizard, the attachment bytes, and the description itself"
+        4,
+        "the wizard, the attachment bytes, the project settings page, and the \
+         description itself"
     );
 
     for (path, why) in routes::OUTSIDE_THE_SPEC {

@@ -12,6 +12,7 @@ pub use crate::value::{
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Myself {
@@ -617,6 +618,65 @@ pub enum AdminPage {
     WebSudo,
     /// It sent the request to a login or session-timeout page.
     Bounced,
+}
+
+/// Something the server names by an id and a name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedId {
+    pub id: String,
+    pub name: String,
+}
+
+/// One screen scheme a project uses: which issue types it serves, and the
+/// screen it gives each operation, by id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenSchemeUse {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
+    pub issue_types: Vec<String>,
+    pub create: String,
+    pub edit: String,
+    pub view: String,
+}
+
+/// Which screens a project uses, for which issue types and operations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenWiring {
+    /// The issue type screen scheme.
+    pub scheme: NamedId,
+    pub screen_schemes: Vec<ScreenSchemeUse>,
+    /// Screen id → name, for every screen the schemes reach.
+    pub screen_names: BTreeMap<String, String>,
+}
+
+/// One screen: its tabs in order, each with its fields in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Screen {
+    pub id: String,
+    pub name: String,
+    pub tabs: Vec<ScreenTab>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenTab {
+    pub id: String,
+    pub name: String,
+    pub fields: Vec<ScreenField>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenField {
+    pub id: String,
+    pub name: Option<String>,
+}
+
+/// Everything about a project's screens a pull writes: the snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectScreens {
+    pub scheme: NamedId,
+    pub screen_schemes: Vec<ScreenSchemeUse>,
+    pub screens: Vec<Screen>,
 }
 
 /// One user as the directory holds them.

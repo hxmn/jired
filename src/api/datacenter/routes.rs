@@ -987,6 +987,11 @@ pub const OUTSIDE_THE_SPEC: &[(&str, &str)] = &[
          `GET attachment/{id}` returns metadata only",
     ),
     (
+        "/plugins/servlet/project-config/",
+        "which screens a project uses: the project settings page, since no REST \
+         route says",
+    ),
+    (
         "/rest/api/2/application.wadl",
         "the description itself: an extended resource the simplified WADL \
          Jersey serves by default leaves out",
