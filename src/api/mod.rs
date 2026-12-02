@@ -9,6 +9,7 @@ pub mod client;
 pub mod cloud;
 pub mod custom;
 pub mod datacenter;
+pub mod directory;
 pub mod filter;
 #[cfg(feature = "fixtures")]
 pub mod fixture;
@@ -24,8 +25,8 @@ pub mod tls;
 pub mod wire;
 
 pub use client::{
-    Agile, ApiSpec, FieldSet, Filters, Issues, JiraApi, Permissions, Projects, SearchPage,
-    SearchQuery, Server, SpecModule, UserScope, Users,
+    Agile, ApiSpec, Directory, FieldSet, Filters, Issues, JiraApi, Permissions, Projects,
+    SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
 };
 pub use http::TlsOptions;
 pub use model::*;

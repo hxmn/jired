@@ -14,15 +14,15 @@
 //! [`crate::api::cloud`].
 
 use crate::api::client::{
-    Agile, ApiSpec, FieldSet, Filters, Issues, Permissions, Projects, SearchPage, SearchQuery,
-    Server, SpecModule, UserScope, Users,
+    Agile, ApiSpec, Directory, FieldSet, Filters, Issues, Permissions, Projects, SearchPage,
+    SearchQuery, Server, SpecModule, UserScope, Users,
 };
 use crate::api::datacenter::routes::{self, Module, Route};
 use crate::api::http::HttpClient;
 use crate::api::model::*;
 use crate::api::normalize::{self, FieldMap};
 use crate::api::wire;
-use crate::api::{filter, permissions, Deployment, Markup};
+use crate::api::{directory, filter, permissions, Deployment, Markup};
 use crate::error::{JiredError, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -1492,6 +1492,99 @@ impl Permissions for Rest {
         ))
         .await?;
         Ok(())
+    }
+}
+
+#[async_trait]
+impl Directory for Rest {
+    /// A user who does not exist is an answer, not an error: the 404 says so.
+    async fn user(&self, id: &str) -> Result<Option<DirectoryUser>> {
+        let url = match self.deployment {
+            Deployment::DataCenter => self.url(
+                &routes::GET_USER,
+                &[],
+                &[("username", id), ("expand", directory::USER_EXPAND)],
+            ),
+            Deployment::Cloud => self.url(
+                &crate::api::cloud::GET_USER,
+                &[],
+                &[("accountId", id), ("expand", directory::USER_EXPAND)],
+            ),
+        };
+        match self.http.get_json(&url).await {
+            Ok(v) => Ok(directory::user_from_json(&v)),
+            Err(e) if e.details.get("status").and_then(Value::as_u64) == Some(404) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn find_users(&self, text: &str, limit: usize) -> Result<Vec<DirectoryUser>> {
+        let max = limit.to_string();
+        let url = match self.deployment {
+            // Inactive accounts are asked for as well: an administrator looking
+            // someone up may be about to reactivate them.
+            Deployment::DataCenter => self.url(
+                &routes::FIND_USERS,
+                &[],
+                &[
+                    ("username", text),
+                    ("maxResults", &max),
+                    ("includeInactive", "true"),
+                ],
+            ),
+            Deployment::Cloud => self.url(
+                &crate::api::cloud::FIND_USERS,
+                &[],
+                &[("query", text), ("maxResults", &max)],
+            ),
+        };
+        let v = self.http.get_json(&url).await?;
+        let mut users = directory::users_from_json(&v);
+        users.truncate(limit);
+        Ok(users)
+    }
+
+    async fn groups(&self, text: &str) -> Result<Vec<GroupRef>> {
+        let v = self
+            .get(
+                &routes::FIND_GROUPS,
+                &[],
+                &[("query", text), ("maxResults", "1000")],
+            )
+            .await?;
+        Ok(permissions::groups_from_json(&v))
+    }
+
+    async fn group_members(
+        &self,
+        group: &GroupRef,
+        start: usize,
+        limit: usize,
+    ) -> Result<GroupPage> {
+        let (start, max) = (start.to_string(), limit.to_string());
+        // Cloud prefers the id, since its group names need not be unique.
+        let (route, by) = match (self.deployment, group.id.as_deref()) {
+            (Deployment::Cloud, Some(id)) => (&crate::api::cloud::GROUP_MEMBERS, ("groupId", id)),
+            (Deployment::Cloud, None) => (
+                &crate::api::cloud::GROUP_MEMBERS,
+                ("groupname", group.name.as_str()),
+            ),
+            (Deployment::DataCenter, _) => {
+                (&routes::GROUP_MEMBERS, ("groupname", group.name.as_str()))
+            }
+        };
+        let url = self.url(
+            route,
+            &[],
+            &[
+                by,
+                ("includeInactiveUsers", "true"),
+                ("startAt", &start),
+                ("maxResults", &max),
+            ],
+        );
+        let v = self.http.get_json(&url).await?;
+        Ok(directory::group_page_from_json(&v))
     }
 }
 

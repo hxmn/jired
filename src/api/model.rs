@@ -528,6 +528,28 @@ pub struct GroupRef {
     pub id: Option<String>,
 }
 
+/// One user as the directory holds them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DirectoryUser {
+    /// What the deployment names a person by: a username, or an account id.
+    pub id: String,
+    /// Data Center's user key (`JIRAUSER10101`); Cloud has none.
+    pub key: Option<String>,
+    pub display_name: String,
+    pub email: Option<String>,
+    pub active: bool,
+    /// Filled only by a lookup of one user, which is the one read that says.
+    pub groups: Vec<String>,
+    pub application_roles: Vec<String>,
+}
+
+/// One page of a group's members, and how many there are in all.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupPage {
+    pub members: Vec<DirectoryUser>,
+    pub total: usize,
+}
+
 /// A user as a `user` holder needs them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HolderUser {

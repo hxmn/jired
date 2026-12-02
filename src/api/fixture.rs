@@ -9,8 +9,8 @@
 //! Set `JIRED_FIXTURES=<dir>` to activate it for any command.
 
 use crate::api::client::{
-    Agile, ApiSpec, Filters, Issues, Permissions, Projects, SearchPage, SearchQuery, Server,
-    SpecModule, UserScope, Users,
+    Agile, ApiSpec, Directory, Filters, Issues, Permissions, Projects, SearchPage, SearchQuery,
+    Server, SpecModule, UserScope, Users,
 };
 use crate::api::model::*;
 use crate::api::normalize::{self, FieldMap};
@@ -1970,9 +1970,24 @@ fn scheme_refused(file: &str) -> JiredError {
 }
 
 impl FixtureClient {
-    /// The groups on record, written as names (Data Center) or as `{name, id}`
-    /// (Cloud).
+    /// The groups on record: the directory's, when this recording has one, so
+    /// that the group commands and the permission scheme see the same groups;
+    /// otherwise `groups.json`, written as names (Data Center) or as
+    /// `{name, id}` (Cloud).
     fn stored_groups(&self) -> Vec<GroupRef> {
+        if let Some(dir) = read_json(&self.dir, "directory.json") {
+            return dir["groups"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|g| {
+                    Some(GroupRef {
+                        name: g.get("name")?.as_str()?.to_string(),
+                        id: g.get("id").and_then(Value::as_str).map(str::to_string),
+                    })
+                })
+                .collect();
+        }
         read_json(&self.dir, "groups.json")
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default()
@@ -2232,6 +2247,143 @@ fn parse_since(s: &str, zone: chrono::FixedOffset) -> Option<DateTime<Utc>> {
             .and_then(|dt| dt.and_local_timezone(zone).single())
             .map(|dt| dt.with_timezone(&Utc))
     })
+}
+
+/// What a recording without `directory.json` answers: the account may not
+/// browse users and groups. The shared fixtures record none, so every test that
+/// does not ask for the directory sees the refusal most accounts get.
+fn directory_refused() -> JiredError {
+    JiredError::auth("this account may not browse users and groups")
+        .with_detail("status", 403)
+        .with_hint(FIXTURE_HINT)
+}
+
+impl FixtureClient {
+    fn stored_directory(&self) -> Result<Value> {
+        read_json(&self.dir, "directory.json").ok_or_else(directory_refused)
+    }
+
+    /// A user of `directory.json` as the server would describe them; their
+    /// groups only when `with_groups`, as only a lookup of one user says.
+    fn directory_user(dir: &Value, u: &Value, with_groups: bool) -> Option<DirectoryUser> {
+        let field = |name: &str| u.get(name).and_then(Value::as_str).map(str::to_string);
+        let id = field("id")?;
+        let groups = if with_groups {
+            dir["groups"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|g| {
+                    g["members"]
+                        .as_array()
+                        .is_some_and(|m| m.iter().any(|m| m.as_str() == Some(id.as_str())))
+                })
+                .filter_map(|g| g["name"].as_str().map(str::to_string))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let application_roles = if with_groups {
+            u["application_roles"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.as_str().map(str::to_string))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Some(DirectoryUser {
+            display_name: field("display_name").unwrap_or_else(|| id.clone()),
+            key: field("key"),
+            email: field("email"),
+            active: u["active"].as_bool().unwrap_or(true),
+            groups,
+            application_roles,
+            id,
+        })
+    }
+}
+
+#[async_trait]
+impl Directory for FixtureClient {
+    async fn user(&self, id: &str) -> Result<Option<DirectoryUser>> {
+        let dir = self.stored_directory()?;
+        Ok(dir["users"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|u| u["id"].as_str() == Some(id))
+            .and_then(|u| Self::directory_user(&dir, u, true)))
+    }
+
+    async fn find_users(&self, text: &str, limit: usize) -> Result<Vec<DirectoryUser>> {
+        let dir = self.stored_directory()?;
+        let needle = text.to_lowercase();
+        Ok(dir["users"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|u| Self::directory_user(&dir, u, false))
+            .filter(|u| {
+                [Some(&u.id), Some(&u.display_name), u.email.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|f| f.to_lowercase().contains(&needle))
+            })
+            .take(limit)
+            .collect())
+    }
+
+    async fn groups(&self, text: &str) -> Result<Vec<GroupRef>> {
+        self.stored_directory()?;
+        let needle = text.to_lowercase();
+        Ok(self
+            .stored_groups()
+            .into_iter()
+            .filter(|g| g.name.to_lowercase().contains(&needle))
+            .collect())
+    }
+
+    async fn group_members(
+        &self,
+        group: &GroupRef,
+        start: usize,
+        limit: usize,
+    ) -> Result<GroupPage> {
+        let dir = self.stored_directory()?;
+        let found = dir["groups"].as_array().into_iter().flatten().find(|g| {
+            match (self.deployment, group.id.as_deref()) {
+                (Deployment::Cloud, Some(id)) => g["id"].as_str() == Some(id),
+                _ => g["name"]
+                    .as_str()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&group.name)),
+            }
+        });
+        let Some(found) = found else {
+            return Err(
+                JiredError::usage(format!("no group named `{}`", group.name))
+                    .with_detail("status", 404),
+            );
+        };
+        let members: Vec<DirectoryUser> = found["members"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|id| {
+                dir["users"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|u| u["id"] == *id)
+            })
+            .filter_map(|u| Self::directory_user(&dir, u, false))
+            .collect();
+        Ok(GroupPage {
+            total: members.len(),
+            members: members.into_iter().skip(start).take(limit).collect(),
+        })
+    }
 }
 
 #[cfg(test)]

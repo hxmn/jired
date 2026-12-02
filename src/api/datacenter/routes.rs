@@ -297,6 +297,7 @@ route!(
     "username",
     "key",
     "includeDeleted",
+    "expand",
 );
 
 route!(
@@ -316,6 +317,26 @@ route!(
     "DELETE",
     Api,
     "permissionscheme/{schemeId}/permission/{permissionId}",
+);
+
+// ---- The directory: users and groups ----------------------------------------
+//
+// What an administrator reads and changes about people and groups. A user is
+// named by username here and by account id on Cloud; a group by its name here
+// and by its id on Cloud, where names can repeat.
+
+route!(
+    /// One page of a group's members. Inactive accounts are asked for: an
+    /// administrator looking at a group wants to see who is still in it.
+    GROUP_MEMBERS,
+    "getUsersFromGroup",
+    "GET",
+    Api,
+    "group/member",
+    "groupname",
+    "includeInactiveUsers",
+    "startAt",
+    "maxResults",
 );
 
 route!(
@@ -696,6 +717,7 @@ pub const ALL: &[&Route] = &[
     &GET_USER,
     &CREATE_PERMISSION_GRANT,
     &DELETE_PERMISSION_GRANT,
+    &GROUP_MEMBERS,
     &SEARCH,
     &GET_ISSUE,
     &EDIT_ISSUE,
@@ -851,6 +873,7 @@ mod tests {
             "findGroups",
             "createPermissionGrant",
             "deletePermissionSchemeEntity",
+            "getUsersFromGroup",
             "searchUsingSearchRequest",
             "getIssue",
             "editIssue",
@@ -893,7 +916,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 62, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 63, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).

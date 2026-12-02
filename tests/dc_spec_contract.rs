@@ -34,9 +34,14 @@ const RECORDED: &str = "10.7.4";
 /// which fields a transition demands; without it a transition that requires a
 /// resolution looks like one that does not.
 ///
+/// `expand=groups,applicationRoles` on `user` is the other: without it the
+/// answer says nothing of a user's groups, and a 10.7.4 honours it (seen
+/// 2026-12-02) without declaring it.
+///
 /// Each entry is checked to be genuinely undeclared, so an allowlist cannot
 /// outlive the reason it was written.
-const UNDECLARED_BUT_HONOURED: &[(&str, &str)] = &[("getTransitions", "expand")];
+const UNDECLARED_BUT_HONOURED: &[(&str, &str)] =
+    &[("getTransitions", "expand"), ("getUser", "expand")];
 
 /// One method, as the description declares it.
 struct Declared {
@@ -189,10 +194,14 @@ fn every_allowed_exception_is_still_an_exception() {
     let agile = declared(Module::Agile);
 
     for (id, param) in UNDECLARED_BUT_HONOURED {
+        // By id *and* parameter: `getUser` is the id of `myself` as well as of
+        // `user`, and only one of the two takes `expand`.
         let route = routes::ALL
             .iter()
-            .find(|r| r.id == *id)
-            .unwrap_or_else(|| panic!("{id} is allowlisted but is not a route"));
+            .find(|r| r.id == *id && r.query.contains(param))
+            .unwrap_or_else(|| {
+                panic!("{id} is allowlisted for `{param}` but no route of that id lists it")
+            });
         let spec = match route.module {
             Module::Api => &api,
             Module::Agile => &agile,
@@ -202,10 +211,6 @@ fn every_allowed_exception_is_still_an_exception() {
             !found.query.contains(*param),
             "{id}: Jira {RECORDED} now declares `{param}`; drop it from \
              UNDECLARED_BUT_HONOURED and let the ordinary check cover it"
-        );
-        assert!(
-            route.query.contains(param),
-            "{id}: `{param}` is allowlisted but the route does not list it"
         );
     }
 }

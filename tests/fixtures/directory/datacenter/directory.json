@@ -1,0 +1,12 @@
+{
+  "users": [
+    {"id": "ilya", "key": "JIRAUSER10100", "display_name": "Ilya A", "email": "ilya@corp.example", "active": true, "application_roles": ["Jira Software"]},
+    {"id": "jane", "key": "JIRAUSER10101", "display_name": "Jane D", "email": "jane@corp.example", "active": true, "application_roles": ["Jira Software"]},
+    {"id": "omar", "key": "JIRAUSER10102", "display_name": "Omar K", "email": "omar@corp.example", "active": false, "application_roles": []}
+  ],
+  "groups": [
+    {"name": "dc-ops", "id": null, "members": ["jane", "ilya"]},
+    {"name": "jira-administrators", "id": null, "members": ["ilya"]},
+    {"name": "qa", "id": null, "members": []}
+  ]
+}

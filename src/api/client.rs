@@ -404,14 +404,42 @@ pub trait Permissions: Send + Sync {
     async fn delete_permission_grant(&self, scheme_id: &str, grant_id: &str) -> Result<()>;
 }
 
+/// The user directory: people and groups, as an administrator sees them.
+#[async_trait]
+pub trait Directory: Send + Sync {
+    /// One user with their groups, or `None` when there is no such user.
+    async fn user(&self, id: &str) -> Result<Option<DirectoryUser>>;
+
+    /// Users whose name, username or email matches, at most `limit`.
+    async fn find_users(&self, text: &str, limit: usize) -> Result<Vec<DirectoryUser>>;
+
+    /// Groups whose name contains `text`; every group when it is empty.
+    async fn groups(&self, text: &str) -> Result<Vec<GroupRef>>;
+
+    /// One page of a group's members, inactive ones included.
+    async fn group_members(
+        &self,
+        group: &GroupRef,
+        start: usize,
+        limit: usize,
+    ) -> Result<GroupPage>;
+}
+
 /// All of Jira, as the engine holds it.
 ///
 /// Split into the parts above so a function that needs one can say so, and a
 /// double written for a test covers only the part its subject uses; anything
 /// that implements every part is a `JiraApi`, with nothing more to write.
-pub trait JiraApi: Server + Users + Issues + Agile + Projects + Filters + Permissions {}
+pub trait JiraApi:
+    Server + Users + Issues + Agile + Projects + Filters + Permissions + Directory
+{
+}
 
-impl<T: Server + Users + Issues + Agile + Projects + Filters + Permissions + ?Sized> JiraApi for T {}
+impl<
+        T: Server + Users + Issues + Agile + Projects + Filters + Permissions + Directory + ?Sized,
+    > JiraApi for T
+{
+}
 
 /// Walk every page of a search, respecting both pagination styles.
 ///

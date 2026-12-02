@@ -1,0 +1,12 @@
+{
+  "users": [
+    {"id": "5b10a2ilya", "key": null, "display_name": "Ilya A", "email": "ilya@example.com", "active": true, "application_roles": ["Jira Software"]},
+    {"id": "5b1af9jane", "key": null, "display_name": "Jane D", "email": "jane@example.com", "active": true, "application_roles": ["Jira Software"]},
+    {"id": "5b2c41omar", "key": null, "display_name": "Omar K", "email": "omar@example.com", "active": false, "application_roles": []}
+  ],
+  "groups": [
+    {"name": "dc-ops", "id": "276f955c-63d7-42c8-9520-92d01dca0625", "members": ["5b1af9jane", "5b10a2ilya"]},
+    {"name": "jira-administrators", "id": "6e87dc72-4f1f-421f-9382-2fee8b652487", "members": ["5b10a2ilya"]},
+    {"name": "qa", "id": "a1c3e5f7-0b2d-4f6a-8c9e-1d3f5a7b9c0e", "members": []}
+  ]
+}

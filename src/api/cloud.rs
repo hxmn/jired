@@ -126,7 +126,23 @@ pub const GET_USER: Route = Route {
     method: "GET",
     module: Module::Api,
     path: "user",
-    query: &["accountId"],
+    query: &["accountId", "expand"],
+};
+
+/// A group's members. Cloud names a group by id as well as by name, and
+/// prefers the id: names are not unique there.
+pub const GROUP_MEMBERS: Route = Route {
+    id: "getUsersFromGroup",
+    method: "GET",
+    module: Module::Api,
+    path: "group/member",
+    query: &[
+        "groupname",
+        "groupId",
+        "includeInactiveUsers",
+        "startAt",
+        "maxResults",
+    ],
 };
 
 /// Where Atlassian publishes the Cloud OpenAPI document.
