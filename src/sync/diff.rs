@@ -120,7 +120,9 @@ pub fn run(ctx: &mut Context, args: &DiffOptions) -> Result<DiffReport> {
         // configurations (`ignored_custom_fields`), and reporting that drift
         // as a sendable change contradicts `status` and `push`, which skip on
         // this same hash. The three answer one question about one working
-        // copy; the next `jired pull` rewrites the file in today's rendering.
+        // copy. A pull rewrites the file in today's rendering only once the
+        // server changes the issue; a command that edits the file does it
+        // first (`sync::reset::refresh`).
         if args.mode == DiffMode::WorkingBase {
             if let (Some(base), Some(f)) = (&row.base, files.get(&row.key)) {
                 if engine.projector.hash_of(&f.relative).as_deref() == Some(base.md_hash.as_str()) {

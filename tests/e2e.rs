@@ -1659,6 +1659,88 @@ fn a_region_from_a_description_with_windows_line_endings_is_not_an_edit() {
     assert!(!ops.contains("description"), "{plan:#}");
 }
 
+/// A file keeps the rendering of the jired that wrote it for as long as the
+/// server has nothing new for it: a pull leaves an issue it is level with
+/// alone. `diff`, `status` and `push` compare against today's rendering, and
+/// only stop short of it while the file is byte for byte what was written.
+/// Staging a field ended that, and every way the old rendering differed from
+/// today's became an edit to send: a bracket the checklist used to show
+/// escaped, an image with parameters that used to be prose and is now a
+/// read-only region — sent, the image would have become its own source text.
+#[test]
+fn staging_a_field_in_an_old_rendering_stages_only_the_field() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.mutate_remote("DC-77", |issue| {
+        issue["fields"]["customfield_10206"] =
+            "+ \\[02.11\\] Check the release\n- Update the connector config\n".into();
+        let description = issue["fields"]["description"].as_str().unwrap();
+        issue["fields"]["description"] =
+            format!("{description}\n\nThe dashboard: !image-1.png|thumbnail!").into();
+    });
+    ws.init();
+    ws.json(&["pull"]);
+    let file = ws.issue_file();
+    let today = ws.read(file);
+    assert!(today.contains("- [x] [02.11] Check the release"), "{today}");
+    // The image region, markers and all.
+    let region = |text: &str| -> Option<String> {
+        let label = text.find("**[jired: image image-1.png — read-only]**")?;
+        let open = text[..label].rfind("<!--jired:raw:")?;
+        let close = label + text[label..].find("<!--/jired:raw:")?;
+        let end = close + text[close..].find("-->")? + "-->".len();
+        Some(text[open..end].to_string())
+    };
+    let image = region(&today).unwrap_or_else(|| panic!("no image region:\n{today}"));
+
+    // The same issue as an older jired wrote it, and as `state.db` remembers
+    // writing it.
+    let old = today.replace(&image, r"!image-1.png\|thumbnail!").replace(
+        "- [x] [02.11] Check the release",
+        r"- [x] \[02.11\] Check the release",
+    );
+    ws.write(file, &old);
+    let db = rusqlite::Connection::open(ws.path().join(".jired/state.db")).unwrap();
+    db.execute(
+        "UPDATE issue SET base_md_hash = ?1 WHERE key = 'DC-77'",
+        [jired::store::state::content_hash(&old)],
+    )
+    .unwrap();
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
+
+    // A dry run puts back what it found, and what it found was clean.
+    ws.json(&[
+        "set",
+        "--field",
+        "labels",
+        "--value",
+        "x",
+        "DC-77",
+        "--dry-run",
+    ]);
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
+
+    ws.json(&["set", "--field", "labels", "--value", "x", "DC-77"]);
+
+    let diff = ws.json(&["diff", "DC-77"]);
+    let issue = &diff["issues"][0];
+    assert_eq!(issue["sections"], json!([]), "{diff:#}");
+    assert_eq!(diff["stat"]["fields"], 1, "only the label: {diff:#}");
+    let dirty = &ws.json(&["status"])["dirty"][0];
+    assert_eq!(dirty["fields"], json!(["labels"]), "{dirty}");
+    assert_eq!(dirty["lossy_touched"], false, "{dirty}");
+
+    // The file is in today's rendering, so its regions resolve against the
+    // store and an edit beside them is still just that edit.
+    let now = ws.read(file);
+    assert_eq!(region(&now).as_deref(), Some(image.as_str()), "{now}");
+    assert!(now.contains("- [x] [02.11] Check the release"), "{now}");
+    let plan = ws.json(&["push", "DC-77", "--dry-run"]);
+    let ops = plan["results"][0]["ops"].to_string();
+    assert_eq!(plan["results"][0]["ok"], true, "{plan:#}");
+    assert!(!ops.contains("description"), "{plan:#}");
+    assert!(!ops.contains("checklist"), "{plan:#}");
+}
+
 #[test]
 fn an_untouched_lossy_region_pushes_back_byte_identically() {
     let ws = Ws::new();

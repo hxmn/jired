@@ -51,6 +51,9 @@ pub fn run(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     };
     let (key, file) = locate(&engine, &wanted)?;
     crate::cli::cmd::pick::mark_viewed(&engine.state, &key);
+    // Before the form or the editor sees it, as for every other command that
+    // edits a file: see `refresh`.
+    let file = crate::sync::reset::refresh(&engine, &key, &file)?;
     let doc = engine.projector.read(&file)?;
     let before = Edits::of(&doc);
 
@@ -221,11 +224,14 @@ pub fn edit_issue(
     // has to know that going to an issue counts as having looked at it.
     crate::cli::cmd::pick::mark_viewed(&engine.state, &found.key);
 
-    let mut doc = engine.projector.read(&found.relative)?;
+    // An older jired's rendering of the issue would otherwise be staged along
+    // with the edit: see `refresh`.
+    let relative = crate::sync::reset::refresh(&engine, &found.key, &found.relative)?;
+    let mut doc = engine.projector.read(&relative)?;
     mutate(&mut doc)?;
     // Pass the current path as `previous` so a summary change renames rather
     // than leaving two files behind.
-    let outcome = engine.projector.write(&doc, Some(&found.relative))?;
+    let outcome = engine.projector.write(&doc, Some(&relative))?;
     Ok(outcome.relative)
 }
 
@@ -271,8 +277,14 @@ impl Snapshot {
         for key in keys {
             let key = crate::project::naming::key_from_input(key)?;
             if let Some(found) = engine.projector.locate(&key)? {
-                let text = engine.projector.read_raw(&found.relative)?;
-                files.push((key, found.relative, text));
+                // The staging that follows renders a clean file anew and
+                // records that as base's file. Kept as the older rendering,
+                // the file put back would no longer be the one base names,
+                // and the dry run would leave the issue dirty with edits
+                // nobody made. Refreshed here, it is still clean either way.
+                let relative = crate::sync::reset::refresh(&engine, &key, &found.relative)?;
+                let text = engine.projector.read_raw(&relative)?;
+                files.push((key, relative, text));
             }
         }
         Ok(Self { files })

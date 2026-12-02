@@ -243,16 +243,13 @@ pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
             continue;
         }
 
-        let base_issue =
-            crate::api::normalize::issue_from_json(&base.raw, engine.markup(), &field_map)
-                .map_err(|e| {
-                    JiredError::corrupt(format!(
-                        "{}: stored snapshot is unreadable: {}",
-                        row.key, e.message
-                    ))
-                    .with_hint("delete .jired/state.db and run `jired fetch` to rebuild it")
-                })?;
-        let rendered = render_issue(&base_issue, &render_ctx)?;
+        let rendered = render_base(
+            engine.markup(),
+            &field_map,
+            &render_ctx,
+            &row.key,
+            &base.raw,
+        )?;
 
         // Naming what goes needs the working copy parsed, which is precisely
         // what a file somebody broke will not do. That is not a reason to
@@ -349,28 +346,7 @@ pub fn apply(ctx: &mut Context, plan: Plan) -> Result<ResetReport> {
     let engine = Engine::open(ctx)?;
 
     for r in restores {
-        let mut doc = r.doc;
-        // The hash in the frontmatter has to describe the file that contains
-        // it, so it goes in two passes: render, hash, rewrite. The same order
-        // `pull` uses — anything else and the restored file would not be
-        // byte-identical to the one a pull writes.
-        crate::sync::render::seal(&mut doc)?;
-
-        let outcome = engine.projector.write(&doc, Some(&r.file))?;
-        engine
-            .state
-            .replace_raw_blocks(&r.key, "description", &r.description_raw)?;
-        for (container, blocks) in &r.body_raw {
-            engine.state.replace_raw_blocks(&r.key, container, blocks)?;
-        }
-        // Base itself does not move — that is the whole point of the command —
-        // but an edited summary renamed the file, and the recorded hash has to
-        // describe what is on disk now or `status` would go on calling the
-        // issue dirty against a file that is already back.
-        engine.state.set_file_path(&r.key, &outcome.relative)?;
-        engine
-            .state
-            .set_base_md_hash(&r.key, &outcome.content_hash)?;
+        restore(&engine, r)?;
     }
 
     for (key, file) in &removals {
@@ -413,6 +389,94 @@ pub fn apply(ctx: &mut Context, plan: Plan) -> Result<ResetReport> {
 /// misses is still put back. Read-only fields are deliberately absent — a local
 /// edit to `updated` was never going anywhere, and naming it as something the
 /// user is about to lose would be a lie.
+/// Base as today's renderer writes it.
+fn render_base(
+    markup: crate::api::Markup,
+    field_map: &crate::api::normalize::FieldMap,
+    render_ctx: &RenderContext<'_>,
+    key: &str,
+    raw: &serde_json::Value,
+) -> Result<crate::sync::render::Rendered> {
+    let issue = crate::api::normalize::issue_from_json(raw, markup, field_map).map_err(|e| {
+        JiredError::corrupt(format!(
+            "{key}: stored snapshot is unreadable: {}",
+            e.message
+        ))
+        .with_hint("delete .jired/state.db and run `jired fetch` to rebuild it")
+    })?;
+    render_issue(&issue, render_ctx)
+}
+
+/// Write base's rendering over a file, returning where the file is now.
+fn restore(engine: &Engine, r: Restore) -> Result<String> {
+    let mut doc = r.doc;
+    // The hash in the frontmatter has to describe the file that contains
+    // it, so it goes in two passes: render, hash, rewrite. The same order
+    // `pull` uses — anything else and the restored file would not be
+    // byte-identical to the one a pull writes.
+    crate::sync::render::seal(&mut doc)?;
+
+    let outcome = engine.projector.write(&doc, Some(&r.file))?;
+    engine
+        .state
+        .replace_raw_blocks(&r.key, "description", &r.description_raw)?;
+    for (container, blocks) in &r.body_raw {
+        engine.state.replace_raw_blocks(&r.key, container, blocks)?;
+    }
+    // Base itself does not move — that is the whole point of the command —
+    // but an edited summary renamed the file, and the recorded hash has to
+    // describe what is on disk now or `status` would go on calling the
+    // issue dirty against a file that is already back.
+    engine.state.set_file_path(&r.key, &outcome.relative)?;
+    engine
+        .state
+        .set_base_md_hash(&r.key, &outcome.content_hash)?;
+    Ok(outcome.relative)
+}
+
+/// Bring a file nobody has edited up to today's rendering of its base, before
+/// a command edits it, and return where the file is now.
+///
+/// A pull leaves an issue it is level with alone, so a file keeps the
+/// rendering of the jired that wrote it until the server changes the issue.
+/// `diff`, `status` and `push` compare a file against base as it renders
+/// today, and stop short of that only while the file is byte for byte what
+/// was written. The first edit ended it: every way the older rendering
+/// differed from today's — a checklist bracket once shown escaped, an image
+/// with parameters once written as prose and now a read-only region — became
+/// an edit to send alongside the one asked for, and the image would have
+/// gone out as its own source text. Rendered first, the edit is the only
+/// difference.
+///
+/// A file that already holds edits is left as it is: nothing can tell its
+/// edits from its rendering, and dropping them is `reset`, asked for.
+pub fn refresh(engine: &Engine, key: &str, file: &str) -> Result<String> {
+    let Some(base) = engine.state.issue(key)?.and_then(|row| row.base) else {
+        return Ok(file.to_string());
+    };
+    if engine.projector.hash_of(file).as_deref() != Some(base.md_hash.as_str()) {
+        return Ok(file.to_string());
+    }
+    let field_map = engine.field_map()?;
+    let base_url = engine.base_url().to_string();
+    let render_ctx = RenderContext {
+        markup: engine.markup(),
+        base_url: &base_url,
+        ignored_custom: &field_map.ignored,
+    };
+    let rendered = render_base(engine.markup(), &field_map, &render_ctx, key, &base.raw)?;
+    restore(
+        engine,
+        Restore {
+            key: key.to_string(),
+            file: file.to_string(),
+            doc: rendered.doc,
+            description_raw: rendered.description_raw,
+            body_raw: rendered.body_raw,
+        },
+    )
+}
+
 fn dropped_fields(base: &IssueDoc, working: &IssueDoc) -> Vec<String> {
     let mut fields = Vec::new();
     for name in crate::doc::frontmatter::EDITABLE {

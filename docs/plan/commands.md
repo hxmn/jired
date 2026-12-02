@@ -782,8 +782,13 @@ between configurations (`ignored_custom_fields`), and that drift is not an edit
 anyone made. `status` and `push` skip on the same hash, and the three have to
 agree about one working copy — `diff` reporting a `"sendable": true` change
 that `status` calls clean and `push` will never send left callers dry-running a
-push to learn which answer was true. The next `jired pull` rewrites the file in
-today's rendering.
+push to learn which answer was true. A pull rewrites the file in today's
+rendering once the server changes the issue, and every command that stages an
+edit in the file — `set`, `label`, `assign`, `parent`, `link`, `transition`,
+`comment`, `logwork`, `edit` and the rest — rewrites a clean one in today's
+rendering before it makes its edit, so the drift never becomes part of one. A file edited by hand while
+still in an older rendering keeps the drift; `jired reset` before the edit
+avoids it.
 
 ### `jired status [--all]`
 One-screen overview: dirty files, new local issues, staged transitions (incl. board
