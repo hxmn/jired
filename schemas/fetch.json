@@ -22,6 +22,15 @@
       "items": { "type": "string" }
     },
     "fetched_at": { "type": "string", "format": "date-time" },
+    "project_screens": {
+      "description": "What became of the project's screens. Absent when the fetch was not of the whole project, or admin.sync does not name screens",
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["refreshed", "unchanged", "unavailable"] },
+        "reason": { "description": "Why they were unavailable", "type": "string" }
+      }
+    },
     "project_roles": {
       "description": "What became of the project's role members. Absent when the fetch was not of the whole project, or admin.sync does not name roles",
       "type": "object",

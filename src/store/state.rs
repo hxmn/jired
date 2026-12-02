@@ -469,6 +469,31 @@ impl StateStore {
         }
     }
 
+    /// One of the two snapshots of a project's screens, in jired's own normal
+    /// form: the wiring and every screen it reaches.
+    pub fn project_screens(
+        &self,
+        project: &str,
+        side: SchemeSide,
+    ) -> Result<Option<serde_json::Value>> {
+        Ok(self
+            .get_meta(&screens_key(project, side))?
+            .and_then(|text| serde_json::from_str(&text).ok()))
+    }
+
+    pub fn set_project_screens(
+        &self,
+        project: &str,
+        side: SchemeSide,
+        raw: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        let key = screens_key(project, side);
+        match raw {
+            Some(raw) => self.set_meta(&key, &serde_json::to_string(raw)?),
+            None => self.delete_meta(&key),
+        }
+    }
+
     /// One of the two snapshots of a project's role members: an array of the
     /// role payloads the server sent, sorted by name.
     pub fn project_roles(
@@ -1630,6 +1655,14 @@ fn scheme_key(project: &str, side: SchemeSide) -> String {
         SchemeSide::Remote => "remote",
     };
     format!("permission_scheme_{side}:{}", project.to_ascii_uppercase())
+}
+
+fn screens_key(project: &str, side: SchemeSide) -> String {
+    let side = match side {
+        SchemeSide::Base => "base",
+        SchemeSide::Remote => "remote",
+    };
+    format!("project_screens_{side}:{}", project.to_ascii_uppercase())
 }
 
 fn roles_key(project: &str, side: SchemeSide) -> String {

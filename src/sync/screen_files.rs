@@ -12,7 +12,20 @@
 
 use crate::api::model;
 use crate::api::screens::FieldPlace;
-use crate::doc::screens::ScreenDoc;
+use crate::api::JiraApi;
+use crate::context::Context;
+use crate::doc::screens::{
+    render_scheme, screen_id_of, SchemeUseDoc, ScreenDoc, TabDoc, DIR, SCHEME_FILE,
+};
+use crate::error::Result;
+use crate::store::state::SchemeSide;
+use crate::sync::permissions::SchemeFetch;
+use crate::sync::pull::Strategy;
+use crate::sync::Engine;
+use futures::StreamExt;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 /// A tab a call names: one the server has, by id, or one this plan creates,
 /// by name, until the server answers with its id.
@@ -352,6 +365,434 @@ pub fn same(a: &model::Screen, b: &ScreenDoc) -> bool {
                 && x.fields.len() == y.fields.len()
                 && x.fields.iter().zip(&y.fields).all(|(f, g)| f.id == *g)
         })
+}
+
+// ---- the files: fetch and pull ---------------------------------------------
+
+/// `admin.sync` names `screens`; off by default.
+pub fn enabled(ctx: &mut Context) -> Result<bool> {
+    Ok(ctx
+        .resolver
+        .get_list("admin.sync")?
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case("screens")))
+}
+
+/// A screen's file stem: its id, then its name made safe for a file name —
+/// the rule issue files follow, the id being what identifies it.
+pub fn stem(id: &str, name: &str) -> String {
+    let name = crate::project::naming::sanitize(name);
+    if name.is_empty() {
+        id.to_string()
+    } else {
+        format!("{id} {name}")
+    }
+}
+
+/// A screen as its file spells it.
+pub fn doc_of(screen: &model::Screen) -> ScreenDoc {
+    ScreenDoc {
+        id: screen.id.clone(),
+        name: screen.name.clone(),
+        tabs: screen
+            .tabs
+            .iter()
+            .map(|t| TabDoc {
+                id: Some(t.id.clone()),
+                name: t.name.clone(),
+                fields: t.fields.iter().map(|f| f.id.clone()).collect(),
+            })
+            .collect(),
+    }
+}
+
+/// The field names a screen's file shows as comments.
+pub fn field_names(screens: &[&model::Screen]) -> BTreeMap<String, String> {
+    screens
+        .iter()
+        .flat_map(|s| s.tabs.iter())
+        .flat_map(|t| t.fields.iter())
+        .filter_map(|f| Some((f.id.clone(), f.name.clone()?)))
+        .collect()
+}
+
+/// Whether two snapshots of a screen are the same screen.
+fn same_screen(a: &model::Screen, b: &model::Screen) -> bool {
+    same(a, &doc_of(b))
+}
+
+/// Read everything about the project's screens: the wiring, then each screen
+/// it reaches, a few at a time.
+pub(crate) fn read_all(client: &dyn JiraApi, project: &str) -> Result<model::ProjectScreens> {
+    let wiring = crate::api::block_on(client.screen_wiring(project))?;
+    let mut ids: Vec<String> = Vec::new();
+    for u in &wiring.screen_schemes {
+        for id in [&u.create, &u.edit, &u.view] {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+    }
+    let reads = ids
+        .iter()
+        .map(|id| async move { (id.clone(), client.screen_tabs(id).await) });
+    let mut read: Vec<(String, Result<Vec<model::ScreenTab>>)> = crate::api::block_on(
+        futures::stream::iter(reads)
+            .buffer_unordered(crate::api::CONCURRENCY)
+            .collect::<Vec<_>>(),
+    );
+    read.sort_by_key(|(id, _)| ids.iter().position(|x| x == id));
+    let mut screens = Vec::new();
+    for (id, tabs) in read {
+        screens.push(model::Screen {
+            name: wiring
+                .screen_names
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| id.clone()),
+            id,
+            tabs: tabs?,
+        });
+    }
+    Ok(model::ProjectScreens {
+        scheme: wiring.scheme,
+        screen_schemes: wiring.screen_schemes,
+        screens,
+    })
+}
+
+/// Refresh the remote snapshot. A project whose screens the account may not
+/// read is not a failed fetch: it is reported, and nothing else changes.
+pub fn refresh(engine: &Engine, client: &dyn JiraApi, project: &str) -> Result<SchemeFetch> {
+    let all = match read_all(client, project) {
+        Ok(all) => all,
+        Err(e) => {
+            tracing::debug!("cannot read the project's screens: {}", e.message);
+            return Ok(SchemeFetch {
+                status: "unavailable",
+                reason: Some(e.message.clone()),
+            });
+        }
+    };
+    let raw = serde_json::to_value(&all)?;
+    let before = engine.state.project_screens(project, SchemeSide::Remote)?;
+    engine
+        .state
+        .set_project_screens(project, SchemeSide::Remote, Some(&raw))?;
+    Ok(SchemeFetch {
+        status: if before.as_ref() == Some(&raw) {
+            "unchanged"
+        } else {
+            "refreshed"
+        },
+        reason: None,
+    })
+}
+
+pub(crate) fn stored(
+    engine: &Engine,
+    project: &str,
+    side: SchemeSide,
+) -> Result<Option<model::ProjectScreens>> {
+    Ok(engine
+        .state
+        .project_screens(project, side)?
+        .and_then(|v| serde_json::from_value(v).ok()))
+}
+
+/// The screen files in the folder, by the id their names start with.
+pub(crate) fn files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
+    let dir = root.join(DIR);
+    let mut out = BTreeMap::new();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(out);
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some(id) = screen_id_of(&format!("{DIR}/{name}")) {
+            out.insert(id, entry.path());
+        }
+    }
+    Ok(out)
+}
+
+/// The workspace-relative name of a screen's file.
+pub fn file_name(id: &str, name: &str) -> String {
+    format!("{DIR}/{}.toml", stem(id, name))
+}
+
+fn scheme_text(project: &str, all: &model::ProjectScreens) -> String {
+    let stems: BTreeMap<&str, String> = all
+        .screens
+        .iter()
+        .map(|s| (s.id.as_str(), stem(&s.id, &s.name)))
+        .collect();
+    let stem_of = |id: &str| stems.get(id).cloned().unwrap_or_else(|| id.to_string());
+    let uses: Vec<SchemeUseDoc> = all
+        .screen_schemes
+        .iter()
+        .map(|u| SchemeUseDoc {
+            id: u.id.clone(),
+            name: u.name.clone(),
+            default: u.default,
+            issue_types: u.issue_types.clone(),
+            create: stem_of(&u.create),
+            edit: stem_of(&u.edit),
+            view: stem_of(&u.view),
+        })
+        .collect();
+    render_scheme(project, (&all.scheme.id, &all.scheme.name), &uses)
+}
+
+/// What became of one screen's file in a pull.
+#[derive(Debug, Clone, Serialize)]
+pub struct ScreenPull {
+    pub file: String,
+    /// `created`, `updated`, `renamed`, `deleted`, or `unsynced` when the file
+    /// was left alone because jired cannot tell its edits from the server's.
+    pub outcome: &'static str,
+}
+
+/// What became of the screen files in a pull.
+#[derive(Debug, Clone, Serialize)]
+pub struct ScreensPull {
+    /// What became of `scheme.toml`: `created`, `updated` or `unchanged`.
+    pub scheme: &'static str,
+    /// Every screen file that changed or was left unsynced; unchanged ones are
+    /// not listed.
+    pub screens: Vec<ScreenPull>,
+}
+
+fn write(path: &Path, text: &str) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| crate::error::io_error("create", dir, e))?;
+    }
+    crate::workspace::write_atomic(path, text).map_err(|e| crate::error::io_error("write", path, e))
+}
+
+/// Write the remote snapshot into `admin/screens/`.
+///
+/// A screen both sides changed is one side's or the other's, by `--strategy`:
+/// there is no merging an order. A problem with a file never fails the pull.
+pub fn pull(
+    ctx: &mut Context,
+    engine: &Engine,
+    strategy: Strategy,
+    dry_run: bool,
+    fetched: Option<&SchemeFetch>,
+    warnings: &mut Vec<String>,
+) -> Result<Option<ScreensPull>> {
+    if !enabled(ctx)? {
+        return Ok(None);
+    }
+    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+        return Ok(None);
+    };
+    let root = engine.projector.root().to_path_buf();
+    if let Some(SchemeFetch {
+        status: "unavailable",
+        reason,
+    }) = fetched
+    {
+        if root.join(DIR).exists() {
+            warnings.push(format!(
+                "cannot read the project's screens: {} — {DIR}/ was left as it was",
+                reason.as_deref().unwrap_or("the server refused")
+            ));
+        }
+        return Ok(None);
+    }
+    let Some(remote) = stored(engine, &project, SchemeSide::Remote)? else {
+        return Ok(None);
+    };
+    let base = stored(engine, &project, SchemeSide::Base)?;
+    let base_screen = |id: &str| {
+        base.as_ref()
+            .and_then(|b| b.screens.iter().find(|s| s.id == id))
+            .cloned()
+    };
+    let theirs = strategy == Strategy::Theirs;
+    let mut report = ScreensPull {
+        scheme: "unchanged",
+        screens: Vec::new(),
+    };
+    let mut writes: Vec<(PathBuf, String)> = Vec::new();
+    let mut removals: Vec<PathBuf> = Vec::new();
+
+    // The wiring file is only ever written: an edit to it is overwritten, and
+    // said to be, since it changes nothing on the server.
+    let scheme_path = root.join(SCHEME_FILE);
+    let wanted = scheme_text(&project, &remote);
+    match std::fs::read_to_string(&scheme_path) {
+        Err(_) => {
+            report.scheme = "created";
+            writes.push((scheme_path.clone(), wanted.clone()));
+        }
+        Ok(text) if text != wanted => {
+            let edited = base
+                .as_ref()
+                .is_none_or(|b| text != scheme_text(&project, b));
+            if edited {
+                warnings.push(format!(
+                    "{SCHEME_FILE} is read-only: your edit was overwritten"
+                ));
+            }
+            report.scheme = "updated";
+            writes.push((scheme_path.clone(), wanted.clone()));
+        }
+        Ok(_) => {}
+    }
+
+    let on_disk = files(&root)?;
+    let all_names: Vec<&model::Screen> = remote.screens.iter().collect();
+    let names = field_names(&all_names);
+    let mut settled: Vec<model::Screen> = Vec::new();
+    for r in &remote.screens {
+        let target = root.join(file_name(&r.id, &r.name));
+        let shown = file_name(&r.id, &r.name);
+        let b = base_screen(&r.id);
+        let existing = on_disk.get(&r.id);
+        let text = r_text(r, &names);
+        let Some(path) = existing else {
+            report.screens.push(ScreenPull {
+                file: shown,
+                outcome: "created",
+            });
+            writes.push((target, text));
+            settled.push(r.clone());
+            continue;
+        };
+        let rename = |report: &mut ScreensPull,
+                      removals: &mut Vec<PathBuf>,
+                      writes: &mut Vec<(PathBuf, String)>,
+                      text: String,
+                      outcome: &'static str| {
+            if path != &target {
+                removals.push(path.clone());
+            }
+            writes.push((target.clone(), text));
+            report.screens.push(ScreenPull {
+                file: shown.clone(),
+                outcome,
+            });
+        };
+        let parsed = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| ScreenDoc::parse(&t, &shown).ok());
+        let Some(w) = parsed else {
+            if theirs {
+                rename(&mut report, &mut removals, &mut writes, text, "updated");
+                settled.push(r.clone());
+            } else {
+                warnings.push(format!(
+                    "{} does not parse — fix it, or delete it and pull again",
+                    path.display()
+                ));
+                report.screens.push(ScreenPull {
+                    file: shown,
+                    outcome: "unsynced",
+                });
+                settled.extend(b);
+            }
+            continue;
+        };
+        let w_is_b = b.as_ref().is_some_and(|b| same(b, &w));
+        let r_is_b = b.as_ref().is_some_and(|b| same_screen(b, r));
+        if w_is_b {
+            if r_is_b {
+                if path != &target {
+                    rename(&mut report, &mut removals, &mut writes, text, "renamed");
+                }
+            } else {
+                rename(&mut report, &mut removals, &mut writes, text, "updated");
+            }
+            settled.push(r.clone());
+        } else if r_is_b && theirs {
+            // `theirs` discards local edits here as it does an issue's.
+            rename(&mut report, &mut removals, &mut writes, text, "updated");
+            settled.push(r.clone());
+        } else if r_is_b {
+            // A local edit, waiting for a push.
+            settled.extend(b);
+        } else if same(r, &w) {
+            settled.push(r.clone());
+        } else {
+            match strategy {
+                Strategy::Theirs => {
+                    rename(&mut report, &mut removals, &mut writes, text, "updated");
+                    settled.push(r.clone());
+                }
+                // A screen cannot be merged: `merge` keeps the file, as `ours`
+                // does, and its difference from the server is now an edit.
+                Strategy::Ours | Strategy::Merge => settled.push(r.clone()),
+                Strategy::Abort => {
+                    warnings.push(format!(
+                        "{shown} was changed both here and on the server, and a screen's \
+                         order cannot be merged: `jired pull --strategy theirs` takes the \
+                         server's, `--strategy ours` keeps yours as an edit to push"
+                    ));
+                    report.screens.push(ScreenPull {
+                        file: shown,
+                        outcome: "unsynced",
+                    });
+                    settled.extend(b);
+                }
+            }
+        }
+    }
+    // A screen the project no longer uses: its file goes when it holds nothing
+    // of the user's, and stays, said, when it does.
+    for (id, path) in &on_disk {
+        if remote.screens.iter().any(|s| &s.id == id) {
+            continue;
+        }
+        let shown = format!(
+            "{DIR}/{}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
+        let untouched = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| ScreenDoc::parse(&t, &shown).ok())
+            .zip(base_screen(id))
+            .is_some_and(|(w, b)| same(&b, &w));
+        if untouched {
+            removals.push(path.clone());
+            report.screens.push(ScreenPull {
+                file: shown,
+                outcome: "deleted",
+            });
+        } else {
+            warnings.push(format!(
+                "{shown}: the project no longer uses this screen, and the file has edits, so \
+                 it was left"
+            ));
+        }
+    }
+
+    if dry_run {
+        return Ok(Some(report));
+    }
+    for path in &removals {
+        let _ = std::fs::remove_file(path);
+    }
+    for (path, text) in &writes {
+        write(path, text)?;
+    }
+    let new_base = model::ProjectScreens {
+        scheme: remote.scheme.clone(),
+        screen_schemes: remote.screen_schemes.clone(),
+        screens: settled,
+    };
+    engine.state.set_project_screens(
+        &project,
+        SchemeSide::Base,
+        Some(&serde_json::to_value(&new_base)?),
+    )?;
+    Ok(Some(report))
+}
+
+fn r_text(r: &model::Screen, names: &BTreeMap<String, String>) -> String {
+    doc_of(r).render(names)
 }
 
 #[cfg(test)]

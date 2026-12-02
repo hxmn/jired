@@ -104,6 +104,23 @@ impl PullReport {
                 }
             }
         }
+        if let Some(sc) = &self.project_screens {
+            let lines = std::iter::once((crate::doc::screens::SCHEME_FILE, sc.scheme))
+                .chain(sc.screens.iter().map(|s| (s.file.as_str(), s.outcome)));
+            for (file, outcome) in lines {
+                let verb = match outcome {
+                    "created" => "new      ",
+                    "updated" => "updated  ",
+                    "renamed" => "renamed  ",
+                    "deleted" => "deleted  ",
+                    _ => continue,
+                };
+                out.say(format!(
+                    "  {verb} {}",
+                    crate::style::out(crate::style::CYAN, file)
+                ));
+            }
+        }
         // Shown with the report rather than as they happen: a long pull would
         // otherwise scroll them off the top before anyone read them.
         for w in &self.warnings {

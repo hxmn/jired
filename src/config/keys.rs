@@ -261,12 +261,13 @@ pub const KEYS: &[KeyDef] = &[
         // would otherwise be accepted and quietly sync nothing.
         kind: Kind::Shaped {
             check: admin_files,
-            expected: "expected one or more of: roles",
+            expected: "expected one or more of: roles, screens",
         },
         doc: "Which administration files a whole-project pull writes under admin/: \
-              `roles`. A list; empty by default; edit it with `jired config \
-              add`/`remove`. Off unless asked for, because reading who holds \
-              each role takes a request per role",
+              `roles` (who holds each project role) and `screens` (the project's \
+              screens). A list; empty by default; edit it with `jired config \
+              add`/`remove`. Off unless asked for, because reading them takes a \
+              request per role and per screen",
     },
     KeyDef {
         key: "ignored_custom_fields",
@@ -514,7 +515,7 @@ pub fn canonicalize(key: &str, value: &str) -> crate::error::Result<String> {
 }
 
 /// The administration files `admin.sync` can name.
-pub const ADMIN_FILES: &[&str] = &["roles"];
+pub const ADMIN_FILES: &[&str] = &["roles", "screens"];
 
 /// `admin.sync`, one element or the whole comma-separated list: each one of
 /// [`ADMIN_FILES`], lower-cased.
@@ -554,9 +555,13 @@ mod tests {
         assert_eq!(admin_files("roles").as_deref(), Some("roles"));
         assert_eq!(admin_files(" Roles ").as_deref(), Some("roles"));
         assert_eq!(admin_files("").as_deref(), Some(""));
-        assert_eq!(admin_files("screens"), None);
+        assert_eq!(
+            admin_files("roles,screens").as_deref(),
+            Some("roles,screens")
+        );
+        assert_eq!(admin_files("workflows"), None);
         assert_eq!(admin_files("roles,nope"), None);
-        assert!(canonicalize("admin.sync", "screens").is_err());
+        assert!(canonicalize("admin.sync", "workflows").is_err());
     }
 
     use std::collections::HashSet;

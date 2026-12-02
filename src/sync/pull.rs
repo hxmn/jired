@@ -65,6 +65,10 @@ pub struct PullReport {
     /// them, or the pull named issues.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_roles: Option<crate::sync::roles::RolesPull>,
+    /// What became of `admin/screens/`; absent when there are no screens to
+    /// speak of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_screens: Option<crate::sync::screen_files::ScreensPull>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -551,6 +555,23 @@ pub fn run_scoped(
                     .warnings
                     .push(format!("{}: {}", crate::doc::roles::FILE_NAME, e.message))
             }
+        }
+        let fetched = report
+            .fetched
+            .as_ref()
+            .and_then(|f| f.project_screens.clone());
+        match crate::sync::screen_files::pull(
+            ctx,
+            &engine,
+            strategy,
+            args.dry_run,
+            fetched.as_ref(),
+            &mut report.warnings,
+        ) {
+            Ok(screens) => report.project_screens = screens,
+            Err(e) => report
+                .warnings
+                .push(format!("{}/: {}", crate::doc::screens::DIR, e.message)),
         }
     }
 

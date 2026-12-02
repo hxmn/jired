@@ -601,6 +601,49 @@
           "description": "Memberships the file adds or removes that are waiting for a push"
         }
       }
+    },
+    "project_screens": {
+      "type": "object",
+      "description": "What became of admin/screens/, the project's screens. Absent when there are none to speak of: admin.sync does not name screens, the account may not read them, or the pull named issues",
+      "required": [
+        "scheme",
+        "screens"
+      ],
+      "properties": {
+        "scheme": {
+          "enum": [
+            "created",
+            "updated",
+            "unchanged"
+          ],
+          "description": "What became of the read-only admin/screens/scheme.toml"
+        },
+        "screens": {
+          "type": "array",
+          "description": "Each screen file that changed or was left unsynced",
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "outcome"
+            ],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "renamed",
+                  "deleted",
+                  "unsynced"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {

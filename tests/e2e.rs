@@ -15270,9 +15270,9 @@ fn doctor_and_clean_leave_the_admin_folder_alone() {
 #[test]
 fn config_add_refuses_an_admin_file_jired_does_not_know() {
     let ws = project_roles_ws();
-    let err = ws.json_err(&["config", "add", "admin.sync", "screens"], 2);
+    let err = ws.json_err(&["config", "add", "admin.sync", "workflows"], 2);
     assert!(
-        err["message"].as_str().unwrap().contains("screens"),
+        err["message"].as_str().unwrap().contains("workflows"),
         "{err}"
     );
 }
@@ -16044,4 +16044,344 @@ fn an_administrator_is_told_what_the_credential_reaches() {
         text.contains("administers Jira, as a system administrator"),
         "{text}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Screens as files [M14]
+// ---------------------------------------------------------------------------
+
+const SCREEN_SCHEME_FILE: &str = "admin/screens/scheme.toml";
+const DEFAULT_SCREEN_FILE: &str = "admin/screens/10100 DC Default Issue Screen.toml";
+const BUG_SCREEN_FILE: &str = "admin/screens/10101 DC Bug Create Screen.toml";
+
+const SCREEN_FILE_EXAMPLE: &str = r#"# Screen "DC Default Issue Screen" — written by `jired pull`, sent back by `jired push`.
+#
+# Its tabs in order, and the fields on each in order. Move a line to move a
+# field, delete one to take the field off the screen, add one to put a field
+# on it (`jired fields` lists the ids). A new tab is a [[tab]] block with a
+# name and no id. A screen can serve other projects: they see every change.
+#
+# The comments are jired's and are rewritten with the file: yours are not kept.
+
+[screen]
+id = "10100"
+name = "DC Default Issue Screen"
+
+[[tab]]
+id = "10200"
+name = "Field Tab"
+fields = [
+    "summary",  # Summary
+    "issuetype",  # Issue Type
+    "description",  # Description
+    "customfield_10100",  # Story Points
+]
+
+[[tab]]
+id = "10201"
+name = "Details"
+fields = []
+"#;
+
+const SCREEN_SCHEME_EXAMPLE: &str = r#"# Screens of DC — written by `jired pull`. Read-only: which screen an issue
+# type uses for which operation is changed in Jira, not here.
+#
+# The screens themselves are the files beside this one, and those can be
+# edited and pushed.
+
+[scheme]
+id = "10300"
+name = "DC: Issue Type Screen Scheme"
+
+[[screen-scheme]]
+id = "10200"
+name = "DC: Default Screen Scheme"
+default = true
+issue-types = ["Story", "Task"]
+create = "10100 DC Default Issue Screen"
+edit = "10100 DC Default Issue Screen"
+view = "10100 DC Default Issue Screen"
+
+[[screen-scheme]]
+id = "10201"
+name = "DC: Bug Screen Scheme"
+issue-types = ["Bug"]
+create = "10101 DC Bug Create Screen"
+edit = "10100 DC Default Issue Screen"
+view = "10100 DC Default Issue Screen"
+"#;
+
+fn with_screens(ws: &Ws) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/screens")
+        .join(ws.deployment.dir());
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        std::fs::copy(entry.path(), ws.fixtures.join(entry.file_name())).unwrap();
+    }
+}
+
+fn screens_ws_of(deployment: Deployment) -> Ws {
+    let ws = Ws::of(deployment);
+    with_screens(&ws);
+    ws.init();
+    ws.json(&["config", "add", "admin.sync", "screens"]);
+    ws
+}
+
+fn screens_ws() -> Ws {
+    screens_ws_of(Deployment::DataCenter)
+}
+
+/// Change the screens on the "server".
+fn mutate_screens(ws: &Ws, f: impl Fn(&mut Value)) {
+    let path = ws.fixtures.join("screens.json");
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    f(&mut v);
+    std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+}
+
+/// On the server, the Details tab of the default screen gains Labels.
+fn server_adds_labels(v: &mut Value) {
+    v["screens"][0]["tabs"][1]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "labels", "name": "Labels"}));
+}
+
+#[test]
+fn a_project_pull_writes_the_screens() {
+    let ws = screens_ws();
+    let report = ws.json(&["pull"]);
+    assert_eq!(ws.read(SCREEN_SCHEME_FILE), SCREEN_SCHEME_EXAMPLE);
+    assert_eq!(ws.read(DEFAULT_SCREEN_FILE), SCREEN_FILE_EXAMPLE);
+    let bug = ws.read(BUG_SCREEN_FILE);
+    assert!(
+        bug.contains("    \"environment\",  # Environment\n"),
+        "{bug}"
+    );
+    let screens = &report["project_screens"];
+    assert_eq!(screens["scheme"], "created", "{report:#}");
+    assert_eq!(screens["screens"].as_array().unwrap().len(), 2);
+    assert_eq!(report["fetched"]["project_screens"]["status"], "refreshed");
+    validate_against("pull", &report);
+    let fetch = ws.json(&["fetch"]);
+    assert_eq!(fetch["project_screens"]["status"], "unchanged", "{fetch:#}");
+    validate_against("fetch", &fetch);
+}
+
+#[test]
+fn screens_are_not_pulled_unless_asked_for() {
+    let ws = Ws::of(Deployment::DataCenter);
+    with_screens(&ws);
+    ws.init();
+    let report = ws.json(&["pull"]);
+    assert!(report.get("project_screens").is_none(), "{report:#}");
+    assert!(!ws.path().join("admin").exists());
+}
+
+#[test]
+fn an_account_that_may_not_read_screens_pulls_without_them() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.init();
+    ws.json(&["config", "add", "admin.sync", "screens"]);
+    let report = ws.json(&["pull"]);
+    assert!(report.get("project_screens").is_none(), "{report:#}");
+    assert_eq!(
+        report["fetched"]["project_screens"]["status"], "unavailable",
+        "{report:#}"
+    );
+    assert!(!ws.path().join("admin").exists());
+}
+
+#[test]
+fn re_pulling_unchanged_screens_rewrites_nothing() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    let report = ws.json(&["pull"]);
+    assert_eq!(
+        report["project_screens"]["scheme"], "unchanged",
+        "{report:#}"
+    );
+    assert_eq!(
+        report["project_screens"]["screens"],
+        json!([]),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_screen_changed_on_the_server_is_rewritten() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    mutate_screens(&ws, server_adds_labels);
+    let report = ws.json(&["pull"]);
+    assert_eq!(
+        report["project_screens"]["screens"],
+        json!([{"file": DEFAULT_SCREEN_FILE, "outcome": "updated"}]),
+        "{report:#}"
+    );
+    assert!(ws
+        .read(DEFAULT_SCREEN_FILE)
+        .contains("\"labels\",  # Labels"));
+}
+
+#[test]
+fn a_screen_edited_locally_is_kept() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    let edited = ws
+        .read(DEFAULT_SCREEN_FILE)
+        .replace("    \"issuetype\",  # Issue Type\n", "");
+    ws.write(DEFAULT_SCREEN_FILE, &edited);
+    let report = ws.json(&["pull"]);
+    assert_eq!(
+        report["project_screens"]["screens"],
+        json!([]),
+        "{report:#}"
+    );
+    assert_eq!(ws.read(DEFAULT_SCREEN_FILE), edited);
+}
+
+#[test]
+fn a_screen_both_sides_changed_is_left_unsynced_and_theirs_takes_the_servers() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    let edited = ws
+        .read(DEFAULT_SCREEN_FILE)
+        .replace("    \"issuetype\",  # Issue Type\n", "");
+    ws.write(DEFAULT_SCREEN_FILE, &edited);
+    mutate_screens(&ws, server_adds_labels);
+    let report = ws.json(&["pull"]);
+    assert_eq!(
+        report["project_screens"]["screens"][0]["outcome"], "unsynced",
+        "{report:#}"
+    );
+    assert_eq!(ws.read(DEFAULT_SCREEN_FILE), edited);
+
+    let report = ws.json(&["pull", "--strategy", "ours", "--yes"]);
+    assert_eq!(
+        report["project_screens"]["screens"],
+        json!([]),
+        "{report:#}"
+    );
+    assert_eq!(ws.read(DEFAULT_SCREEN_FILE), edited);
+
+    let report = ws.json(&["pull", "--strategy", "theirs", "--yes"]);
+    assert_eq!(
+        report["project_screens"]["screens"][0]["outcome"], "updated",
+        "{report:#}"
+    );
+    assert!(ws.read(DEFAULT_SCREEN_FILE).contains("\"issuetype\""));
+}
+
+#[test]
+fn a_screen_renamed_on_the_server_has_its_file_renamed() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    mutate_screens(&ws, |v| v["screens"][1]["name"] = json!("DC Bug Screen"));
+    let report = ws.json(&["pull"]);
+    let file = "admin/screens/10101 DC Bug Screen.toml";
+    assert_eq!(
+        report["project_screens"]["screens"],
+        json!([{"file": file, "outcome": "updated"}]),
+        "{report:#}"
+    );
+    assert!(ws.path().join(file).exists());
+    assert!(!ws.path().join(BUG_SCREEN_FILE).exists());
+}
+
+#[test]
+fn a_screen_the_project_stopped_using_loses_its_file() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    let stop_using_bug = |v: &mut Value| {
+        v["screen_schemes"][1]["create"] = json!("10100");
+        v["screens"].as_array_mut().unwrap().remove(1);
+    };
+    mutate_screens(&ws, stop_using_bug);
+    let report = ws.json(&["pull"]);
+    assert!(
+        report["project_screens"]["screens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["outcome"] == "deleted"),
+        "{report:#}"
+    );
+    assert!(!ws.path().join(BUG_SCREEN_FILE).exists());
+}
+
+#[test]
+fn a_screen_the_project_stopped_using_keeps_its_file_when_it_has_edits() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    let edited = ws
+        .read(BUG_SCREEN_FILE)
+        .replace("    \"environment\",  # Environment\n", "");
+    ws.write(BUG_SCREEN_FILE, &edited);
+    mutate_screens(&ws, |v| {
+        v["screen_schemes"][1]["create"] = json!("10100");
+        v["screens"].as_array_mut().unwrap().remove(1);
+    });
+    let report = ws.json(&["pull"]);
+    assert!(ws.path().join(BUG_SCREEN_FILE).exists());
+    assert!(
+        report["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("no longer uses")),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn an_edited_scheme_file_is_overwritten_with_a_warning() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    ws.write(
+        SCREEN_SCHEME_FILE,
+        &ws.read(SCREEN_SCHEME_FILE).replace("Story", "Epic"),
+    );
+    let report = ws.json(&["pull"]);
+    assert_eq!(report["project_screens"]["scheme"], "updated", "{report:#}");
+    assert_eq!(ws.read(SCREEN_SCHEME_FILE), SCREEN_SCHEME_EXAMPLE);
+    assert!(
+        report["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("read-only")),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_named_pull_and_a_dry_run_write_no_screens() {
+    let ws = screens_ws();
+    let report = ws.json(&["pull", "DC-77"]);
+    assert!(report.get("project_screens").is_none(), "{report:#}");
+    let report = ws.json(&["pull", "--dry-run"]);
+    assert_eq!(report["project_screens"]["scheme"], "created", "{report:#}");
+    assert!(!ws.path().join("admin").exists());
+}
+
+#[test]
+fn doctor_and_clean_leave_the_screens_alone() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    for args in [&["doctor"][..], &["clean"][..]] {
+        let out = ws.cmd(args).arg("--json").output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!text.contains("admin/"), "{args:?}: {text}");
+    }
+    assert_eq!(ws.read(DEFAULT_SCREEN_FILE), SCREEN_FILE_EXAMPLE);
+}
+
+#[test]
+fn the_screens_are_written_on_cloud_too() {
+    let ws = screens_ws_of(Deployment::Cloud);
+    ws.json(&["pull"]);
+    assert!(ws.read(SCREEN_SCHEME_FILE).starts_with("# Screens of PROJ"));
+    assert_eq!(ws.read(DEFAULT_SCREEN_FILE), SCREEN_FILE_EXAMPLE);
 }
