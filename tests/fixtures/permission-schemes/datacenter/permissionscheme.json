@@ -1,0 +1,95 @@
+{
+  "id": 10000,
+  "self": "https://jira.corp.example/jira/rest/api/2/permissionscheme/10000",
+  "name": "Default software scheme",
+  "description": "The scheme new software projects are given.",
+  "permissions": [
+    {
+      "id": 10004,
+      "permission": "ADMINISTER_PROJECTS",
+      "holder": {
+        "type": "projectRole",
+        "parameter": "10002",
+        "projectRole": {
+          "id": 10002,
+          "name": "Administrators"
+        }
+      }
+    },
+    {
+      "id": 10005,
+      "permission": "ASSIGNABLE_USER",
+      "holder": {
+        "type": "projectRole",
+        "parameter": "10001",
+        "projectRole": {
+          "id": 10001,
+          "name": "Developers"
+        }
+      }
+    },
+    {
+      "id": 10006,
+      "permission": "ASSIGNABLE_USER",
+      "holder": {
+        "type": "user",
+        "parameter": "JIRAUSER10101",
+        "user": {
+          "name": "jane",
+          "key": "JIRAUSER10101",
+          "displayName": "Jane D"
+        }
+      }
+    },
+    {
+      "id": 10007,
+      "permission": "BROWSE_PROJECTS",
+      "holder": {
+        "type": "applicationRole",
+        "parameter": "jira-software"
+      }
+    },
+    {
+      "id": 10008,
+      "permission": "BROWSE_PROJECTS",
+      "holder": {
+        "type": "projectRole",
+        "parameter": "10001",
+        "projectRole": {
+          "id": 10001,
+          "name": "Developers"
+        }
+      }
+    },
+    {
+      "id": 10009,
+      "permission": "CREATE_ISSUES",
+      "holder": {
+        "type": "projectRole",
+        "parameter": "10001",
+        "projectRole": {
+          "id": 10001,
+          "name": "Developers"
+        }
+      }
+    },
+    {
+      "id": 10010,
+      "permission": "EDIT_ISSUES",
+      "holder": {
+        "type": "group",
+        "parameter": "dc-ops",
+        "group": {
+          "name": "dc-ops"
+        }
+      }
+    },
+    {
+      "id": 10011,
+      "permission": "EDIT_ISSUES",
+      "holder": {
+        "type": "reporter"
+      }
+    }
+  ]
+}

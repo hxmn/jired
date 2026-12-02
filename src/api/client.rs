@@ -384,6 +384,13 @@ pub trait Permissions: Send + Sync {
     /// The scheme a project is assigned, with its grants.
     async fn permission_scheme(&self, project: &str) -> Result<PermissionScheme>;
 
+    /// Every scheme the instance has, without grants: with them the answer is
+    /// megabytes on an instance of fifty schemes.
+    async fn permission_schemes(&self) -> Result<Vec<SchemeSummary>>;
+
+    /// One scheme by id, with its grants.
+    async fn permission_scheme_by_id(&self, id: &str) -> Result<PermissionScheme>;
+
     /// Every permission the instance defines, global ones included.
     async fn permission_catalog(&self) -> Result<Vec<PermissionDef>>;
 

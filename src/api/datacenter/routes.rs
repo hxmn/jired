@@ -256,6 +256,26 @@ route!(
     "expand",
 );
 route!(
+    /// Every scheme the instance has. Read without `expand`: with it the answer
+    /// carries every grant of every scheme, megabytes on an instance of fifty.
+    PERMISSION_SCHEMES,
+    "getPermissionSchemes",
+    "GET",
+    Api,
+    "permissionscheme",
+    "expand",
+);
+route!(
+    /// One scheme by id, with its grants: what `permission-scheme show` and a
+    /// copy read, for a scheme no project of this workspace uses.
+    PERMISSION_SCHEME,
+    "getPermissionScheme",
+    "GET",
+    Api,
+    "permissionscheme/{schemeId}",
+    "expand",
+);
+route!(
     /// Every permission the instance defines, global ones too, by key: what a
     /// permission in the file is checked against and named by.
     ALL_PERMISSIONS,
@@ -831,6 +851,8 @@ pub const ALL: &[&Route] = &[
     &ADD_FILTER_SHARE,
     &DELETE_FILTER_SHARE,
     &PROJECT_PERMISSION_SCHEME,
+    &PERMISSION_SCHEMES,
+    &PERMISSION_SCHEME,
     &ALL_PERMISSIONS,
     &PROJECT_ROLES,
     &FIND_GROUPS,
@@ -1002,6 +1024,8 @@ mod tests {
             "addSharePermission",
             "deleteSharePermission",
             "getAssignedPermissionScheme",
+            "getPermissionSchemes",
+            "getPermissionScheme",
             "getAllPermissions",
             "getProjectRoles",
             "findGroups",
@@ -1063,7 +1087,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 77, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 79, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).

@@ -468,6 +468,14 @@ pub struct PermissionScheme {
     pub raw: serde_json::Value,
 }
 
+/// A scheme as the list names it: without its grants.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SchemeSummary {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
 /// One permission granted to one holder, under the id the server gave it —
 /// the id a revoke has to name.
 #[derive(Debug, Clone, PartialEq)]

@@ -1,0 +1,53 @@
+{
+  "permissions": {
+    "ADMINISTER_PROJECTS": {
+      "id": "23",
+      "key": "ADMINISTER_PROJECTS",
+      "name": "Administer Projects",
+      "type": "PROJECT",
+      "description": "Ability to administer a project in Jira."
+    },
+    "ASSIGNABLE_USER": {
+      "id": "17",
+      "key": "ASSIGNABLE_USER",
+      "name": "Assignable User",
+      "type": "PROJECT",
+      "description": "Users with this permission may be assigned to issues."
+    },
+    "BROWSE_PROJECTS": {
+      "id": "10",
+      "key": "BROWSE_PROJECTS",
+      "name": "Browse Projects",
+      "type": "PROJECT",
+      "description": "Ability to browse projects and the issues within them."
+    },
+    "CREATE_ISSUES": {
+      "id": "11",
+      "key": "CREATE_ISSUES",
+      "name": "Create Issues",
+      "type": "PROJECT",
+      "description": "Ability to create issues."
+    },
+    "EDIT_ISSUES": {
+      "id": "12",
+      "key": "EDIT_ISSUES",
+      "name": "Edit Issues",
+      "type": "PROJECT",
+      "description": "Ability to edit issues."
+    },
+    "MANAGE_SPRINTS_PERMISSION": {
+      "id": "-1",
+      "key": "MANAGE_SPRINTS_PERMISSION",
+      "name": "Manage Sprints",
+      "type": "PROJECT",
+      "description": "Ability to manage sprints."
+    },
+    "ADMINISTER": {
+      "id": "0",
+      "key": "ADMINISTER",
+      "name": "Jira Administrators",
+      "type": "GLOBAL",
+      "description": "Ability to perform most administration functions."
+    }
+  }
+}

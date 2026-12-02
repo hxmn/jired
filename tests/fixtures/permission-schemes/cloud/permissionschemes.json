@@ -1,0 +1,172 @@
+[
+  {
+    "id": 0,
+    "name": "Default Permission Scheme",
+    "description": "The scheme a new project is given.",
+    "permissions": [
+      {
+        "id": 20001,
+        "holder": {
+          "type": "group",
+          "parameter": "jira-administrators",
+          "value": "6e1d3c2a-0000-4000-8000-000000000002",
+          "group": {
+            "name": "jira-administrators"
+          }
+        },
+        "permission": "BROWSE_PROJECTS"
+      },
+      {
+        "id": 20002,
+        "holder": {
+          "type": "group",
+          "parameter": "jira-administrators",
+          "value": "6e1d3c2a-0000-4000-8000-000000000002",
+          "group": {
+            "name": "jira-administrators"
+          }
+        },
+        "permission": "CREATE_ISSUES"
+      }
+    ]
+  },
+  {
+    "id": 10000,
+    "self": "https://fixture.invalid/rest/api/3/permissionscheme/10000",
+    "name": "Default software scheme",
+    "description": "The scheme new software projects are given.",
+    "permissions": [
+      {
+        "id": 10004,
+        "permission": "ADMINISTER_PROJECTS",
+        "holder": {
+          "type": "projectRole",
+          "parameter": "10002",
+          "projectRole": {
+            "id": 10002,
+            "name": "Administrators"
+          }
+        }
+      },
+      {
+        "id": 10005,
+        "permission": "ASSIGNABLE_USER",
+        "holder": {
+          "type": "projectRole",
+          "parameter": "10001",
+          "projectRole": {
+            "id": 10001,
+            "name": "Developers"
+          }
+        }
+      },
+      {
+        "id": 10006,
+        "permission": "ASSIGNABLE_USER",
+        "holder": {
+          "type": "user",
+          "parameter": "5b1af9jane",
+          "value": "5b1af9jane",
+          "user": {
+            "accountId": "5b1af9jane",
+            "displayName": "Jane D"
+          }
+        }
+      },
+      {
+        "id": 10007,
+        "permission": "BROWSE_PROJECTS",
+        "holder": {
+          "type": "applicationRole",
+          "parameter": "jira-software"
+        }
+      },
+      {
+        "id": 10008,
+        "permission": "BROWSE_PROJECTS",
+        "holder": {
+          "type": "projectRole",
+          "parameter": "10001",
+          "projectRole": {
+            "id": 10001,
+            "name": "Developers"
+          }
+        }
+      },
+      {
+        "id": 10009,
+        "permission": "CREATE_ISSUES",
+        "holder": {
+          "type": "projectRole",
+          "parameter": "10001",
+          "projectRole": {
+            "id": 10001,
+            "name": "Developers"
+          }
+        }
+      },
+      {
+        "id": 10010,
+        "permission": "EDIT_ISSUES",
+        "holder": {
+          "type": "group",
+          "parameter": "dc-ops",
+          "value": "6e1d3c2a-0000-4000-8000-000000000001",
+          "group": {
+            "name": "dc-ops",
+            "groupId": "6e1d3c2a-0000-4000-8000-000000000001"
+          }
+        }
+      },
+      {
+        "id": 10011,
+        "permission": "EDIT_ISSUES",
+        "holder": {
+          "type": "reporter"
+        }
+      }
+    ]
+  },
+  {
+    "id": 10400,
+    "name": "Support",
+    "permissions": [
+      {
+        "id": 20101,
+        "holder": {
+          "type": "projectRole",
+          "parameter": "10001",
+          "projectRole": {
+            "id": 10001,
+            "name": "Developers"
+          }
+        },
+        "permission": "BROWSE_PROJECTS"
+      },
+      {
+        "id": 20102,
+        "holder": {
+          "type": "group",
+          "parameter": "qa",
+          "value": "6e1d3c2a-0000-4000-8000-000000000003",
+          "group": {
+            "name": "qa"
+          }
+        },
+        "permission": "BROWSE_PROJECTS"
+      },
+      {
+        "id": 20103,
+        "holder": {
+          "type": "projectRole",
+          "parameter": "10002",
+          "projectRole": {
+            "id": 10002,
+            "name": "Administrators"
+          }
+        },
+        "permission": "ADMINISTER_PROJECTS"
+      }
+    ]
+  }
+]

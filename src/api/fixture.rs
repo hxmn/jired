@@ -2005,6 +2005,13 @@ impl FixtureClient {
             .collect()
     }
 
+    /// Every scheme on record, each as the server sends one with its grants.
+    fn stored_schemes(&self) -> Result<Vec<Value>> {
+        read_json(&self.dir, "permissionschemes.json")
+            .and_then(|v| v.as_array().cloned())
+            .ok_or_else(|| scheme_refused("permissionschemes.json"))
+    }
+
     /// Put the scheme back on disk, so the next `jired` in the same test reads
     /// what this one wrote.
     fn save_scheme(&self, scheme: &Value) {
@@ -2038,6 +2045,19 @@ impl Permissions for FixtureClient {
             .ok_or_else(|| scheme_refused("permissionscheme.json"))?;
         crate::api::permissions::scheme_from_json(&v)
             .ok_or_else(|| JiredError::usage("permissionscheme.json is not a scheme"))
+    }
+
+    async fn permission_schemes(&self) -> Result<Vec<SchemeSummary>> {
+        let list = json!({ "permissionSchemes": self.stored_schemes()? });
+        Ok(crate::api::permissions::scheme_list_from_json(&list))
+    }
+
+    async fn permission_scheme_by_id(&self, id: &str) -> Result<PermissionScheme> {
+        self.stored_schemes()?
+            .iter()
+            .find(|s| crate::api::filter::id_of(&s["id"]).as_deref() == Some(id))
+            .and_then(crate::api::permissions::scheme_from_json)
+            .ok_or_else(|| no_such_scheme(id))
     }
 
     async fn permission_catalog(&self) -> Result<Vec<PermissionDef>> {
@@ -2491,6 +2511,11 @@ impl Roles for FixtureClient {
         self.save_project_roles(&roles);
         Ok(())
     }
+}
+
+fn no_such_scheme(id: &str) -> JiredError {
+    JiredError::usage(format!("No permission scheme with id {id} (HTTP 404)"))
+        .with_detail("status", 404)
 }
 
 /// What a recording without `directory.json` answers: the account may not

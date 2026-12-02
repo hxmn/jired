@@ -14,7 +14,7 @@ use crate::api::datacenter::routes;
 use crate::api::filter::{id_of, Call};
 use crate::api::model::{
     GrantInput, GroupRef, HolderUser, PermissionDef, PermissionGrant, PermissionHolder,
-    PermissionScheme, ProjectRole,
+    PermissionScheme, ProjectRole, SchemeSummary,
 };
 use crate::api::Deployment;
 use serde_json::{Map, Value};
@@ -46,6 +46,33 @@ pub fn scheme_from_json(v: &Value) -> Option<PermissionScheme> {
         grants,
         raw: v.clone(),
     })
+}
+
+/// Every scheme of `GET permissionscheme`, which both deployments wrap in a
+/// `permissionSchemes` member; sorted by name, ignoring case, then id.
+pub fn scheme_list_from_json(v: &Value) -> Vec<SchemeSummary> {
+    let mut list: Vec<SchemeSummary> = v
+        .get("permissionSchemes")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| {
+                    Some(SchemeSummary {
+                        id: id_of(s.get("id")?)?,
+                        name: text(s.get("name")).unwrap_or_default(),
+                        description: text(s.get("description")),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    list.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    list
 }
 
 fn grant_from_json(v: &Value) -> Option<PermissionGrant> {
@@ -369,5 +396,28 @@ mod tests {
         );
         let cloud = user_from_json(&json!({"accountId": "5b10a2ilya"})).unwrap();
         assert_eq!((cloud.id.as_str(), cloud.key), ("5b10a2ilya", None));
+    }
+
+    #[test]
+    fn the_scheme_list_parses_sorted_with_ids_of_either_kind() {
+        let v = json!({"permissionSchemes": [
+            {"id": 10400, "name": "Support", "self": "…"},
+            {"id": "0", "name": "default permission scheme", "description": "The first"},
+            {"id": 10000, "name": "Default software scheme", "description": ""}
+        ]});
+        let list = scheme_list_from_json(&v);
+        let names: Vec<&str> = list.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "default permission scheme",
+                "Default software scheme",
+                "Support"
+            ]
+        );
+        assert_eq!(list[0].id, "0");
+        assert_eq!(list[0].description.as_deref(), Some("The first"));
+        assert_eq!(list[2].description, None);
+        assert!(scheme_list_from_json(&json!({})).is_empty());
     }
 }

@@ -1,0 +1,5 @@
+{
+  "Administrators": "https://fixture.invalid/rest/api/3/project/10000/role/10002",
+  "Developers": "https://fixture.invalid/rest/api/3/project/10000/role/10001",
+  "Users": "https://fixture.invalid/rest/api/3/project/10000/role/10000"
+}

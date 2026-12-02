@@ -1439,6 +1439,27 @@ impl Permissions for Rest {
         })
     }
 
+    async fn permission_schemes(&self) -> Result<Vec<SchemeSummary>> {
+        let v = self.get(&routes::PERMISSION_SCHEMES, &[], &[]).await?;
+        Ok(permissions::scheme_list_from_json(&v))
+    }
+
+    async fn permission_scheme_by_id(&self, id: &str) -> Result<PermissionScheme> {
+        let v = self
+            .get(
+                &routes::PERMISSION_SCHEME,
+                &[("schemeId", id)],
+                &[("expand", permissions::EXPAND)],
+            )
+            .await?;
+        permissions::scheme_from_json(&v).ok_or_else(|| {
+            JiredError::generic(format!(
+                "permission scheme {id} came back in a shape jired cannot read"
+            ))
+            .with_detail("response", v)
+        })
+    }
+
     async fn permission_catalog(&self) -> Result<Vec<PermissionDef>> {
         let v = self.get(&routes::ALL_PERMISSIONS, &[], &[]).await?;
         Ok(permissions::catalog_from_json(&v))
