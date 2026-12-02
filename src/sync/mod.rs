@@ -4,6 +4,7 @@ pub mod attachments;
 pub mod diff;
 pub mod fetch;
 pub mod group;
+pub mod holders;
 pub mod merge;
 pub mod permissions;
 pub mod progress;

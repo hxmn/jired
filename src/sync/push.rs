@@ -313,17 +313,18 @@ enum Action {
     },
 }
 
-/// Whether a push takes in `permission-scheme.toml`.
+/// Whether a push takes in one of the administration files beside the issues
+/// — `permission-scheme.toml`, `admin/roles.toml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SchemePush {
-    /// Issues only: what every caller but `jired push` itself wants. The
+pub enum FilePush {
+    /// Not this file: what every caller but `jired push` itself wants. The
     /// default, so that a command pushing the issue it just staged can never
-    /// send a scheme change along with it.
+    /// send an administration change along with it.
     #[default]
     Skip,
-    /// Issues, and the scheme after them.
+    /// Issues, and the file after them.
     Include,
-    /// The scheme alone: the file was the only thing named.
+    /// The named files alone: no issue was named beside them.
     Only,
 }
 
@@ -339,13 +340,13 @@ pub struct PushOptions {
     pub resume: bool,
     pub refresh_stale: bool,
     pub verify: bool,
-    pub scheme: SchemePush,
+    pub scheme: FilePush,
 }
 
 pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
     let engine = Engine::open(ctx)?;
     let client = engine.client(ctx)?;
-    if args.scheme == SchemePush::Only {
+    if args.scheme == FilePush::Only {
         let mut report = PushReport::empty(args.dry_run);
         report.permission_scheme = crate::sync::permissions::push(
             ctx,
@@ -857,7 +858,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
 
     // After the issues, which a grant has nothing to do with: a scheme
     // refused as stale or invalid must not keep an issue from going out.
-    if args.scheme == SchemePush::Include {
+    if args.scheme == FilePush::Include {
         report.permission_scheme = crate::sync::permissions::push(
             ctx,
             &engine,
@@ -1949,7 +1950,7 @@ fn retry_stale(ctx: &mut Context, report: &mut PushReport, args: &PushOptions) -
     let retry = PushOptions {
         issues: retryable.clone(),
         refresh_stale: false,
-        scheme: SchemePush::Skip,
+        scheme: FilePush::Skip,
         ..args.clone()
     };
     let second = run(ctx, &retry)?;

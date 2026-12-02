@@ -12,6 +12,8 @@
 //! another. What identifies a grant is the pair of permission and holder, so a
 //! file reformatted by hand is the same file.
 
+pub use crate::doc::holders::split_holder;
+use crate::doc::holders::{one_line, parse_sets, quote, render_entry};
 use crate::error::{JiredError, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use toml_edit::{DocumentMut, Item, Value};
@@ -40,9 +42,7 @@ pub struct Notes {
 }
 
 fn invalid(message: impl Into<String>) -> JiredError {
-    JiredError::usage(format!("{FILE_NAME}: {}", message.into()))
-        .with_detail("file", FILE_NAME)
-        .with_hint("fix the file, or delete it and run `jired pull` to write it again")
+    crate::doc::holders::invalid(FILE_NAME, message)
 }
 
 impl SchemeDoc {
@@ -87,25 +87,7 @@ impl SchemeDoc {
             .ok_or_else(|| invalid("there is no `[permissions]` table"))?
             .as_table_like()
             .ok_or_else(|| invalid("`permissions` must be a table, `[permissions]`"))?;
-        for (key, item) in table.iter() {
-            let wrong = || {
-                invalid(format!(
-                    "`{key}` must be a list of holders, such as `{key} = [\"group:qa\"]`, \
-                     or `{key} = []` for nobody"
-                ))
-            };
-            let array = item.as_array().ok_or_else(wrong)?;
-            let mut holders = BTreeSet::new();
-            for value in array.iter() {
-                let holder = value.as_str().ok_or_else(wrong)?;
-                let holder = normalise(holder);
-                if holder.is_empty() {
-                    return Err(invalid(format!("`{key}` lists an empty holder")));
-                }
-                holders.insert(holder);
-            }
-            out.permissions.insert(key.to_string(), holders);
-        }
+        out.permissions = parse_sets(table, FILE_NAME)?;
         Ok(out)
     }
 
@@ -146,20 +128,9 @@ impl SchemeDoc {
             if let Some(name) = notes.permission_names.get(key) {
                 s.push_str(&format!("# {}\n", one_line(name)));
             }
-            let key = bare_or_quoted(key);
-            if holders.is_empty() {
-                s.push_str(&format!("{key} = []\n"));
-                continue;
-            }
-            s.push_str(&format!("{key} = [\n"));
-            for holder in holders {
-                s.push_str(&format!("    {},", quote(holder)));
-                if let Some(label) = notes.holder_labels.get(holder) {
-                    s.push_str(&format!("  # {}", one_line(label)));
-                }
-                s.push('\n');
-            }
-            s.push_str("]\n");
+            render_entry(&mut s, key, holders, &|h| {
+                notes.holder_labels.get(h).cloned()
+            });
         }
         s
     }
@@ -186,69 +157,9 @@ const HEADER: &str = "#
 # jired's and are rewritten with the file: yours are not kept.
 ";
 
-/// A holder as it is compared: trimmed, and a user in the mention form
-/// `jired users` prints taken down to the id it carries.
-fn normalise(holder: &str) -> String {
-    let holder = holder.trim();
-    match split_holder(holder) {
-        ("user", Some(rest)) => match crate::value::parse_user(rest) {
-            Some(id) => format!("user:{id}"),
-            None => "user:".to_string(),
-        },
-        _ => holder.to_string(),
-    }
-}
-
 /// Whether a command-line argument names this file: its last path component.
 pub fn names_file(arg: &str) -> bool {
     arg.trim().rsplit(['/', '\\']).next() == Some(FILE_NAME)
-}
-
-/// `("group", Some("dc-ops"))`. Split at the first `:` only: a group's name
-/// may have one in it, and the type never does.
-pub fn split_holder(holder: &str) -> (&str, Option<&str>) {
-    match holder.split_once(':') {
-        Some((kind, parameter)) => (kind, Some(parameter)),
-        None => (holder, None),
-    }
-}
-
-/// A comment is one line; a name with a newline in it would end it.
-fn one_line(text: &str) -> String {
-    text.replace(['\r', '\n'], " ")
-}
-
-fn bare_or_quoted(key: &str) -> String {
-    let bare = !key.is_empty()
-        && key
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    if bare {
-        key.to_string()
-    } else {
-        quote(key)
-    }
-}
-
-/// A TOML basic string.
-fn quote(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\u{:04X}", c as u32))
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 #[cfg(test)]

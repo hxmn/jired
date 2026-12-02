@@ -19,7 +19,7 @@ use crate::error::{JiredError, Result};
 use crate::store::state::SchemeSide;
 use crate::sync::pull::Strategy;
 use crate::sync::push::{IssueResult, OpOutcome, OpReport, PushOptions};
-use crate::sync::Engine;
+use crate::sync::{holders, Engine};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -100,40 +100,24 @@ pub fn to_doc(
 
 /// What `to` grants that `from` does not, and the reverse.
 pub fn diff(from: &SchemeDoc, to: &SchemeDoc) -> Delta {
-    let (from, to) = (from.grants(), to.grants());
+    let (added, removed) = holders::diff(&from.permissions, &to.permissions);
     Delta {
-        added: changes(to.difference(&from).cloned().collect()),
-        removed: changes(from.difference(&to).cloned().collect()),
+        added: changes(added.into_iter().collect()),
+        removed: changes(removed.into_iter().collect()),
     }
 }
 
-/// The working file with what the server did since `base` applied to it.
-///
-/// `(working − (base − remote)) ∪ (remote − base)`: a grant the server revoked
-/// leaves the file, one it added joins it, and the file's own additions and
-/// removals stand. A grant both sides added, or both removed, comes out once.
+/// The working file with what the server did since `base` applied to it: a
+/// grant the server revoked leaves the file, one it added joins it, and the
+/// file's own additions and removals stand ([`holders::merge`]). The scheme's
+/// identity is the server's.
 pub fn merge(base: &SchemeDoc, remote: &SchemeDoc, working: &SchemeDoc) -> SchemeDoc {
-    let (b, r) = (base.grants(), remote.grants());
-    let revoked: BTreeSet<_> = b.difference(&r).cloned().collect();
-    let granted: BTreeSet<_> = r.difference(&b).cloned().collect();
-    let mut merged = SchemeDoc {
+    SchemeDoc {
         id: remote.id.clone(),
         name: remote.name.clone(),
         description: remote.description.clone(),
-        permissions: remote
-            .permissions
-            .keys()
-            .map(|k| (k.clone(), BTreeSet::new()))
-            .collect(),
-    };
-    for (key, holder) in working.grants().difference(&revoked).chain(granted.iter()) {
-        merged
-            .permissions
-            .entry(key.clone())
-            .or_default()
-            .insert(holder.clone());
+        permissions: holders::merge(&base.permissions, &remote.permissions, &working.permissions),
     }
-    merged
 }
 
 /// What became of the scheme in a fetch.

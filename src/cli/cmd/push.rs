@@ -69,7 +69,7 @@ pub struct PushArgs {
 impl PushArgs {
     /// What the engine is asked to do; `--show-body` is the report's business.
     pub fn options(&self) -> crate::sync::push::PushOptions {
-        use crate::sync::push::SchemePush;
+        use crate::sync::push::FilePush;
         let (files, issues): (Vec<String>, Vec<String>) = self
             .issues
             .iter()
@@ -79,10 +79,10 @@ impl PushArgs {
         // something narrows it to what was named. `--resume` is about issues
         // an earlier push left unfinished, which the scheme never is.
         let scheme = match (files.is_empty(), issues.is_empty()) {
-            (false, true) => SchemePush::Only,
-            (false, false) => SchemePush::Include,
-            (true, true) if !self.resume => SchemePush::Include,
-            (true, _) => SchemePush::Skip,
+            (false, true) => FilePush::Only,
+            (false, false) => FilePush::Include,
+            (true, true) if !self.resume => FilePush::Include,
+            (true, _) => FilePush::Skip,
         };
         crate::sync::push::PushOptions {
             issues,
