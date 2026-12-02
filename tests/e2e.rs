@@ -14347,3 +14347,283 @@ fn user_show_on_cloud_has_no_key() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(!text.contains("key"), "{text}");
 }
+
+/// The "server's" directory as it stands, after the commands of a test.
+fn directory_on_server(ws: &Ws) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(ws.fixtures.join("directory.json")).unwrap())
+        .unwrap()
+}
+
+fn has_user(ws: &Ws, id: &str) -> bool {
+    directory_on_server(ws)["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|u| u["id"] == id)
+}
+
+#[test]
+fn user_create_dry_run_shows_the_calls_and_sends_nothing() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let args = [
+        "user",
+        "create",
+        "--email",
+        "nina@corp.example",
+        "--name",
+        "Nina P",
+        "--username",
+        "nina",
+        "--group",
+        "qa",
+        "-n",
+    ];
+    let (doc, calls) = journaled(&ws, &args);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["dry_run"], true);
+    assert_eq!(doc["done"], false);
+    assert_eq!(doc["requests"].as_array().unwrap().len(), 2, "{doc:#}");
+    assert_eq!(
+        doc["requests"][1]["path"],
+        "/rest/api/2/group/user?groupname=qa"
+    );
+    assert!(!has_user(&ws, "nina"));
+    validate_against("user-create", &doc);
+}
+
+#[test]
+fn user_create_makes_the_user_and_adds_the_groups() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (doc, calls) = journaled(
+        &ws,
+        &[
+            "user",
+            "create",
+            "--email",
+            "nina@corp.example",
+            "--name",
+            "Nina P",
+            "--username",
+            "nina",
+            "--group",
+            "qa",
+        ],
+    );
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(calls[0]["method"], "POST");
+    assert_eq!(calls[0]["path"], "/rest/api/2/user");
+    assert_eq!(
+        calls[0]["body"],
+        json!({"name":"nina","displayName":"Nina P","emailAddress":"nina@corp.example","notification":false})
+    );
+    assert_eq!(calls[1]["path"], "/rest/api/2/group/user?groupname=qa");
+    assert_eq!(calls[1]["body"], json!({"name": "nina"}));
+    assert_eq!(doc["done"], true);
+    assert_eq!(doc["user"]["groups"], json!(["qa"]));
+    validate_against("user-create", &doc);
+
+    let shown = ws.json(&["user", "show", "nina"]);
+    assert_eq!(shown["user"]["groups"], json!(["qa"]));
+}
+
+#[test]
+fn user_create_refuses_a_username_that_exists() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (_, calls) = journaled_code(
+        &ws,
+        &[
+            "user",
+            "create",
+            "--email",
+            "j2@corp.example",
+            "--name",
+            "Jane Two",
+            "--username",
+            "jane",
+        ],
+        2,
+    );
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn user_create_refuses_a_group_that_does_not_exist() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let err = ws.json_err(
+        &[
+            "user",
+            "create",
+            "--email",
+            "nina@corp.example",
+            "--name",
+            "Nina P",
+            "--username",
+            "nina",
+            "--group",
+            "no-such-group",
+        ],
+        2,
+    );
+    assert!(
+        err["message"].as_str().unwrap().contains("no-such-group"),
+        "{err}"
+    );
+    assert!(!has_user(&ws, "nina"));
+}
+
+#[test]
+fn user_create_on_cloud_sends_an_invitation() {
+    let ws = directory_ws(Deployment::Cloud);
+    let (doc, calls) = journaled(&ws, &["user", "create", "--email", "nina@example.com"]);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["path"], "/rest/api/3/user");
+    assert_eq!(
+        calls[0]["body"],
+        json!({"emailAddress": "nina@example.com", "products": ["jira-software"]})
+    );
+    assert_eq!(doc["user"]["email"], "nina@example.com");
+
+    for flag in [["--username", "nina"], ["--name", "Nina P"]] {
+        let (_, calls) = journaled_code(
+            &ws,
+            &[
+                "user",
+                "create",
+                "--email",
+                "omar2@example.com",
+                flag[0],
+                flag[1],
+            ],
+            2,
+        );
+        assert!(calls.is_empty(), "{flag:?}: {calls:?}");
+    }
+}
+
+#[test]
+fn user_edit_sends_only_what_changed() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (doc, calls) = journaled(
+        &ws,
+        &[
+            "user",
+            "edit",
+            "jane",
+            "--name",
+            "Jane Doe",
+            "--email",
+            "jane@corp.example",
+        ],
+    );
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["method"], "PUT");
+    assert_eq!(calls[0]["path"], "/rest/api/2/user?username=jane");
+    assert_eq!(calls[0]["body"], json!({"displayName": "Jane Doe"}));
+    assert_eq!(doc["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["user"]["display_name"], "Jane Doe");
+    validate_against("user-update", &doc);
+}
+
+#[test]
+fn user_edit_with_nothing_to_change_sends_nothing() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (doc, calls) = journaled(&ws, &["user", "edit", "jane", "--name", "Jane D"]);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["done"], false);
+}
+
+#[test]
+fn user_deactivate_asks_first() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (_, calls) = journaled_code(&ws, &["user", "deactivate", "jane"], 7);
+    assert!(calls.is_empty(), "{calls:?}");
+
+    let (doc, calls) = journaled(&ws, &["user", "deactivate", "jane", "--yes"]);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["path"], "/rest/api/2/user?username=jane");
+    assert_eq!(calls[0]["body"], json!({"active": false}));
+    assert_eq!(doc["action"], "deactivate");
+    validate_against("user-update", &doc);
+    assert_eq!(ws.json(&["user", "show", "jane"])["user"]["active"], false);
+}
+
+#[test]
+fn user_activate_of_an_active_user_is_a_no_op() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (doc, calls) = journaled(&ws, &["user", "activate", "jane"]);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["done"], false);
+
+    let (doc, calls) = journaled(&ws, &["user", "activate", "omar"]);
+    assert_eq!(calls[0]["body"], json!({"active": true}), "{calls:?}");
+    assert_eq!(doc["user"]["active"], true);
+}
+
+#[test]
+fn jired_will_not_deactivate_or_remove_its_own_account() {
+    let ws = directory_ws(Deployment::DataCenter);
+    for verb in ["deactivate", "remove"] {
+        let (_, calls) = journaled_code(&ws, &["user", verb, "ilya", "--yes"], 2);
+        assert!(calls.is_empty(), "{verb}: {calls:?}");
+    }
+    let err = ws.json_err(&["user", "remove", "ilya", "--yes"], 2);
+    assert!(
+        err["message"].as_str().unwrap().contains("signed in as"),
+        "{err}"
+    );
+    assert!(has_user(&ws, "ilya"));
+}
+
+#[test]
+fn user_remove_deletes_the_user_and_their_memberships() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (doc, calls) = journaled(&ws, &["user", "remove", "jane", "--yes"]);
+    assert_eq!(calls[0]["method"], "DELETE");
+    assert_eq!(calls[0]["path"], "/rest/api/2/user?username=jane");
+    assert_eq!(doc["done"], true);
+    validate_against("user-delete", &doc);
+    assert!(!has_user(&ws, "jane"));
+    let dir = directory_on_server(&ws);
+    let ops = dir["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["name"] == "dc-ops")
+        .unwrap();
+    assert_eq!(ops["members"], json!(["ilya"]));
+}
+
+#[test]
+fn a_change_the_server_accepts_and_ignores_is_exit_10() {
+    let ws = directory_ws(Deployment::DataCenter);
+    ws.write_fixture(
+        "ignored.json",
+        json!(["PUT /rest/api/2/user?username=jane"]),
+    );
+    let err = ws.json_err(&["user", "edit", "jane", "--name", "Jane Doe"], 10);
+    assert_eq!(err["kind"], "unsupported_server", "{err}");
+    assert!(
+        err["message"].as_str().unwrap().contains("display name"),
+        "{err}"
+    );
+}
+
+#[test]
+fn user_edit_on_cloud_is_exit_10_before_any_request() {
+    let ws = directory_ws(Deployment::Cloud);
+    for args in [
+        &["user", "edit", "5b1af9jane", "--name", "Jane Doe", "-n"][..],
+        &["user", "deactivate", "5b1af9jane", "-n"][..],
+    ] {
+        let (_, calls) = journaled_code(&ws, args, 10);
+        assert!(calls.is_empty(), "{calls:?}");
+    }
+    let err = ws.json_err(&["user", "edit", "5b1af9jane", "--name", "J"], 10);
+    assert!(
+        err["hint"]
+            .as_str()
+            .unwrap()
+            .contains("admin.atlassian.com"),
+        "{err}"
+    );
+}

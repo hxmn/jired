@@ -14,6 +14,7 @@ pub mod fetch;
 pub mod fetch_spec;
 pub mod fields;
 pub mod filter;
+pub mod group;
 pub mod init;
 pub mod init_agents;
 pub mod label;

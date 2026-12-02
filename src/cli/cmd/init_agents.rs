@@ -1560,6 +1560,10 @@ mod tests {
                 "creates, edits, shares or deletes a saved filter on the server",
             ),
             (
+                "user",
+                "creates, changes, deactivates or removes a user on the server",
+            ),
+            (
                 "watch",
                 "adds this account to an issue's watchers on the server, or \
                  takes it off",

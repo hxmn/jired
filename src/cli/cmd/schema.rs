@@ -145,8 +145,20 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     ),
     ("user", include_str!("../../../schemas/user.json")),
     (
+        "user-create",
+        include_str!("../../../schemas/user-create.json"),
+    ),
+    (
+        "user-delete",
+        include_str!("../../../schemas/user-delete.json"),
+    ),
+    (
         "user-search",
         include_str!("../../../schemas/user-search.json"),
+    ),
+    (
+        "user-update",
+        include_str!("../../../schemas/user-update.json"),
     ),
     ("users", include_str!("../../../schemas/users.json")),
     ("version", include_str!("../../../schemas/version.json")),
