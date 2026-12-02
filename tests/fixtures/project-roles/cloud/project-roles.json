@@ -1,0 +1,70 @@
+[
+  {
+    "self": "https://fixture.invalid/rest/api/3/project/10000/role/10002",
+    "name": "Administrators",
+    "id": 10002,
+    "description": "A project role that represents administrators in a project",
+    "actors": [
+      {
+        "id": 10300,
+        "displayName": "jira-administrators",
+        "type": "atlassian-group-role-actor",
+        "name": "jira-administrators",
+        "actorGroup": {
+          "name": "jira-administrators",
+          "displayName": "jira-administrators",
+          "groupId": "6e1d3c2a-0000-4000-8000-000000000002"
+        }
+      },
+      {
+        "id": 10301,
+        "displayName": "Ilya A",
+        "type": "atlassian-user-role-actor",
+        "actorUser": {
+          "accountId": "5b10a2ilya"
+        }
+      }
+    ]
+  },
+  {
+    "self": "https://fixture.invalid/rest/api/3/project/10000/role/10001",
+    "name": "Developers",
+    "id": 10001,
+    "description": "A project role that represents developers in a project",
+    "actors": [
+      {
+        "id": 10302,
+        "displayName": "dc-ops",
+        "type": "atlassian-group-role-actor",
+        "name": "dc-ops",
+        "actorGroup": {
+          "name": "dc-ops",
+          "displayName": "dc-ops",
+          "groupId": "6e1d3c2a-0000-4000-8000-000000000001"
+        }
+      },
+      {
+        "id": 10303,
+        "displayName": "Jane D",
+        "type": "atlassian-user-role-actor",
+        "actorUser": {
+          "accountId": "5b1af9jane"
+        }
+      }
+    ]
+  },
+  {
+    "self": "https://fixture.invalid/rest/api/3/project/10000/role/10003",
+    "name": "Service Desk Team",
+    "id": 10003,
+    "description": "Members of the service desk team",
+    "actors": []
+  },
+  {
+    "self": "https://fixture.invalid/rest/api/3/project/10000/role/10000",
+    "name": "Users",
+    "id": 10000,
+    "description": "A project role that represents users in a project",
+    "actors": []
+  }
+]

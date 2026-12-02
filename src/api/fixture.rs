@@ -9,8 +9,8 @@
 //! Set `JIRED_FIXTURES=<dir>` to activate it for any command.
 
 use crate::api::client::{
-    Agile, ApiSpec, Directory, Filters, Issues, Permissions, Projects, SearchPage, SearchQuery,
-    Server, SpecModule, UserScope, Users,
+    Agile, ApiSpec, Directory, Filters, Issues, Permissions, Projects, Roles, SearchPage,
+    SearchQuery, Server, SpecModule, UserScope, Users,
 };
 use crate::api::model::*;
 use crate::api::normalize::{self, FieldMap};
@@ -2247,6 +2247,34 @@ fn parse_since(s: &str, zone: chrono::FixedOffset) -> Option<DateTime<Utc>> {
             .and_then(|dt| dt.and_local_timezone(zone).single())
             .map(|dt| dt.with_timezone(&Utc))
     })
+}
+
+impl FixtureClient {
+    /// The roles on record with their members, as the server sends each.
+    fn stored_project_roles(&self) -> Result<Vec<Value>> {
+        read_json(&self.dir, "project-roles.json")
+            .and_then(|v| v.as_array().cloned())
+            .ok_or_else(|| scheme_refused("project-roles.json"))
+    }
+}
+
+#[async_trait]
+impl Roles for FixtureClient {
+    async fn roles(&self) -> Result<Vec<ProjectRole>> {
+        let list = Value::Array(self.stored_project_roles()?);
+        Ok(crate::api::roles::role_list_from_json(&list))
+    }
+
+    async fn role_members(&self, _project: &str, role_id: &str) -> Result<RoleMembers> {
+        self.stored_project_roles()?
+            .iter()
+            .find(|r| crate::api::filter::id_of(&r["id"]).as_deref() == Some(role_id))
+            .and_then(crate::api::roles::role_members_from_json)
+            .ok_or_else(|| {
+                JiredError::usage(format!("No project role with id {role_id} (HTTP 404)"))
+                    .with_detail("status", 404)
+            })
+    }
 }
 
 /// What a recording without `directory.json` answers: the account may not

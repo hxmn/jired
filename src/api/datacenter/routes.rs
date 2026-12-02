@@ -319,6 +319,30 @@ route!(
     "permissionscheme/{schemeId}/permission/{permissionId}",
 );
 
+// ---- Project roles ----------------------------------------------------------
+//
+// A role is instance-wide — Administrators, Developers — and who holds it is
+// per project. Holders are named by username, not by user key: a grant and a
+// role member spell the same person differently on the wire.
+
+route!(
+    /// Every role the instance defines, with its description.
+    ALL_ROLES,
+    "getProjectRoles",
+    "GET",
+    Api,
+    "role"
+);
+route!(
+    /// One role in one project, with who holds it. Not `PROJECT_ROLE`: one
+    /// letter from [`PROJECT_ROLES`] is a typo waiting.
+    PROJECT_ROLE_MEMBERS,
+    "getProjectRole",
+    "GET",
+    Api,
+    "project/{projectIdOrKey}/role/{id}",
+);
+
 // ---- The directory: users and groups ----------------------------------------
 //
 // What an administrator reads and changes about people and groups. A user is
@@ -775,6 +799,8 @@ pub const ALL: &[&Route] = &[
     &GET_USER,
     &CREATE_PERMISSION_GRANT,
     &DELETE_PERMISSION_GRANT,
+    &ALL_ROLES,
+    &PROJECT_ROLE_MEMBERS,
     &GROUP_MEMBERS,
     &CREATE_USER,
     &UPDATE_USER,
@@ -938,6 +964,7 @@ mod tests {
             "findGroups",
             "createPermissionGrant",
             "deletePermissionSchemeEntity",
+            "getProjectRole",
             "getUsersFromGroup",
             "createUser",
             "updateUser",
@@ -988,7 +1015,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 70, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 72, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).

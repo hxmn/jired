@@ -1,0 +1,60 @@
+[
+  {
+    "self": "https://jira.corp.example/jira/rest/api/2/project/10200/role/10002",
+    "name": "Administrators",
+    "id": 10002,
+    "description": "A project role that represents administrators in a project",
+    "actors": [
+      {
+        "id": 10300,
+        "displayName": "jira-administrators",
+        "type": "atlassian-group-role-actor",
+        "name": "jira-administrators",
+        "avatarUrl": "https://jira.corp.example/jira/secure/useravatar?size=xsmall&avatarId=10123"
+      },
+      {
+        "id": 10301,
+        "displayName": "Ilya A",
+        "type": "atlassian-user-role-actor",
+        "name": "ilya",
+        "avatarUrl": "https://jira.corp.example/jira/secure/useravatar?size=xsmall&avatarId=10122"
+      }
+    ]
+  },
+  {
+    "self": "https://jira.corp.example/jira/rest/api/2/project/10200/role/10001",
+    "name": "Developers",
+    "id": 10001,
+    "description": "A project role that represents developers in a project",
+    "actors": [
+      {
+        "id": 10302,
+        "displayName": "dc-ops",
+        "type": "atlassian-group-role-actor",
+        "name": "dc-ops",
+        "avatarUrl": "https://jira.corp.example/jira/secure/useravatar?size=xsmall&avatarId=10123"
+      },
+      {
+        "id": 10303,
+        "displayName": "Jane D",
+        "type": "atlassian-user-role-actor",
+        "name": "jane",
+        "avatarUrl": "https://jira.corp.example/jira/secure/useravatar?size=xsmall&avatarId=10122"
+      }
+    ]
+  },
+  {
+    "self": "https://jira.corp.example/jira/rest/api/2/project/10200/role/10003",
+    "name": "Service Desk Team",
+    "id": 10003,
+    "description": "Members of the service desk team",
+    "actors": []
+  },
+  {
+    "self": "https://jira.corp.example/jira/rest/api/2/project/10200/role/10000",
+    "name": "Users",
+    "id": 10000,
+    "description": "A project role that represents users in a project",
+    "actors": []
+  }
+]

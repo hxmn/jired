@@ -519,6 +519,48 @@ pub struct PermissionDef {
 pub struct ProjectRole {
     pub id: String,
     pub name: String,
+    /// What the instance's role listing says it is for; a project's listing,
+    /// which names roles by URL, says nothing.
+    pub description: Option<String>,
+}
+
+/// Who holds one role in one project.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoleMembers {
+    pub role: ProjectRole,
+    pub members: Vec<RoleMember>,
+    /// The payload as the server sent it: what the snapshot keeps.
+    pub raw: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RoleMemberKind {
+    User,
+    Group,
+}
+
+/// One holder of a role in a project.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoleMember {
+    pub kind: RoleMemberKind,
+    /// What the file spells them by: a username or an account id; a group's
+    /// name.
+    pub name: String,
+    /// Cloud's group id, when the payload carries it.
+    pub group_id: Option<String>,
+    /// A user's display name, for the comment beside them.
+    pub label: Option<String>,
+}
+
+impl RoleMember {
+    /// `user:jane`, `group:dc-ops` — the spelling `permission-scheme.toml` uses
+    /// for the same people.
+    pub fn spelling(&self) -> String {
+        match self.kind {
+            RoleMemberKind::User => format!("user:{}", self.name),
+            RoleMemberKind::Group => format!("group:{}", self.name),
+        }
+    }
 }
 
 /// A group, with the id Cloud also names it by.

@@ -14,7 +14,7 @@
 //! [`crate::api::cloud`].
 
 use crate::api::client::{
-    Agile, ApiSpec, Directory, FieldSet, Filters, Issues, Permissions, Projects, SearchPage,
+    Agile, ApiSpec, Directory, FieldSet, Filters, Issues, Permissions, Projects, Roles, SearchPage,
     SearchQuery, Server, SpecModule, UserScope, Users,
 };
 use crate::api::datacenter::routes::{self, Module, Route};
@@ -22,7 +22,7 @@ use crate::api::http::HttpClient;
 use crate::api::model::*;
 use crate::api::normalize::{self, FieldMap};
 use crate::api::wire;
-use crate::api::{directory, filter, permissions, Deployment, Markup};
+use crate::api::{directory, filter, permissions, roles, Deployment, Markup};
 use crate::error::{JiredError, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -1492,6 +1492,30 @@ impl Permissions for Rest {
         ))
         .await?;
         Ok(())
+    }
+}
+
+#[async_trait]
+impl Roles for Rest {
+    async fn roles(&self) -> Result<Vec<ProjectRole>> {
+        let v = self.get(&routes::ALL_ROLES, &[], &[]).await?;
+        Ok(roles::role_list_from_json(&v))
+    }
+
+    async fn role_members(&self, project: &str, role_id: &str) -> Result<RoleMembers> {
+        let v = self
+            .get(
+                &routes::PROJECT_ROLE_MEMBERS,
+                &[("projectIdOrKey", project), ("id", role_id)],
+                &[],
+            )
+            .await?;
+        roles::role_members_from_json(&v).ok_or_else(|| {
+            JiredError::generic(format!(
+                "role {role_id} of {project} came back in a shape jired cannot read"
+            ))
+            .with_detail("response", v)
+        })
     }
 }
 

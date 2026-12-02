@@ -114,6 +114,7 @@ pub fn roles_from_json(v: &Value) -> Vec<ProjectRole> {
             (!id.is_empty()).then(|| ProjectRole {
                 id: id.to_string(),
                 name: name.clone(),
+                description: None,
             })
         })
         .collect()
@@ -294,7 +295,8 @@ mod tests {
             roles,
             [ProjectRole {
                 id: "10001".into(),
-                name: "Developers".into()
+                name: "Developers".into(),
+                description: None,
             }]
         );
     }
