@@ -489,6 +489,49 @@
           "description": "Grants the file adds or removes that are still waiting for a push"
         }
       }
+    },
+    "project_roles": {
+      "type": "object",
+      "description": "What became of admin/roles.toml, who holds each project role in this project. Absent when there are none to speak of: admin.sync does not name roles, the account may not read them, or the pull named issues",
+      "required": [
+        "file",
+        "outcome",
+        "local_edits"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "created",
+            "updated",
+            "unchanged",
+            "unsynced"
+          ],
+          "description": "unsynced: the file was left as it was, because jired cannot tell its edits from the server's; the warnings say what to do"
+        },
+        "added": {
+          "type": "array",
+          "description": "Members the server added since the last sync",
+          "items": {
+            "$ref": "#/$defs/member_change"
+          }
+        },
+        "removed": {
+          "type": "array",
+          "description": "Members the server took away since the last sync",
+          "items": {
+            "$ref": "#/$defs/member_change"
+          }
+        },
+        "local_edits": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Memberships the file adds or removes that are waiting for a push"
+        }
+      }
     }
   },
   "$defs": {
@@ -560,6 +603,22 @@
               }
             }
           }
+        }
+      }
+    },
+    "member_change": {
+      "type": "object",
+      "required": [
+        "role",
+        "member"
+      ],
+      "properties": {
+        "role": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string",
+          "description": "user:NAME or group:NAME"
         }
       }
     }

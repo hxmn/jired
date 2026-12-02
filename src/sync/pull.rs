@@ -60,6 +60,11 @@ pub struct PullReport {
     /// issues, or the sync is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_scheme: Option<crate::sync::permissions::SchemePull>,
+    /// What became of `admin/roles.toml`; absent when there are no roles to
+    /// speak of — `admin.sync` does not name them, the account may not read
+    /// them, or the pull named issues.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_roles: Option<crate::sync::roles::RolesPull>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -527,6 +532,25 @@ pub fn run_scoped(
                 crate::doc::permissions::FILE_NAME,
                 e.message
             )),
+        }
+        let fetched = report
+            .fetched
+            .as_ref()
+            .and_then(|f| f.project_roles.clone());
+        match crate::sync::roles::pull(
+            ctx,
+            &engine,
+            strategy,
+            args.dry_run,
+            fetched.as_ref(),
+            &mut report.warnings,
+        ) {
+            Ok(roles) => report.project_roles = roles,
+            Err(e) => {
+                report
+                    .warnings
+                    .push(format!("{}: {}", crate::doc::roles::FILE_NAME, e.message))
+            }
         }
     }
 

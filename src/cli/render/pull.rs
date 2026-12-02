@@ -76,6 +76,34 @@ impl PullReport {
                 }
             }
         }
+        if let Some(r) = &self.project_roles {
+            let verb = match r.outcome {
+                "created" => "new      ",
+                "updated" => "updated  ",
+                _ => "",
+            };
+            if !verb.is_empty() {
+                out.say(format!(
+                    "  {verb} {}",
+                    crate::style::out(crate::style::CYAN, &r.file)
+                ));
+                let width = r
+                    .added
+                    .iter()
+                    .chain(&r.removed)
+                    .map(|c| c.role.len())
+                    .max()
+                    .unwrap_or(0);
+                for (sign, list) in [("+", &r.added), ("-", &r.removed)] {
+                    for c in list {
+                        out.say(format!(
+                            "              {sign} {:<width$}  {}",
+                            c.role, c.member
+                        ));
+                    }
+                }
+            }
+        }
         // Shown with the report rather than as they happen: a long pull would
         // otherwise scroll them off the top before anyone read them.
         for w in &self.warnings {

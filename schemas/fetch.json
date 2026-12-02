@@ -22,6 +22,18 @@
       "items": { "type": "string" }
     },
     "fetched_at": { "type": "string", "format": "date-time" },
+    "project_roles": {
+      "description": "What became of the project's role members. Absent when the fetch was not of the whole project, or admin.sync does not name roles",
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "description": "unavailable: the server would not show the roles or their members",
+          "enum": ["refreshed", "unchanged", "unavailable"]
+        },
+        "reason": { "description": "Why they were unavailable", "type": "string" }
+      }
+    },
     "permission_scheme": {
       "description": "What became of the project's permission scheme. Absent when the fetch was not of the whole project, or permissions.sync is off",
       "type": "object",

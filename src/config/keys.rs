@@ -252,6 +252,23 @@ pub const KEYS: &[KeyDef] = &[
               plugin applies it on its own schedule, which can be a minute",
     },
     KeyDef {
+        key: "admin.sync",
+        env: "JIRED_ADMIN_SYNC",
+        flag: None,
+        sensitivity: Sensitivity::Plain,
+        ask: false,
+        // A closed vocabulary, unlike the other list: a misspelt file name
+        // would otherwise be accepted and quietly sync nothing.
+        kind: Kind::Shaped {
+            check: admin_files,
+            expected: "expected one or more of: roles",
+        },
+        doc: "Which administration files a whole-project pull writes under admin/: \
+              `roles`. A list; empty by default; edit it with `jired config \
+              add`/`remove`. Off unless asked for, because reading who holds \
+              each role takes a request per role",
+    },
+    KeyDef {
         key: "ignored_custom_fields",
         env: "JIRED_IGNORED_CUSTOM_FIELDS",
         flag: None,
@@ -393,7 +410,7 @@ pub const KEYS: &[KeyDef] = &[
 ///
 /// They are the only keys `jired config add` and `remove` accept, and the only
 /// ones written to a config file as a TOML array.
-pub const LIST_KEYS: &[&str] = &["ignored_custom_fields"];
+pub const LIST_KEYS: &[&str] = &["admin.sync", "ignored_custom_fields"];
 
 /// Environment variables that are not settings but still change what jired does.
 ///
@@ -496,6 +513,23 @@ pub fn canonicalize(key: &str, value: &str) -> crate::error::Result<String> {
     }
 }
 
+/// The administration files `admin.sync` can name.
+pub const ADMIN_FILES: &[&str] = &["roles"];
+
+/// `admin.sync`, one element or the whole comma-separated list: each one of
+/// [`ADMIN_FILES`], lower-cased.
+fn admin_files(value: &str) -> Option<String> {
+    let mut out = Vec::new();
+    for element in value.split(',').map(str::trim).filter(|e| !e.is_empty()) {
+        let element = element.to_ascii_lowercase();
+        if !ADMIN_FILES.contains(&element.as_str()) {
+            return None;
+        }
+        out.push(element);
+    }
+    Some(out.join(","))
+}
+
 /// A duration in whole seconds, canonicalized: `090` is `90`.
 fn whole_seconds(value: &str) -> Option<String> {
     value.trim().parse::<u64>().ok().map(|n| n.to_string())
@@ -514,6 +548,17 @@ fn issue_filter(value: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn admin_sync_takes_only_the_files_jired_knows() {
+        assert_eq!(admin_files("roles").as_deref(), Some("roles"));
+        assert_eq!(admin_files(" Roles ").as_deref(), Some("roles"));
+        assert_eq!(admin_files("").as_deref(), Some(""));
+        assert_eq!(admin_files("screens"), None);
+        assert_eq!(admin_files("roles,nope"), None);
+        assert!(canonicalize("admin.sync", "screens").is_err());
+    }
+
     use std::collections::HashSet;
 
     #[test]

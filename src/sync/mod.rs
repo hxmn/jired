@@ -12,6 +12,7 @@ pub mod pull;
 pub mod push;
 pub mod render;
 pub mod reset;
+pub mod roles;
 pub mod screen;
 pub mod status;
 

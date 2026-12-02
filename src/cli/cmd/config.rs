@@ -325,6 +325,8 @@ fn edit_list(g: &GlobalArgs, out: Out, a: &AddArgs, add: bool) -> Result<()> {
                 .with_hint("add one value per command"),
         );
     }
+    // A list with a vocabulary checks each value as `config set` would.
+    let value = keys::canonicalize(&a.key, &value)?;
 
     let ctx = Context::open_optional(g, out)?;
     let (mut file, path) = target_file(&ctx, a.global)?;

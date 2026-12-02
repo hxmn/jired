@@ -469,6 +469,32 @@ impl StateStore {
         }
     }
 
+    /// One of the two snapshots of a project's role members: an array of the
+    /// role payloads the server sent, sorted by name.
+    pub fn project_roles(
+        &self,
+        project: &str,
+        side: SchemeSide,
+    ) -> Result<Option<serde_json::Value>> {
+        Ok(self
+            .get_meta(&roles_key(project, side))?
+            .and_then(|text| serde_json::from_str(&text).ok()))
+    }
+
+    /// Store a snapshot of the role members, or drop it with `None`.
+    pub fn set_project_roles(
+        &self,
+        project: &str,
+        side: SchemeSide,
+        raw: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        let key = roles_key(project, side);
+        match raw {
+            Some(raw) => self.set_meta(&key, &serde_json::to_string(raw)?),
+            None => self.delete_meta(&key),
+        }
+    }
+
     /// The permissions the instance defines, as the last fetch that could
     /// read them listed them; empty when none could.
     pub fn permission_catalog(&self) -> Result<Vec<crate::api::PermissionDef>> {
@@ -1606,6 +1632,14 @@ fn scheme_key(project: &str, side: SchemeSide) -> String {
     format!("permission_scheme_{side}:{}", project.to_ascii_uppercase())
 }
 
+fn roles_key(project: &str, side: SchemeSide) -> String {
+    let side = match side {
+        SchemeSide::Base => "base",
+        SchemeSide::Remote => "remote",
+    };
+    format!("project_roles_{side}:{}", project.to_ascii_uppercase())
+}
+
 fn versions_key(project: &str) -> String {
     format!("versions_listed:{}", project.to_ascii_uppercase())
 }
@@ -2104,6 +2138,19 @@ mod tests {
             .collect();
         assert_eq!(names, ["0.3.0", "0.4.1"]);
         assert!(s.versions("OPS").unwrap().is_empty());
+    }
+
+    #[test]
+    fn role_snapshots_are_kept_per_project_and_side_apart_from_the_scheme() {
+        let s = StateStore::in_memory().unwrap();
+        let raw = json!([{"id": 10001, "name": "Developers", "actors": []}]);
+        s.set_project_roles("dc", SchemeSide::Base, Some(&raw))
+            .unwrap();
+        assert_eq!(s.project_roles("DC", SchemeSide::Base).unwrap(), Some(raw));
+        assert_eq!(s.project_roles("DC", SchemeSide::Remote).unwrap(), None);
+        assert_eq!(s.permission_scheme("DC", SchemeSide::Base).unwrap(), None);
+        s.set_project_roles("DC", SchemeSide::Base, None).unwrap();
+        assert_eq!(s.project_roles("DC", SchemeSide::Base).unwrap(), None);
     }
 
     #[test]

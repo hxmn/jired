@@ -28,6 +28,10 @@ pub struct FetchReport {
     /// was not of the whole project, or the sync is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_scheme: Option<crate::sync::permissions::SchemeFetch>,
+    /// What became of the project's role members; absent when the fetch was
+    /// not of the whole project, or `admin.sync` does not name `roles`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_roles: Option<crate::sync::permissions::SchemeFetch>,
 }
 
 /// What a fetch is asked for: the engine's half of `jired fetch`'s flags.
@@ -102,6 +106,7 @@ pub fn run_with(
     // Boards and sprints drive the grouping folders; caching them here is what
     // lets `doctor --regroup` rebuild without a network round trip.
     let mut permission_scheme = None;
+    let mut project_roles = None;
     if let Some(project) = ctx.resolver.get_quiet("workspace.project")? {
         if let Err(e) = cache_agile(engine, client, &project) {
             tracing::debug!("agile metadata unavailable: {}", e.message);
@@ -118,6 +123,9 @@ pub fn run_with(
         // with it, and a pull of a few would not write it.
         if scope_is_whole_project && crate::sync::permissions::enabled(ctx)? {
             permission_scheme = Some(crate::sync::permissions::refresh(engine, client, &project)?);
+        }
+        if scope_is_whole_project && crate::sync::roles::enabled(ctx)? {
+            project_roles = Some(crate::sync::roles::refresh(engine, client, &project)?);
         }
     }
     // What `jired link` checks a direction against. Best-effort like the rest:
@@ -273,6 +281,7 @@ pub fn run_with(
         keys: changed_keys,
         fetched_at: crate::api::model::format_timestamp(&started),
         permission_scheme,
+        project_roles,
     })
 }
 
