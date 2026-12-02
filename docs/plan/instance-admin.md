@@ -624,7 +624,7 @@ order below unless the probe moves M17 up.
 |---|---|---|---|---|
 | M10 | [Foundation](milestones/m10-admin-foundation.md): run the probe; settle REST and cookies; the T2 driver and WebSudo; what the account may administer, in `doctor` | T1, T2 | M | — |
 | M11 | [Users and groups](milestones/m11-users-groups.md), as commands — **built, not released** | T1 | M | — |
-| M12 | [Roles](milestones/m12-roles.md): the commands, and `admin/roles.toml` | T1 | M | M11 |
+| M12 | [Roles](milestones/m12-roles.md): the commands, and `admin/roles.toml` — **built, not released** | T1 | M | M11 |
 | M13 | [Permission schemes, the rest](milestones/m13-permission-schemes.md): list, create, copy, rename, assign, delete | T1 | S | M11 |
 | M14 | [Screens as files](milestones/m14-screens.md). Part one: the wiring read (one settings page on Data Center), tabs and fields on both deployments. Part two: screens and their schemes created and wired through T2 on Data Center | T1, T2 | L | M12, M10.5; part two: M10.6, P-40, P-42 |
 | M15 | Workflows: read as files on both deployments; create and update on Cloud; workflow schemes | T1 (T2 to read on Data Center) | L | M10, P-30, P-31, P-50 |

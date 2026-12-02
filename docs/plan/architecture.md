@@ -70,13 +70,15 @@ attachment bytes, and the description endpoint itself).
   attachments and their stubs removed), and in `lazy` mode only, small
   attachments are downloaded and the rest stubbed (D5, D28).
   With no issue named, `permission-scheme.toml` is then written as the set merge
-  of its synced copy, the server's scheme and the file (never a conflict).
+  of its synced copy, the server's scheme and the file (never a conflict), and
+  `admin/roles.toml` the same way when `admin.sync` names `roles`.
 - **push** — diff working vs base → op list (D23 order) → `--dry-run` prints it →
   per issue: concurrency check (D8) → execute ops → advance base for *that issue
   only* and rewrite its file (real IDs, new `updated`).
   Then, when no issue was named or the file was, the scheme file's grant delta:
   validated, checked against the live scheme, grants before revokes, read back,
-  and the file rewritten from what the server now holds plus unsent edits.
+  and the file rewritten from what the server now holds plus unsent edits; and
+  after it `admin/roles.toml`'s member delta, the same way, additions first.
 - **diff** — purely local from parsed + cached data. No network.
 
 ## `.jired/session.db` (mode 0600)
@@ -109,6 +111,9 @@ CREATE TABLE workspace (key TEXT PRIMARY KEY, value TEXT);   -- project_key, las
 --   permission_scheme_remote:<PROJECT>  as last fetched
 --   permission_scheme_base:<PROJECT>    as permission-scheme.toml was last synced with
 --   permission_catalog                  JSON array of every permission the server defines
+-- and, when admin.sync names roles, every project role with its members:
+--   project_roles_remote:<PROJECT>      JSON array of the role payloads, as last fetched
+--   project_roles_base:<PROJECT>        as admin/roles.toml was last synced with
 
 CREATE TABLE issue (
   key TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE,

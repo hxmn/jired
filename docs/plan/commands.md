@@ -208,7 +208,10 @@ A fetch of the whole project — no issues, no query, sprint, board or
 `reason`. Reading a scheme takes project or Jira administration, which most
 accounts pulling a project do not have, so a refusal is reported and fails
 nothing, as versions and boards are best-effort. The field is absent from any
-other fetch.
+other fetch. When `admin.sync` names `roles`, the same fetch reads every role of
+the project with its members — `GET …/project/{key}/role`, then one `GET
+…/project/{key}/role/{id}` per role, a few at a time — and reports it as
+`project_roles`, in the same shape.
 
 ### `jired pull`
 `jired pull [ISSUES…] [--no-fetch] [--strategy abort|merge|ours|theirs] [--force] [-n/--dry-run] [fetch scopes…]`
@@ -308,6 +311,9 @@ file until it is settled. JSON: `permission_scheme` —
 server changed since the last sync, as `{"permission","holder"}`; absent when
 nothing was read. The terminal lists the file under the issues when it was
 created or updated, with the server's grants and revokes beneath it.
+`admin/roles.toml` is written the same way, after the scheme, when `admin.sync`
+names `roles`: JSON `project_roles` —
+`{"file","outcome","added":[{"role","member"}],"removed":[…],"local_edits":N}`.
 
 ### `jired push`
 `jired push [ISSUE…] [-n/--dry-run|preview] [--show-body] [--force] [--allow-lossy] [--allow-comment-delete] [--allow-worklog-delete] [--resume] [--refresh-stale] [--verify]`
@@ -645,6 +651,38 @@ same shape as an item of it with `key` `"permission-scheme.toml"`; never inside
 `results`, which stays issues only. `summary.ok`/`failed` count it as one.
 The confirmation names it: `… across N issue(s) and the permission scheme?`.
 
+`admin/roles.toml` is pushed on the same terms, after the scheme: by `jired
+push` with nothing named and by naming the file, which then goes alone (or with
+the scheme, if that is named too); a file not named is left alone. It lists
+every role of the project, each with its members as `user:NAME` (username on
+Data Center, account id on Cloud) or `group:NAME`. Offline: a role the base does
+not have (the file does not create roles; the error names `jired role create`),
+a role with members missing from the file, a member that is not a user or a
+group or names nobody — exit 2. Online: live members that differ from the
+synced copy are stale, exit 5, unless `--force` or `--refresh-stale`; each added
+user and group must exist, or nothing is sent, exit 2. Ops: `add_role_member`
+(`POST …/project/{key}/role/{id}` with `{"user":[…]}` or `{"group":[…]}`, on
+Cloud `{"groupId":[…]}` for a group whose id is known) for each added pair, then
+`remove_role_member` (`DELETE …?user=…`, `?group=…`, Cloud `?groupId=…`) for
+each removed one. Read back: a member not there, or still there, is exit 10.
+JSON: `project_roles`, beside `permission_scheme`, in the same shape.
+
+### `jired roles` · `jired role create NAME [--description T] [-n]` · `jired role edit ROLE [--name N] [--description T] [-n]` · `jired role delete ROLE [--swap ROLE] [-n]`
+The instance's project roles. `roles` is `GET …/role`: id, name, description.
+ROLE is a name, ignoring case, or an id. `create` is `POST …/role`, and a name
+the instance has is exit 2. `edit` is `POST …/role/{id}` with only the members
+that change — a value equal to the current one is dropped, nothing left is
+`nothing to change`, exit 0 — and a name another role has is exit 2; no flag at
+all is clap's usage error. `delete` is `DELETE …/role/{id}[?swap={id}]` after a
+question (exit 7 off a terminal without `--yes`); `--swap` hands the role's
+place in permission schemes to another, and naming the same role is exit 2.
+Each reads the roles back: a role missing after a create, unchanged after an
+edit, or there after a delete is exit 10.
+JSON: `{"schema":"jired/roles/1","roles":[ROLE]}`;
+`{"schema":"jired/role-create/1","dry_run","done","role":ROLE|null,"requests":[CALL]}`;
+`role-update` adds `"changes":[{"field","from","to"}]`; `role-delete` carries the
+role as it was. A ROLE is `{"id","name","description"|null}`.
+
 ### `jired diff`
 `jired diff [ISSUE…] [--against base|remote] [--remote] [--stat] [--exit-code]`
 Modes: working↔base (`--against base`, the default: what `push` would send),
@@ -702,7 +740,8 @@ something in the way of pushing: `{"file","state","added","removed",
 copy), `unsynced` (no synced copy to compare against) or `invalid` (the file
 does not parse, or `problems` lists what `push` would refuse offline). Absent
 when the file is clean, missing or the sync is off. Any of the three makes the
-workspace unclean. It is a field of its own, not an entry in `dirty`, which is
+workspace unclean. `project_roles` reports `admin/roles.toml` the same way, its
+`added` and `removed` being `{"role","member"}`. It is a field of its own, not an entry in `dirty`, which is
 a list of issue keys that `reset`, `diff` and a discarding `pull` walk.
 
 ### `jired log [ISSUE] [--limit N|SPAN] [--field NAME… [--reverse]] [--links] [--refresh]`

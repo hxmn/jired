@@ -122,7 +122,7 @@ usernames, two REST APIs: the files and the commands are the same.
 - [Commands](#commands) — [History](#history) · [Watching](#watching) ·
   [The issue picker](#the-issue-picker) · [Sprints](#sprints) ·
   [Versions](#versions) · [Saved filters](#saved-filters) ·
-  [Permission scheme](#permission-scheme) · [Users and groups](#users-and-groups) ·
+  [Permission scheme](#permission-scheme) · [Roles](#roles) · [Users and groups](#users-and-groups) ·
   [Sub-tasks](#sub-tasks) · [Grouping folders](#grouping-folders) ·
   [Templates](#templates) ·
   [The server's own API reference](#the-servers-own-api-reference) ·
@@ -244,7 +244,7 @@ has nothing to ask about. Some of them refresh the read-only snapshot under
 
 Granted: `status` (and `st`), `diff`, `log`, `report`, `search`, `fetch`,
 `whoami`, `projects`, `boards`, `sprints`, `releases`, `filters`, `filter show|run`,
-`user show|find`, `groups`, `group show`, `list`, `show`, `fields`, `schema`,
+`roles`, `user show|find`, `groups`, `group show`, `list`, `show`, `fields`, `schema`,
 `completion`, `version`,
 `attachments list`, `config get|list|path`, `resolve --list`, `init-agents --print`, and
 `pull`, `push`, `reset`, `clean` and `doctor` under `--dry-run`. Everything that
@@ -600,6 +600,7 @@ the filename you were just editing instead of retyping the key.
 | `sprint create [NAME]` / `sprint start\|edit\|close SPRINT` / `sprint add ISSUES… --sprint S` / `sprint remove ISSUES…` | make a sprint, run it, and move issues in and out of one; `close --move-incomplete-to S` carries the unfinished ones over — see [Sprints](#sprints) |
 | `releases [--all]` / `release create NAME` / `release edit\|ship\|archive VERSION` | the project's versions — what `fix_versions:` names: list, make, rename, release and archive them; `ship --move-unfixed-to V` moves the unfinished issues on first — see [Versions](#versions) |
 | `filters` / `filter show\|run FILTER` / `filter create NAME --jql JQL` / `filter edit\|share\|delete FILTER` | saved filters: list, read and run them, and save, change, share and delete them, with the JQL checked on the server first — see [Saved filters](#saved-filters) |
+| `roles` / `role create NAME` / `role edit\|delete ROLE` | the instance's project roles: list, make, rename and delete them; who holds each in this project is `admin/roles.toml` — see [Roles](#roles) |
 | `user show\|find` / `user create` / `user edit\|deactivate\|activate\|remove USER` | people in the server's directory: look one up, search, and make, change, deactivate and remove accounts — see [Users and groups](#users-and-groups) |
 | `groups [TEXT]` / `group show GROUP` / `group create NAME` / `group delete GROUP` / `group add\|remove GROUP USERS…` | the server's groups: list them, see who is in one, make and delete them, and add and take out members — see [Users and groups](#users-and-groups) |
 | `doctor` | check the workspace over and repair it — see below |
@@ -999,6 +1000,74 @@ needs Jira administration. An account without them pulls as before, without
 the file. A scheme is often shared: every project that uses it changes with
 it. `jired config set permissions.sync false` keeps the file out of a
 workspace.
+
+### Roles
+
+A project role — *Administrators*, *Developers* — is defined once for the whole
+instance, and each project says who holds it. jired keeps the two apart.
+
+The roles themselves are commands, which go straight to the server:
+
+```sh
+jired roles                                  # id, name, what it is for
+jired role create QA --description "Testers"
+jired role edit QA --name "Quality"          # only what differs is sent
+jired role delete Quality --swap Developers  # asks first; schemes now name Developers
+```
+
+A ROLE is a role's name, in any case, or its id. Every write takes
+`-n/--dry-run` and reads the roles back afterwards; a change the server
+answered but did not keep is exit 10.
+
+Who holds each role *in this project* is a file, `admin/roles.toml`, pulled and
+pushed like `permission-scheme.toml`. It is off until asked for, since reading
+it takes a request per role:
+
+```sh
+jired config add admin.sync roles
+jired pull                                   # writes admin/roles.toml
+```
+
+```toml
+[roles]
+Administrators = [
+    "group:jira-administrators",
+    "user:ilya",  # Ilya A
+]
+
+Developers = [
+    "group:dc-ops",
+    "user:jane",  # Jane D
+]
+
+Users = []
+```
+
+A member is `user:USERNAME` — the account id on Cloud, or `user:@[Jane D](jane)`
+as `jired users` prints it — or `group:NAME`: the spellings the permission
+scheme uses, so a line can be copied from one file to the other. Add a member
+to give them the role, remove one to take it away, and `ROLE = []` leaves it to
+nobody. Deleting a role's line is refused, not read as taking it from everyone;
+and a role the file names that the project does not have is refused too — the
+file does not create roles, `jired role create` does.
+
+```sh
+jired status                                 # + Users  group:qa
+jired push admin/roles.toml --dry-run        # the exact calls
+jired push admin/roles.toml                  # the roles alone
+jired push                                   # the issues, the scheme, the roles
+```
+
+Everything else is as for the permission scheme: each new member is looked up
+before anything is sent; members are added before any are taken away; the roles
+are read back afterwards; members merge as a set, so the file never conflicts,
+and a push over the server's own change is stale (exit 5) until a pull merges
+it in or `--force` sends yours on top. Only the whole-project `jired push` and
+`jired push admin/roles.toml` send it, never another command's `--push`.
+
+Changing who holds a role needs *Administer Projects*; making, renaming and
+deleting roles needs Jira administration. An account that may not read the
+roles pulls as before, without the file.
 
 ### Users and groups
 

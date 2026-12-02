@@ -73,6 +73,9 @@ The base is usable only while the scheme the project uses is still the one it
 was synced with; a project moved to another scheme has no base for the new one,
 and a file that differs from it is left alone until `--strategy` decides.
 
+`admin/roles.toml` is merged the same way, a membership being the pair
+`(role, member)`.
+
 ## Push (optimistic concurrency + journal)
 
 ```text

@@ -689,6 +689,7 @@ pub fn render() -> String {
     s.push_str("| `PROJ-0142. Summary.md` | One issue. The key prefix is its identity; the summary part is cosmetic. The number is zero-padded so files sort numerically — the key itself is `PROJ-142`, which is what the frontmatter and every command use. |\n");
     s.push_str("| `.PROJ-0142. Summary/` | Attachments for that issue. New files here are uploaded on push. Content may not be here: a large file is a `<name>.jiredstub`, and a workspace with `attachments.mode = attachless` downloads nothing and may have no folder at all. A link or image in the file pointing into the folder is then not broken — `jired attachments list KEY --json` says what the issue has and where each file is, and `jired attachments pull KEY --name FILE` fetches one. |\n");
     s.push_str("| `permission-scheme.toml` | Who holds each of the project's permissions. Written by a pull of the whole project when the account may read the scheme, sent back by `jired push`. See *Permission scheme*. |\n");
+    s.push_str("| `admin/roles.toml` | Who holds each project role in this project. Written by a pull of the whole project when `admin.sync` names `roles`, sent back by `jired push`. See *Project roles*. |\n");
     s.push_str("| `by-parent/`, `sprints/`, `boards/` | Grouping links onto the same issue files, regenerated from the database on every pull. Edits are lost, with one exception: moving an entry between `boards/<board>/<column>/` folders stages a transition to that column's status, the way dragging the card would. An explicit `status:` edit in the file wins if the two disagree. `diff` shows the move as a `status` row with `\"origin\": \"board-move\"`; moving the link back drops it. Two boards sharing a name get a folder each, `<name> (<id>)`. |\n");
     s.push_str("| `.jired/` | Machine state: credentials, sync database, templates, logs. Never edit or commit, except `.jired/templates/<name>.md` for `jired create --template <name>`. |\n\n");
 
@@ -1167,6 +1168,20 @@ pub fn render() -> String {
          Exit 10: the server answered but does not hold a grant as sent. A scheme \
          can be shared by other projects, and changing it needs Jira \
          administration.\n\n",
+    );
+    s.push_str("## Project roles\n\n");
+    s.push_str(
+        "`jired roles` lists the instance's project roles. `admin/roles.toml` lists \
+         who holds each in this project, one member per line: `user:USERNAME` (an \
+         account id on Cloud) or `group:NAME`. Add a member to give them the role, \
+         remove one to take it away. Never delete a role's line — write `ROLE = []` \
+         — and never add a role the project does not have: both are exit 2. `jired \
+         push admin/roles.toml --dry-run` prints the calls and `jired push \
+         admin/roles.toml` sends the file alone; exit 5 means the server changed \
+         since the last pull (`jired pull` merges it in), exit 10 that the server \
+         did not keep a change. `jired role create|edit|delete` change the roles \
+         themselves, on the server: show the `-n` plan and ask before running one \
+         without it.\n\n",
     );
     s.push_str("## Users and groups\n\n");
     s.push_str(
@@ -1686,6 +1701,19 @@ mod tests {
     /// A board-column move is a staged transition (`tests/e2e.rs`:
     /// `dragging_a_card_between_columns_stages_a_transition`), so telling an
     /// agent the folders are never editable would hide a supported workflow.
+    #[test]
+    fn the_roles_file_is_documented() {
+        let doc = render();
+        for needle in [
+            "| `admin/roles.toml` |",
+            "## Project roles",
+            "write `ROLE = []`",
+            "jired push admin/roles.toml --dry-run",
+        ] {
+            assert!(doc.contains(needle), "generated docs missing {needle:?}");
+        }
+    }
+
     #[test]
     fn the_permission_scheme_file_is_documented() {
         let doc = render();
