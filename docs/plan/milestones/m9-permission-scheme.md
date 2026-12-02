@@ -259,7 +259,10 @@ is what catches either being wrong on a real server — keep that step honest:
 
 - Data Center stores a user holder by user **key** (`JIRAUSER10101`), not
   username, so an added `user:jane` is looked up (`GET user?username=jane`) and
-  sent as its key.
+  sent as its key. *Half confirmed, 2026-12-02:* a 10.7.4 **reads** a user
+  grant back as `parameter` = the key with `user: {name, key, …}` beside it.
+  Whether a grant is *accepted* by key is still to be sent
+  ([instance-admin.md](../instance-admin.md#answers-so-far), P-23).
 - Cloud accepts `parameter` for every holder and prefers `value` (the group id)
   for groups.
 

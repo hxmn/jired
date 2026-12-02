@@ -17,9 +17,11 @@ against a live instance, and the milestones the work is cut into.
 
 ## Status
 
-**Planned — nothing built.** The investigation is done from the two API
-descriptions and from what Atlassian and others have published; nothing below
-has been tried against a live Jira. M10 starts with the probe, and the probe's
+**Probe under way — nothing built.** The investigation is done from the two
+API descriptions and from what Atlassian and others have published. The
+probe's read phases have been run against a live Data Center 10.7.4 with a
+personal access token ([Answers so far](#answers-so-far)); everything that
+needs the account's password, and every write, is still a doubt. The probe's
 answers are written back into §4 before any later milestone is detailed.
 
 ## 1. How this was investigated
@@ -221,9 +223,11 @@ differently.
 **Internal REST** — the endpoints the workflow designer and the project
 settings pages call (`/rest/workflowDesigner/1.0/…`, `/rest/projectconfig/…`).
 They are REST in everything but the promise: JSON or form bodies, the same
-authentication as T1, and — one report says — reachable with a PAT and no
-WebSudo. If the server describes them as it describes its public modules
-(`…/application.wadl`, P-06), they join the route table and the contract test
+authentication as T1, and readable with a PAT and no WebSudo (seen; writing is
+P-05's other half). The server describes them as it describes its public
+modules, and both descriptions are vendored beside the others in
+`specs/datacenter/10.7.4/` — 31 methods for the workflow designer, 14 for the
+project settings — so their routes join the route table and the contract test
 like any other route, under the version they were recorded from.
 
 **Web actions** — server-rendered forms under `/secure/admin/*.jspa` and
@@ -242,9 +246,12 @@ survivable:
 - a page that is not the expected form is refused by name, not walked into.
 
 Web actions need a **web session with WebSudo raised**. The session comes from
-basic auth or a cookie (`AuthKind::opens_web_session`); whether a PAT opens one
-is contested — jired saw it bounced to the session-timeout page, a newer report
-saw it reach the WebSudo prompt (P-02). WebSudo is raised by posting the
+basic auth or a cookie (`AuthKind::opens_web_session`). A PAT does open the
+pages on 10.7.4 — it reaches the WebSudo prompt rather than the
+session-timeout page jired saw on an earlier server — but it stops there: it
+has no password to answer with, and its session does not outlive the request
+(P-02). The *project settings* pages are the exception: they ask for project
+administration, not WebSudo, and open with a PAT. WebSudo is raised by posting the
 account's password to `WebSudoAuthenticate.jspa`, which is what Atlassian's own
 workaround script does. jired holds that password for a basic credential. An
 account that signs in through SSO and has no password in Jira's directory
@@ -334,6 +341,47 @@ run against any instance; *write* probes create and delete objects named
 | P-60 | Can jired take a session out of a browser window? | Start Chromium with a debugging port, sign in by hand, read the cookies, use them for T1 and T2 | M17's whole premise |
 | P-61 | How long does that session, and its WebSudo, last? | Poll until refused | How jired tells the user to sign in again |
 | P-62 | Can a headless browser post an admin form T2 could not? | Only if P-34 found one | Whether job 2 of T3 is built at all |
+
+### Answers so far
+
+2026-12-02, Phases A–C of the runbook, **personal access token only**, read
+requests only, against a Data Center 10.7.4 whose public WADL is byte for byte
+the vendored one. The account holds *Administer Jira* and *System
+Administrators*.
+
+| Id | Answer |
+|---|---|
+| P-01 | **PAT: not refused.** Five admin resources (`permissionscheme`, `screens`, `workflow`, `application-properties/advanced-settings`, `role`) answer 200 with no cookies, and 200 again on a second request carrying the session cookie the first was given. That cookie alone, without the token, is 401: a PAT's session ends with its request. *Open:* basic auth; writes |
+| P-02 | **A PAT opens the admin pages and is stopped at WebSudo.** `ViewFieldScreens.jspa`, `ViewFieldScreenSchemes.jspa`, `ViewIssueTypeScreenSchemes.jspa`, `ViewWorkflowXml.jspa` and `SelectIssueTypeScreenScheme!default.jspa` all answer 200 with the *Administrator Access* page. No credential at all is redirected to `login.jsp`. `/plugins/servlet/project-config/{KEY}/screens` opens with the PAT and no prompt. *Open:* basic auth |
+| P-03 | The prompt's form, as served: action `/secure/admin/WebSudoAuthenticate.jspa`, fields `webSudoPassword`, `webSudoDestination`, `webSudoIsPost`, `atl_token`. *Open:* raising it |
+| P-04 | *Open.* The login page carries no password form in its HTML (it is drawn by script), and an anonymous REST call is offered `WWW-Authenticate: OAuth` only |
+| P-05 | **Reading: yes.** `GET rest/workflowDesigner/1.0/workflows?name=` answers a PAT, without WebSudo, and with `isDraft: false` — no draft was made. *Open:* writing |
+| P-06 | **Yes.** `rest/workflowDesigner/1.0/application.wadl` (31 methods) and `rest/projectconfig/1/application.wadl` (14), now vendored |
+| P-20 | Shapes recorded for `user` (with `groups`, `applicationRoles`), `user/search`, `groups/picker`, `group/member`, `role`, `project/{key}/role/{id}`. Fixtures are written from them in M10.3 |
+| P-23 | **Read side: the two differ.** A user *grant* has `parameter` = the user key (`JIRAUSER…`), with `user: {name, key, …}` expanded — as M9 assumed. A user *role actor* has `name` = the username and no key at all. *Open:* which one each write accepts |
+| P-30 | The designer's read gives every status (`id`, `statusId`, `stepId`, `name`, `statusCategory`, position), every transition (`actionId`, `sourceId`, `targetId`, `globalTransition`, `loopedTransition`, `initial`), `updatedDate` in epoch milliseconds, and what the account may do to the workflow. The XML export is behind WebSudo. `workflow?workflowName=` adds `lastModifiedDate` — as text in the server's locale, useless to compare — and `lastModifiedUser` |
+| P-31 | **Rules are not in the designer's read**: each transition carries counts of its conditions, validators, post functions and properties, and links to the pages that show them. Their content needs the XML, hence WebSudo, hence a password |
+| P-41 | `screens?expand=fieldScreenSchemes,fieldScreenWorkflows,deletable,fieldScreenTabs` gives, per screen, the screen schemes and workflows that use it and whether it can be deleted — REST, PAT. The mapping the other way (which *operation* a scheme gives a screen) is on pages behind WebSudo. `screens` wants `startAt` and `maxResults` together or not at all, and answers a bare array without them and a page object with them |
+| P-42 | **Readable with a PAT.** The project settings screens page carries the whole wiring in its markup — the issue type screen scheme, each screen scheme with its issue types, each operation with its screen's id and name. `rest/projectconfig/1/issuetype/{project}/{issuetype}/fields` gives the view screen and the projects it is shared with; `…/workflow` and `workflowscheme/{projectKey}` do the same for workflows |
+
+What that changes:
+
+- **Reading needs no password.** A project's roles, permission scheme,
+  workflow scheme, workflows (without their rules) and screen wiring are all
+  within a PAT's reach. M12, M13, M15's Data Center read and M14's read can be
+  built on the credential most Data Center users already have.
+- **Rules need the password**, once, to read. A workflow file written with a
+  PAT says how many rules each transition has and that jired could not read
+  them; it does not pretend they are not there.
+- **"Shared with" comes for free** from the project settings endpoints, which
+  is the blast-radius line every admin file wants in its header.
+- **`opens_web_session` describes an older server.** On 10.7.4 a PAT reaches
+  the pages; what it lacks is WebSudo. The refusal stays, its reason changes
+  (M10.6).
+- **Still to do with the password** (read-only, on this instance): basic auth
+  on REST and on the pages; raising WebSudo; the XML export; the screen scheme
+  pages. **Still to do on a write target:** everything that writes, above all
+  whether the designer's write routes and the public admin `POST`s pass a PAT.
 
 ## 5. The design
 

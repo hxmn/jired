@@ -274,19 +274,16 @@ on 10.7.
 | `workflows/AddWorkflowTransitionCondition.jspa`, then `…ConditionParams.jspa`; the same pair for `Validator` and `PostFunction` | `workflowName`, `workflowMode`, `workflowStep`, `workflowTransition`, `count`, `nested`, `type`; then `pluginModuleKey` and the rule's own fields | low |
 | `/secure/project/SelectProjectWorkflowSchemeStep2!default.jspa`, then `…Step2.jspa`, a task page to poll, `AcknowledgeTask.jspa` | `projectId`, `schemeId`, `draftMigration`, `mapping_<issueTypeId>_<statusId>`, `Associate`; `taskId`, `destinationURL` | medium |
 
-And the designer's endpoints, under `/rest/workflowDesigner/1.0/`, form-encoded
-unless noted, seen by one author on Jira 11 only:
-
-| Route | Methods | Sends |
-|---|---|---|
-| `workflows?name=` | GET | `draft=true` (creates the draft) or `preferDraft=true` |
-| `workflows/statuses` | POST, PUT, DELETE | `statusId`, `workflowName`, … |
-| `statuses/create`, `statuses/validateRemove` | POST | |
-| `workflows/transitions` | POST, PUT, DELETE | `name`, `description`, `screenId`, `sourceStepId`, `targetStepId`, `workflowName`; `transitionId` |
-| `transitions/target`, `transitions/source` | POST | |
-| `globalTransitions`, `loopedTransitions` | POST, PUT, DELETE | |
-| `workflows/publishDraft` | POST, JSON | `name`, `draft`, `layout` |
-| `workflows/discardDraft` | POST | the name |
+The designer's endpoints are no longer candidates: the server describes them
+(P-06), and `specs/datacenter/10.7.4/…-workflowDesigner-1.0.wadl` is the list —
+`getWorkflow`, `addStatus`, `createAndAddStatus`, `updateStatus`,
+`removeStatus`, `validateRemoveStatus`, `addTransition`, `addCommonTransition`,
+`updateTransition`, `updateTransitionSource`, `updateTransitionTarget`,
+`deleteTransition`, the global and looped transition routes, `saveLayout`,
+`validateWorkflow`, `publishDraft`, `discardDraft`. The WADL gives methods,
+paths and media types (form-encoded for statuses and transitions, JSON for
+publish, discard, layout and validation) and no field names: those are what
+the `workflow-draft` capture is for.
 
 ## Phase E — Users, groups, roles, grants
 

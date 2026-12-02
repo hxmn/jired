@@ -12,7 +12,10 @@ milestone before it.
 
 ## Status
 
-**Planned — not started.**
+**In progress.** M10.1 is half run: Phases A–C with a personal access token,
+2026-12-02, answers in [instance-admin.md](../instance-admin.md#answers-so-far).
+The password half of M10.1 (basic auth, WebSudo, the XML export, the screen
+scheme pages) and all of M10.2 are open.
 
 ## How to use this document
 
@@ -134,9 +137,11 @@ has to follow.
 - A **cookie** credential has none: exit 3, "this session has no secure
   administrator access — raise it in the browser the session came from, or
   sign in again", so M17 has the message it needs.
-- A **PAT** has none either, whether or not it reaches the prompt (P-02):
-  `opens_web_session` refuses before a request, and stays as it is unless the
-  probe finds an instance where a PAT opens a page that asks for nothing.
+- A **PAT** has none either. On 10.7.4 it reaches the prompt (P-02), so the
+  comment on `opens_web_session` — which describes a bounce to the
+  session-timeout page — is rewritten to say what stops a PAT now, and the
+  hint names WebSudo. The project settings pages, which ask for no WebSudo,
+  are fetched without this check.
 - A prompt that comes back after the answer is a wrong password or an account
   without the right: exit 3 with the page's complaint. It is **not** retried —
   repeated wrong passwords are how an account gets a CAPTCHA.
