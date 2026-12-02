@@ -20,8 +20,10 @@ against a live instance, and the milestones the work is cut into.
 **Probe under way — nothing built.** The investigation is done from the two
 API descriptions and from what Atlassian and others have published. The
 probe's read phases have been run against a live Data Center 10.7.4 with a
-personal access token ([Answers so far](#answers-so-far)); everything that
-needs the account's password, and every write, is still a doubt. What needs
+personal access token and then with the account's password ([Answers so
+far](#answers-so-far)). The second found that this instance keeps no web
+session for a stored credential, so the admin screens' forms need a browser
+session (M17) here; every write is still a doubt. What needs
 no further answer has its task list already — M11, M12, M13 and the first part
 of M14; the rest waits. **[admin-handoff.md](admin-handoff.md) says what to do
 next, in order.**
@@ -380,10 +382,48 @@ What that changes:
 - **`opens_web_session` describes an older server.** On 10.7.4 a PAT reaches
   the pages; what it lacks is WebSudo. The refusal stays, its reason changes
   (M10.6).
-- **Still to do with the password** (read-only, on this instance): basic auth
-  on REST and on the pages; raising WebSudo; the XML export; the screen scheme
-  pages. **Still to do on a write target:** everything that writes, above all
-  whether the designer's write routes and the public admin `POST`s pass a PAT.
+
+**The same day, with the account's password** — `GET`s, one refused sign-in,
+and one answer to the WebSudo prompt:
+
+| Id | Answer |
+|---|---|
+| P-01 | **Basic: not refused either.** The four admin resources answer 200 with no cookies, and 200 again with the cookie an earlier answer set. REST's WebSudo check lets a request through on its `Authorization` header, whatever cookies ride along — as the plugin's source said. **M10.4 is struck** |
+| P-01 | **Neither credential leaves a session behind.** Every basic-auth answer, REST or page, sets a *new* `JSESSIONID`, and that cookie sent back alone is anonymous: 401 on REST, the login page on a web action. Basic behaves here exactly as a PAT does: authenticated per request, stateless |
+| P-02 | **Basic reaches the admin pages and is stopped at the same prompt** as a PAT |
+| P-03 | **The prompt takes the password** — every declared field sent back, `webSudoIsPost=false`, `webSudoPassword`: `302` to the destination, `X-Atlassian-WebSudo: Has-Authentication`, a new `JSESSIONID`. **And it is lost at once**: the next request, with the same basic header and that cookie, is given yet another session and the prompt again. The elevation lives in a session the server does not keep for this kind of credential |
+| P-04 | **A password alone opens no web session on this instance.** `POST rest/auth/1/session` answers `403 The request was rejected due to two-step verification being enabled on your instance`. (`rest/tsv/…/authenticate` was not tried: it is a second sign-in, and it would ask for a second factor.) |
+| P-30, P-41 | **Still unread**: the XML export and the screen scheme pages are behind the prompt, and nothing jired can store gets past it here |
+
+What *that* changes:
+
+- **On an instance like this one, the admin screens' forms (T2 behind
+  WebSudo) cannot be reached with any stored credential** — not a PAT, not a
+  password. They need a session a person opened in a browser, second factor
+  and all. That is the case §6 planned for: **M17 moves up**, ahead of
+  everything that needs those forms (M14's part two, M15's rules, M16's form
+  half).
+- **Why**, as far as it can be told from outside: two-step verification is on,
+  and with it the server appears to treat header credentials as API calls that
+  never become a web session. *Inferred, not shown*: an instance without it
+  may well keep the session, as older Jiras did — which is the one case where
+  M10.6's handshake with a basic credential would work. So M10.6 must tell the
+  two apart rather than assume either: answer the prompt once, repeat the
+  request, and if the prompt is back after a `302`, say that this server keeps
+  no session for the credential and name `jired init --auth browser`.
+- **Everything on public REST is untouched by this**: M11, M12, M13 and M14's
+  part one need neither a session nor WebSudo, with either credential.
+- **The Move wizard is probably broken here with a basic credential.** It
+  carries state from step to step in exactly the session this server does not
+  keep; `opens_web_session` says a basic credential has one. Not tried (it
+  would move an issue). M10.7's doctor check should say whether the server
+  kept the session between two requests, so the wizard's refusal can be honest
+  before it starts.
+- **Still to do on this instance:** nothing more with stored credentials.
+  With a browser session (M17's probe, Phase I): raise WebSudo there, then the
+  XML export (P-30) and the screen scheme pages (P-41). **Still to do on a
+  write target:** everything that writes, above all whether the designer's
+  write routes and the public admin `POST`s pass a PAT.
 
 ## 5. The design
 
@@ -591,9 +631,12 @@ order below unless the probe moves M17 up.
 | M16 | Workflows: create and edit on Data Center | T2 — internal REST mostly, forms for the rest (T3 for app rules, if at all) | XL | M15, P-05, P-06, P-32…P-37 |
 | M17 | A session from a browser window: `jired init --auth browser` | T3 | M | P-60, P-61 |
 
-**M17 moves to right after M10** if P-02 and P-04 find that no stored
-credential opens the admin screens on this instance — basic auth switched off
-and a PAT bounced: without a web session there are no forms, and M14's part
+**M17 moves to right after the REST-only milestones** (M11–M13 and M14's part
+one, which need no session). The condition was that no stored credential opens
+the admin screens on this instance, and that is what the probe found — though
+not the way it was expected: basic auth is allowed and a PAT is not bounced,
+but neither is given a session that lasts past one request, so WebSudo cannot
+be held (P-03, P-04). Without a web session there are no forms, and M14's part
 two waits on it. (M16 may not: see P-05.)
 
 What each milestone holds, in outline. M11–M14 have their own files, in M9's

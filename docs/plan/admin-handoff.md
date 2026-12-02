@@ -76,9 +76,13 @@ task is named.
 | 4 | The form driver out of the Move wizard — task **M10.5** only | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | — |
 | 5 | What the account may administer, in `doctor` and `whoami` — task **M10.7** only | same | — |
 | 6 | Screens as files — **part one** only | [m14-screens.md](milestones/m14-screens.md) | 2, 4 |
+| 7 | The WebSudo handshake — task **M10.6**, against `loopback` only | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | 4. Optional before M17: on the probed instance it can only refuse (§3) |
 
 Rows 1–3 are three releases when the user asks for them (a minor bump each);
 rows 4–6 likewise. Ask before releasing; do not batch silently.
+
+None of rows 1–6 needs a web session or a secure administrator session, so
+none is touched by what the probe found about them (§4).
 
 ## 3. What is **not** ready — do not start, do not design
 
@@ -88,12 +92,14 @@ to guess the missing answer and build on the guess.
 
 | What | Waits on (doubt → probe step) | Who can unblock it |
 |---|---|---|
-| **M10.4** REST calls without the session cookie | Struck unless B-01/B-02 show a cookie breaking a basic-auth call. With a PAT it does not (answered) | §4 below, with the password |
-| **M10.6** the WebSudo handshake | P-03: that answering the prompt raises the session, and which cookie then carries it (B-08). P-04: how a cookie session is opened at all (B-05) | §4 below, with the password |
-| **M14 part two** creating screens and schemes, changing the wiring | P-40, P-42's write side: the admin forms' fields (D-00, F-01, F-03…F-05) | A throwaway Data Center (§5) |
-| **M15** workflows as files; written on Cloud | P-30: the XML export (C-05, behind WebSudo) — the only place a Data Center workflow's rules can be read. P-31. P-50: Cloud's workflow calls (Phase H) | §4 for C-05; a Cloud sandbox for H |
+| **M10.6** the WebSudo handshake | Specified from what was seen (P-03) and buildable against `loopback`; but on the probed instance it can only ever end in its "no session is kept" refusal, so its success path waits on an instance that keeps a session — or on M17 | A throwaway Data Center (§5), or M17 |
+| **M17** a session from a browser window — **now the gate for everything below that needs an admin form on the existing instance** | P-60, P-61 (Phase I): a person signs in, second factor and all, in a window jired opens; the cookies are taken over the DevTools protocol; WebSudo is raised in that session | The user, at a desktop |
+| **M14 part two** creating screens and schemes, changing the wiring | P-40, P-42's write side: the admin forms' fields (D-00, F-01, F-03…F-05). On the existing instance, also M17 | A throwaway Data Center (§5) |
+| **M15** workflows as files; written on Cloud | P-30: the XML export (C-05) — the only place a Data Center workflow's rules can be read — which is behind a WebSudo no stored credential can hold here: **M17 first**. P-31. P-50: Cloud's workflow calls (Phase H) | The user at a desktop for C-05; a Cloud sandbox for H |
 | **M16** workflows written on Data Center | P-05's write side, P-32…P-37 (Phases D and G) | A throwaway Data Center (§5) |
-| **M17** a session from a browser window | P-60, P-61 (Phase I) — a person signs in, in a window | The user, at a desktop |
+
+(M10.4 is no longer in this table: it is struck. A session cookie breaks
+neither a PAT's nor a password's admin REST calls.)
 
 For M15–M17 there is an outline in [instance-admin.md](instance-admin.md) §6
 and **no task list**. A task list is written — in the form of M11's — only
@@ -101,21 +107,37 @@ after the probe steps in the middle column have answers in §4 of that file,
 and by whoever has those answers in front of them. Writing one before is how
 a plan ends up describing a server that does not exist.
 
-## 4. Resuming the probe on the existing instance (needs the password)
+## 4. The password half of the probe — done, 2026-12-02
 
-**Only when the user asks for it.** The token half is done; this is the half
-that needs the administrator's password, for three things:
+**Nothing here is left to run on the existing instance.** What it found is in
+[instance-admin.md](instance-admin.md#answers-so-far); in one paragraph:
+
+Basic auth passes every admin REST read, with or without a cookie (M10.4
+struck). But the server keeps **no session** for a credential sent in a
+header — a PAT or a password: every answer sets a new `JSESSIONID`, and the
+cookie alone is anonymous. `POST rest/auth/1/session` is refused outright
+(*two-step verification being enabled on your instance*). The WebSudo prompt
+*accepts* the password (`302`, `X-Atlassian-WebSudo: Has-Authentication`) and
+the elevation is gone on the next request. So C-05 (the workflow XML) and
+C-09 (the screen scheme pages) could not be read, and will not be until a
+browser session exists (M17). No further sign-in was attempted, and none
+should be: there is nothing a second try could learn that the first did not.
+
+The rest of this section is **the procedure as it was run**, kept for the day
+it is run against another instance (the throwaway Data Center of §5, where a
+session may well persist and the last three steps then have something to
+read). It needs the administrator's password, for three things:
 
 - to see whether basic auth behaves as the token did on admin REST calls
-  (B-01, B-02) — decides M10.4;
-- to open a cookie session and answer the secure-administrator prompt **once**
-  (B-05, B-08) — decides M10.6;
+  (B-01, B-02);
+- to open a session and answer the secure-administrator prompt **once**
+  (B-05, B-06, B-08);
 - with that session, to read the workflow XML export and the screen scheme
-  admin pages (C-05, C-09) — shapes M15 and M14 part two.
+  admin pages (C-05, C-09).
 
-Every request below is a `GET`, except: one sign-in, one answer to the
-WebSudo prompt, and at the end two `DELETE`s that end the probe's own elevated
-session and sign it out. Nothing on the instance is changed.
+Every request is a `GET`, except: one sign-in, one answer to the WebSudo
+prompt, and at the end two `DELETE`s that end the probe's own elevated session
+and sign it out. Nothing on the instance is changed.
 
 ### What the user does first
 
@@ -128,8 +150,8 @@ read -rs 'PW?password: ' && printf %s "$PW" > ~/jired-admin-probe/secrets/passwo
 # bash:  read -rsp 'password: ' PW && printf %s "$PW" > ~/jired-admin-probe/secrets/password && unset PW
 ```
 
-`printf %s`, not `echo`: a trailing newline would be sent as part of the
-password. Delete the file when the probe is done.
+A trailing newline is harmless — `ap_credentials` strips one — but nothing
+else is: no quotes, no `password=`. Delete the file when the probe is done.
 
 The name that signs in is already there: `secrets/account-name` holds the
 `name` the server gave for the token's account (A-03), which on the probed
@@ -141,7 +163,7 @@ person signs in to Jira with something else, they overwrite that file.
 ```bash
 export AP_HOME=~/jired-admin-probe AP_RUN=$(cat ~/jired-admin-probe/current-run)
 source "$AP_HOME/runs/$AP_RUN/ap.sh"        # the helpers of admin-probe.md §3
-ap_credentials                               # builds netrc.admin and login.json from secrets/{account-name,password}
+ap_credentials                               # builds netrc.admin, login.json, password.form from secrets/{account-name,password}
 G=(/rest/api/2/permissionscheme '/rest/api/2/screens?startAt=0&maxResults=1' /rest/api/2/workflow /rest/api/2/application-properties/advanced-settings)
 ```
 
@@ -151,13 +173,13 @@ Then, **in order, stopping at the first stop condition**:
 |---|---|---|---|
 | B-01 | `i=0; for g in "${G[@]}"; do json B-01-$((++i)) basic - GET "$g"; done` | four `200` | `401`: the password or username is wrong — **stop, do not retry**, tell the user. `403` whose body says basic authentication is disabled: note it (P-04), skip to B-05's token-less branch below |
 | B-02 | `for n in a b; do i=0; for g in "${G[@]}"; do json B-02-$((++i))-$n basic b02 GET "$g"; done; done` | eight `200`. A `401` on the `-b` round whose body names WebSudo is the finding that revives M10.4 | — |
-| B-05 | `json B-05-login none b05 POST /rest/auth/1/session --data @"$AP_HOME/secrets/login.json"` then `i=0; for g in "${G[@]}"; do json B-05-$((++i)) none b05 GET "$g"; done` | sign-in `200`; the four `GET`s `401`/`403` naming WebSudo (a browser's view) | sign-in `401`/`403`: **one** fallback — `json B-05-alt basic b05 GET /rest/auth/1/session` — then carry on if the jar got a session cookie, else stop. A reply header `X-Authentication-Denied-Reason: CAPTCHA_CHALLENGE` anywhere: stop everything and tell the user |
-| B-06 | `page B-06-basic basic - GET /secure/admin/ViewFieldScreens.jspa`; `page B-06-cookie none b05 GET /secure/admin/ViewFieldScreens.jspa`; `forms B-06-basic; forms B-06-cookie` | each lands on the WebSudo prompt (a form whose action ends `WebSudoAuthenticate.jspa`) or on the page itself | — |
-| B-08 | `websudo b05 B-06-cookie` — **once** | `302` | `200` (the prompt came back: wrong password or no right): **stop, never a second attempt** |
-| B-08′ | B-05's four `GET`s again as `B-08-1…4`; `page B-08-page none b05 GET /secure/admin/ViewFieldScreens.jspa` | four `200`; the page is the screens list | still refused: record which cookie the jar holds (names only: `cut -f6 "$AP_ROOT/jars/b05"`) and stop |
+| B-05 | `json B-05-login none b05 POST /rest/auth/1/session --data @"$AP_HOME/secrets/login.json"` then `i=0; for g in "${G[@]}"; do json B-05-$((++i)) none b05 GET "$g"; done` | sign-in `200`; the four `GET`s `401`/`403` naming WebSudo (a browser's view) | sign-in `401`/`403`: read the message, **do not try another sign-in endpoint**. The one fallback is the jar B-02 filled: `cp "$AP_ROOT/jars/b02" "$AP_ROOT/jars/b05"` and send the four `GET`s with it alone — `401` on all four means basic auth left no session (as on the probed instance), and the cookie-only steps below are skipped. A reply header `X-Authentication-Denied-Reason: CAPTCHA_CHALLENGE` anywhere: stop everything and tell the user |
+| B-06 | `page B-06-basic-1 basic bw GET /secure/admin/ViewFieldScreens.jspa`, the same again as `B-06-basic-2`; `forms B-06-basic-2`. With a cookie session from B-05: `page B-06-cookie none b05 GET …` too | each lands on the WebSudo prompt (a form whose action ends `WebSudoAuthenticate.jspa`) or on the page itself. Note whether the second answer set a new `JSESSIONID` (`grep -ci '^set-cookie: *JSESSIONID=' "$AP_ROOT/api/B-06-basic-2.head"`): `1` means no session is kept | — |
+| B-08 | `websudo b05 B-06-cookie` with a cookie session; without one, `websudo bw B-06-basic-2 basic` (the third argument is who sends it) — **once, one or the other** | `302`, `X-Atlassian-WebSudo: Has-Authentication` | `200` (the prompt came back: wrong password or no right): **stop, never a second attempt** |
+| B-08′ | the admin page again with the same credential and jar as B-08 (`page B-08-page …`), and B-05's four `GET`s | the page is the screens list | the prompt again after a `302`: the server kept no session — record that, **skip C-05 and C-09**, go to *end* |
 | C-05 | `page C-05s none b05 GET "/secure/admin/workflows/ViewWorkflowXml.jspa?workflowMode=live&workflowName=$(python3 -I -c 'import sys,urllib.parse;print(urllib.parse.quote(open(sys.argv[1]).read().strip()))' "$AP_ROOT/wfname")"` | `200`, XML | — |
 | C-09 | `page C-09s-screens none b05 GET /secure/admin/ViewFieldScreens.jspa`; `…ViewFieldScreenSchemes.jspa`; `…ViewIssueTypeScreenSchemes.jspa`; and for one id taken from each list, `ConfigureFieldScreenScheme.jspa?id=…` and `ConfigureIssueTypeScreenScheme.jspa?id=…` | `200`, the pages | — |
-| end | `req Z-01 none b05 DELETE /rest/auth/1/websudo; req Z-02 none b05 DELETE /rest/auth/1/session; rm -f "$AP_HOME"/secrets/{password,netrc.admin,login.json}` | `204`, `204` | — |
+| end | with a cookie session only: `req Z-01 none b05 DELETE /rest/auth/1/websudo; req Z-02 none b05 DELETE /rest/auth/1/session`. Always: `rm -f "$AP_HOME"/secrets/{netrc.admin,login.json,password.form}` — and the person deletes `secrets/password`, which is theirs | `204`, `204` | — |
 
 Go slowly: one step, look, then the next. Never loop a step that sends the
 password.

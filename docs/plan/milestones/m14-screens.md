@@ -798,7 +798,9 @@ WebSudo handshake and form fields nobody has recorded yet.
 It becomes ready when, in [instance-admin.md](../instance-admin.md) §4, P-40
 has an answer and P-42's write side has one — the probe's D-00 and F-01, F-03,
 F-04, F-05, all of which need a throwaway Data Center and the administrator's
-password. Then this section is replaced by tasks in the form of part one's,
+password. On an instance that keeps no session for a stored credential — the
+probed one, with two-step verification on — it also needs M17's browser
+session before a single form can be posted. Then this section is replaced by tasks in the form of part one's,
 written by whoever ran the probe, from the recorded forms.
 
 ## Traps, collected

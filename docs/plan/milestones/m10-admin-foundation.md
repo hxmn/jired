@@ -12,13 +12,15 @@ milestone before it.
 
 ## Status
 
-**In progress.** M10.1 is half run: Phases A–C with a personal access token,
-2026-12-02, answers in [instance-admin.md](../instance-admin.md#answers-so-far).
-The password half of M10.1 (basic auth, WebSudo, the XML export, the screen
-scheme pages) and all of M10.2 are open; the exact commands for the first are
-in [admin-handoff.md](../admin-handoff.md) §4. Of the code tasks, **M10.5 and
-M10.7 wait on nothing and can be built now**; M10.4 and M10.6 wait on the
-password half.
+**In progress.** M10.1 is run as far as stored credentials go: Phases A–C
+with a personal access token and then with the password, 2026-12-02, answers
+in [instance-admin.md](../instance-admin.md#answers-so-far). What it could not
+read — the XML export, the screen scheme pages — is behind a WebSudo this
+instance grants only to a browser session. All of M10.2 is open. Of the code
+tasks: **M10.4 is struck; M10.5 and M10.7 wait on nothing and can be built
+now**; M10.6 is specified below from what was seen, and can be built and
+tested against `loopback`, but its success path has not been seen on a live
+server.
 
 ## How to use this document
 
@@ -42,7 +44,7 @@ Read first: `CLAUDE.md`; [instance-admin.md](../instance-admin.md) §3 and §5;
 - [ ] M9's *What could not be verified from here* is closed, either way.
 - [ ] A grant pushed to a Data Center with WebSudo on succeeds, with a basic
       credential and with a PAT, on the second request of a run as on the
-      first (B-11).
+      first (B-11). *Reads behave so (P-01); the write is still to be sent.*
 - [ ] The Move wizard still works, through the shared driver.
 - [ ] `jired doctor` says whether the account administers Jira, and whether its
       credential can reach the admin screens.
@@ -92,7 +94,11 @@ Commit: `docs(plan): what the admin probe found`.
   needed none and exist already.) Each *What could not be verified from here*
   in M12–M14 is replaced by what was seen.
 
-### M10.4 REST calls carry no session cookie
+### M10.4 REST calls carry no session cookie — struck
+
+**Not to be built.** P-01: with a PAT and with basic auth, an admin REST call
+that carries the session cookie passes exactly as one without. What follows is
+kept for the record of what was considered.
 
 Commit: `fix(api): a REST call does not send the session cookie`
 
@@ -135,8 +141,19 @@ turns out to be the WebSudo prompt (recognised by its form, as P-03 recorded
 it: expected `WebSudoAuthenticate.jspa` with `webSudoPassword`) is answered
 once: every field the form declared goes back, `webSudoIsPost=false`, the
 password from the credential in the password field, and the original request
-is repeated. The action is said to replace the session, which the cookie jar
-has to follow.
+is repeated. As seen on a 10.7.4 (P-03): a correct answer is a `302` to
+`webSudoDestination` with the header `X-Atlassian-WebSudo: Has-Authentication`
+and a new `JSESSIONID`, which the cookie jar has to follow.
+
+**The repeat can meet the prompt again even though the answer was accepted** —
+that is what the probed instance does: it keeps no session for a credential
+sent in a header, so the elevation is gone with the request that earned it.
+That is not a wrong password and must not be reported as one. After a `302`,
+a second prompt is exit 3: *"this server keeps no session for a stored
+credential, so it cannot hold secure administrator access (two-step
+verification may be on)"*, hint *"sign in through a browser: `jired init
+--auth browser`"* — the message M17 answers. The prompt is never answered a
+second time in one run.
 
 - A **basic** credential has the password: it is used, never logged (the form
   body at `-vv` shows field names only for this action), never stored anywhere
@@ -149,13 +166,16 @@ has to follow.
   session-timeout page — is rewritten to say what stops a PAT now, and the
   hint names WebSudo. The project settings pages, which ask for no WebSudo,
   are fetched without this check.
-- A prompt that comes back after the answer is a wrong password or an account
-  without the right: exit 3 with the page's complaint. It is **not** retried —
-  repeated wrong passwords are how an account gets a CAPTCHA.
+- An answer that is **not** a redirect — the prompt page again, `200`, with
+  its complaint — is a wrong password or an account without the right: exit 3
+  with the page's complaint. It is **not** retried — repeated wrong passwords
+  are how an account gets a CAPTCHA.
 
-Tests against `loopback`: the handshake's requests in order; the refusal for
-each credential kind; no password in the trace log (the pattern is
-`the_trace_log_holds_no_token`).
+Tests against `loopback`: the handshake's requests in order; a server that
+keeps the session (the page arrives on the repeat); a server that accepts the
+answer and forgets it (the exit 3 above, and exactly one `POST`); a refused
+answer; the refusal for each credential kind; no password in the trace log
+(the pattern is `the_trace_log_holds_no_token`).
 
 Nothing calls this yet but a test and M10.7's check; M14 is its first user.
 
@@ -172,8 +192,12 @@ Commit: `feat(doctor): whether this account administers Jira`
 - `jired doctor` gains an *administration* check: the global permission; on
   Data Center, whether the credential opens a web session (`pat`: no, and what
   that leaves out), and — only for an account that administers — whether an
-  admin page answers, asks for WebSudo, or bounces. It reports and repairs
-  nothing.
+  admin page answers, asks for WebSudo, or bounces. And **whether the server
+  keeps a session for this credential**: two `get_page` requests of a cheap
+  page, the second sending the first's cookie — if the second answer sets a
+  new `JSESSIONID`, it does not, and the check says what that costs (the Move
+  wizard behind a sub-task's parent, and every admin form). The probed
+  instance does not, for a PAT or a password. It reports and repairs nothing.
 - `schemas/whoami.json`, `schemas/doctor.json`; `README.md`; `commands.md`;
   the generated agent docs if they describe `whoami`.
 

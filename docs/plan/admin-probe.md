@@ -100,7 +100,7 @@ $AP_HOME = ~/jired-admin-probe          (chmod 700, outside the repository)
 │   ├── target.env                      BASE=… API=rest/api/2 PROJECT=… ROLE=existing|write
 │   ├── account-name                    the `name` that `myself` answered — what signs in, which is not always what the person types
 │   ├── password                        (chmod 600) written by a person, no trailing newline; deleted after the run
-│   ├── netrc.admin, login.json         (chmod 600) built from those two by `ap_credentials`
+│   ├── netrc.admin, login.json, password.form   (chmod 600) built from those two by `ap_credentials`
 │   └── pat.header                      (chmod 600) Authorization: Bearer <token>
 └── runs/$AP_RUN/                       AP_RUN=$(date -u +%Y%m%dT%H%MZ)
     ├── ap.sh
@@ -170,7 +170,8 @@ import json, pathlib, sys, urllib.parse
 base, d = sys.argv[1], pathlib.Path(sys.argv[2])
 who = d / "account-name"
 user = (who if who.exists() else d / "username").read_text().strip()
-pw = (d / "password").read_text()
+pw = (d / "password").read_text().rstrip("\r\n")   # an editor's newline is not part of it
+(d / "password.form").write_text(pw)                 # the same, for --data-urlencode name@file
 host = urllib.parse.urlsplit(base).hostname
 q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 (d / "netrc.admin").write_text(f"machine {host} login {q(user)} password {q(pw)}\n")
@@ -179,13 +180,13 @@ PY
   )
 }
 
-# websudo JAR PAGEID — answer the secure-administrator prompt saved as
-# pages/PAGEID.html, with the session in JAR. Once: a wrong password repeated
+# websudo JAR PAGEID [WHO] — answer the secure-administrator prompt saved as
+# pages/PAGEID.html, with the session in JAR (and WHO's header: none | basic). Once: a wrong password repeated
 # is how an account earns a CAPTCHA. Every field the form declared goes back
 # (its XSRF token among them, which is why the page must have been fetched
 # with this same jar), webSudoIsPost=false, and the password from its file.
 websudo() {
-  local jar=$1 pid=$2 cfg="$AP_ROOT/jars/$1.websudo"
+  local jar=$1 pid=$2 who=${3:-none} cfg="$AP_ROOT/jars/$1.websudo"
   ( umask 077; python3 -I - "$AP_ROOT/pages/$pid.html" > "$cfg" <<'PY'
 import sys
 from html.parser import HTMLParser
@@ -206,8 +207,8 @@ for k, v in P.fields:
     print('data-urlencode = "%s=%s"' % (k, v.replace("\\", "\\\\").replace('"', '\\"')))
 PY
   ) || { rm -f "$cfg"; return 1; }
-  req B-08 none "$jar" POST /secure/admin/WebSudoAuthenticate.jspa \
-      -K "$cfg" --data-urlencode "webSudoPassword@$AP_HOME/secrets/password"
+  req "B-08-$who" "$who" "$jar" POST /secure/admin/WebSudoAuthenticate.jspa \
+      -K "$cfg" --data-urlencode "webSudoPassword@$AP_HOME/secrets/password.form"
   rm -f "$cfg"
 }
 ```
@@ -235,7 +236,7 @@ resources are guarded is itself an answer.
 | B-02 | basic, with a jar | the same `GET` twice with jar `b02`: the first is given a session cookie, the second sends it | status of each; whether the second is `401` and its body names WebSudo |
 | B-03 | PAT, no cookies | `json B-03 pat - GET $G` | status |
 | B-04 | PAT, with a jar | twice with jar `b04` | status of each |
-| B-05 | cookie only | sign in once with jar `b05`: `POST /rest/auth/1/session`, the credentials as JSON read from a file; where Jira 10.2+ refuses that, `POST /rest/tsv/latest/authenticate` with the same body; failing both, a basic `GET /rest/auth/1/session` that keeps the cookie it is given. Then `json B-05 none b05 GET $G` | which sign-in worked (P-04); the status — this is what a browser session sees |
+| B-05 | cookie only | sign in once with jar `b05`: `POST /rest/auth/1/session`, the credentials as JSON read from a file. Where that is refused — on the probed 10.7.4, `403` *two-step verification being enabled* — **no second sign-in endpoint is tried on an instance people work in** (`rest/tsv/…/authenticate` is one for the throwaway instance only); the fallback is the cookie a basic request was given. Then `json B-05 none b05 GET $G` | which sign-in worked (P-04); the status — this is what a browser session sees |
 | B-06 | a web page, per credential | `page B-06x {basic,pat,none+b05} … GET /secure/admin/ViewFieldScreens.jspa` | where each lands: the page, the login page, `SessionTimeoutMessage`, or the WebSudo prompt (P-02). `forms` on each |
 | B-07 | the WebSudo prompt | `forms` on B-06's prompt | the form's action and field names — expected `/secure/admin/WebSudoAuthenticate.jspa` with `webSudoPassword`, `webSudoDestination`, `webSudoIsPost`, `os_cookie`, `authenticate` (P-03) |
 | B-08 | raise WebSudo | post that form with jar `b05`, every declared field sent back, `webSudoIsPost=false`, and the password read from a file (`--data-urlencode name@file`); expect a 302. The action is said to replace the session, so the jar must take the new cookie. Then B-05 and B-06 again | whether both now succeed; which cookie carries it |
