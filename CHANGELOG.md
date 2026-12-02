@@ -8,6 +8,33 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.45.0] — 2026-12-02
+
+### Added
+
+- **Screens as files.** With `jired config add admin.sync screens`, a pull of
+  the whole project writes `admin/screens/`: one file per screen the project
+  uses, its tabs in order and the field ids on each in order, and a read-only
+  `scheme.toml` saying which screen each issue type gets for create, edit and
+  view. Move, add or remove a field, rename, reorder, add or delete a tab, and
+  `jired push` sends the fewest calls that make the screen match — a field
+  moved five places is one call — checked first and read back after. A screen
+  both sides changed is left for `--strategy` to settle. On Data Center the
+  wiring is read from the project's settings page, which a personal access
+  token opens.
+- **`jired doctor` says what the account may administer**: whether it
+  administers Jira, and on Data Center whether the server keeps a web session
+  for the credential — without one, the Move wizard and the admin screens are
+  out of reach — and whether the admin screens open, ask for secure
+  administrator access, or send it to sign in. Reported, never counted as a
+  problem.
+- **`jired whoami --refresh` says whether the account administers Jira**;
+  `--json` gains `administers`: `system`, `jira` or `none`.
+
+### Changed
+
+- `admin.sync` takes `screens` as well as `roles`.
+
 ## [0.44.0] — 2026-12-02
 
 ### Added
