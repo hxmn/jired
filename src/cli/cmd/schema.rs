@@ -97,6 +97,14 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     ("open", include_str!("../../../schemas/open.json")),
     ("parent", include_str!("../../../schemas/parent.json")),
     ("projects", include_str!("../../../schemas/projects.json")),
+    (
+        "permission-scheme",
+        include_str!("../../../schemas/permission-scheme.json"),
+    ),
+    (
+        "permission-schemes",
+        include_str!("../../../schemas/permission-schemes.json"),
+    ),
     ("pull", include_str!("../../../schemas/pull.json")),
     ("push", include_str!("../../../schemas/push.json")),
     (

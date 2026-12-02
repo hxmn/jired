@@ -165,6 +165,14 @@ pub const READ_ONLY: &[ReadOnly] = &[
         &["jired", "fields"],
         "names this instance's fields out of the cached definitions",
     ),
+    ro(
+        &["jired", "permission-schemes"],
+        "lists the instance's permission schemes, marking the project's",
+    ),
+    ro(
+        &["jired", "permission-scheme", "show"],
+        "prints one permission scheme and its grants",
+    ),
     ro(&["jired", "roles"], "lists the instance's project roles"),
     ro(
         &["jired", "groups"],

@@ -26,6 +26,7 @@ pub mod logwork;
 pub mod lookup;
 pub mod open;
 pub mod parent;
+pub mod permission_scheme;
 pub mod pick;
 pub mod prompt;
 pub mod pull;

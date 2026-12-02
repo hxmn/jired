@@ -15605,3 +15605,116 @@ fn a_cloud_group_member_carries_its_id() {
     let report = ws.json(&["push"]);
     assert_eq!(report["project_roles"]["ok"], true, "{report:#}");
 }
+
+// ---------------------------------------------------------------------------
+// Permission schemes as objects [M13]
+// ---------------------------------------------------------------------------
+
+/// The scheme fixtures plus a list of every scheme. Not the scheme tests'
+/// directory: those must not start seeing a list.
+fn with_permission_schemes(ws: &Ws) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/permission-schemes")
+        .join(ws.deployment.dir());
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        std::fs::copy(entry.path(), ws.fixtures.join(entry.file_name())).unwrap();
+    }
+}
+
+fn schemes_ws() -> Ws {
+    let ws = Ws::of(Deployment::DataCenter);
+    with_permission_schemes(&ws);
+    ws.init();
+    ws
+}
+
+fn scheme_names(ws: &Ws) -> Vec<String> {
+    ws.json(&["permission-schemes"])["schemes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn permission_schemes_lists_them_and_marks_the_projects() {
+    let ws = schemes_ws();
+    let doc = ws.json(&["permission-schemes"]);
+    assert_eq!(
+        scheme_names(&ws),
+        [
+            "Default Permission Scheme",
+            "Default software scheme",
+            "Support"
+        ]
+    );
+    assert_eq!(doc["current"], "10000");
+    assert_eq!(doc["project"], "DC");
+    validate_against("permission-schemes", &doc);
+
+    let out = ws.cmd(&["permission-schemes"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("* 10000  Default software scheme"), "{text}");
+    assert!(text.contains("* used by DC"), "{text}");
+}
+
+#[test]
+fn permission_scheme_show_prints_the_grants_as_the_file_spells_them() {
+    let ws = schemes_ws();
+    let doc = ws.json(&["permission-scheme", "show", "Support"]);
+    assert_eq!(doc["scheme"]["id"], "10400");
+    assert_eq!(
+        doc["grants"],
+        json!([
+            {"permission": "ADMINISTER_PROJECTS", "holder": "projectRole:Administrators"},
+            {"permission": "BROWSE_PROJECTS", "holder": "group:qa"},
+            {"permission": "BROWSE_PROJECTS", "holder": "projectRole:Developers"},
+        ])
+    );
+    validate_against("permission-scheme", &doc);
+    let out = ws
+        .cmd(&["permission-scheme", "show", "Support"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("  BROWSE_PROJECTS      projectRole:Developers"),
+        "{text}"
+    );
+}
+
+#[test]
+fn permission_scheme_show_without_an_argument_is_the_projects_scheme() {
+    let ws = schemes_ws();
+    let doc = ws.json(&["permission-scheme", "show"]);
+    assert_eq!(doc["scheme"]["name"], "Default software scheme");
+}
+
+#[test]
+fn a_scheme_is_named_by_id_too() {
+    let ws = schemes_ws();
+    assert_eq!(
+        ws.json(&["permission-scheme", "show", "10400"])["scheme"]["name"],
+        "Support"
+    );
+    assert_eq!(
+        ws.json(&["permission-scheme", "show", "0"])["scheme"]["name"],
+        "Default Permission Scheme"
+    );
+}
+
+#[test]
+fn an_unknown_scheme_is_exit_2_and_hints_at_near_names() {
+    let ws = schemes_ws();
+    let err = ws.json_err(&["permission-scheme", "show", "supp"], 2);
+    assert!(err["hint"].as_str().unwrap().contains("Support"), "{err}");
+}
+
+#[test]
+fn an_account_that_may_not_read_schemes_is_exit_3() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.init();
+    let err = ws.json_err(&["permission-schemes"], 3);
+    assert_eq!(err["kind"], "auth", "{err}");
+}

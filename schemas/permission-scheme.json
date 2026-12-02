@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/permission-scheme/1",
+  "title": "jired permission-scheme show result",
+  "description": "One permission scheme and its grants, spelled as permission-scheme.toml spells them",
+  "type": "object",
+  "required": [
+    "schema",
+    "scheme",
+    "grants"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/permission-scheme/1"
+    },
+    "scheme": {
+      "$ref": "#/$defs/scheme"
+    },
+    "grants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission",
+          "holder"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string"
+          },
+          "holder": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "scheme": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

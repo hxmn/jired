@@ -282,6 +282,11 @@ pub enum Command {
     Open(cmd::open::OpenArgs),
     /// Move sub-tasks under a different parent
     Parent(cmd::parent::ParentArgs),
+    /// Work with permission schemes: show, create, edit, assign, delete
+    #[command(subcommand)]
+    PermissionScheme(cmd::permission_scheme::PermissionSchemeCmd),
+    /// List the instance's permission schemes
+    PermissionSchemes(cmd::permission_scheme::PermissionSchemesArgs),
     /// List projects
     Projects(cmd::list::ProjectsArgs),
     /// Fetch and merge remote changes into the working copy
@@ -399,6 +404,7 @@ fn prints_its_answer(command: &Command) -> bool {
         | Command::Groups(_)
         | Command::List(_)
         | Command::Log(_)
+        | Command::PermissionSchemes(_)
         | Command::Projects(_)
         | Command::Releases(_)
         | Command::Report(_)
@@ -413,6 +419,7 @@ fn prints_its_answer(command: &Command) -> bool {
         | Command::Whoami(_) => true,
         Command::InitAgents(a) => a.print,
         Command::Group(a) => a.prints_its_answer(),
+        Command::PermissionScheme(a) => a.prints_its_answer(),
         Command::User(a) => a.prints_its_answer(),
         _ => false,
     }
@@ -451,6 +458,8 @@ fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
         Command::Logwork(a) => cmd::logwork::run(g, a, out),
         Command::Open(a) => cmd::open::run(g, a, out),
         Command::Parent(a) => cmd::parent::run(g, a, out),
+        Command::PermissionScheme(a) => cmd::permission_scheme::run(g, a, out),
+        Command::PermissionSchemes(a) => cmd::permission_scheme::run_list(g, a, out),
         Command::Projects(a) => cmd::list::run_projects(g, a, out),
         Command::Pull(a) => cmd::pull::run(g, a, out),
         Command::Push(a) => cmd::push::run(g, a, out),

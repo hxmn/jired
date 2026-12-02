@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/permission-schemes/1",
+  "title": "jired permission-schemes result",
+  "description": "Every permission scheme the instance has, and which the project uses",
+  "type": "object",
+  "required": [
+    "schema",
+    "schemes",
+    "project",
+    "current"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/permission-schemes/1"
+    },
+    "schemes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scheme"
+      }
+    },
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "current": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The id of the scheme the project uses; null when there is no project or its scheme could not be read"
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "scheme": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}
