@@ -122,7 +122,8 @@ usernames, two REST APIs: the files and the commands are the same.
 - [Commands](#commands) — [History](#history) · [Watching](#watching) ·
   [The issue picker](#the-issue-picker) · [Sprints](#sprints) ·
   [Versions](#versions) · [Saved filters](#saved-filters) ·
-  [Permission scheme](#permission-scheme) · [Sub-tasks](#sub-tasks) · [Grouping folders](#grouping-folders) ·
+  [Permission scheme](#permission-scheme) · [Users and groups](#users-and-groups) ·
+  [Sub-tasks](#sub-tasks) · [Grouping folders](#grouping-folders) ·
   [Templates](#templates) ·
   [The server's own API reference](#the-servers-own-api-reference) ·
   [Shell completions](#shell-completions)
@@ -243,7 +244,7 @@ has nothing to ask about. Some of them refresh the read-only snapshot under
 
 Granted: `status` (and `st`), `diff`, `log`, `report`, `search`, `fetch`,
 `whoami`, `projects`, `boards`, `sprints`, `releases`, `filters`, `filter show|run`,
-`list`, `show`, `fields`, `schema`,
+`user show|find`, `groups`, `group show`, `list`, `show`, `fields`, `schema`,
 `completion`, `version`,
 `attachments list`, `config get|list|path`, `resolve --list`, `init-agents --print`, and
 `pull`, `push`, `reset`, `clean` and `doctor` under `--dry-run`. Everything that
@@ -599,6 +600,8 @@ the filename you were just editing instead of retyping the key.
 | `sprint create [NAME]` / `sprint start\|edit\|close SPRINT` / `sprint add ISSUES… --sprint S` / `sprint remove ISSUES…` | make a sprint, run it, and move issues in and out of one; `close --move-incomplete-to S` carries the unfinished ones over — see [Sprints](#sprints) |
 | `releases [--all]` / `release create NAME` / `release edit\|ship\|archive VERSION` | the project's versions — what `fix_versions:` names: list, make, rename, release and archive them; `ship --move-unfixed-to V` moves the unfinished issues on first — see [Versions](#versions) |
 | `filters` / `filter show\|run FILTER` / `filter create NAME --jql JQL` / `filter edit\|share\|delete FILTER` | saved filters: list, read and run them, and save, change, share and delete them, with the JQL checked on the server first — see [Saved filters](#saved-filters) |
+| `user show\|find` / `user create` / `user edit\|deactivate\|activate\|remove USER` | people in the server's directory: look one up, search, and make, change, deactivate and remove accounts — see [Users and groups](#users-and-groups) |
+| `groups [TEXT]` / `group show GROUP` / `group create NAME` / `group delete GROUP` / `group add\|remove GROUP USERS…` | the server's groups: list them, see who is in one, make and delete them, and add and take out members — see [Users and groups](#users-and-groups) |
 | `doctor` | check the workspace over and repair it — see below |
 | `config get\|set\|unset\|list\|path\|edit` | read and write settings |
 | `completion <shell>` | print a completion script |
@@ -996,6 +999,58 @@ needs Jira administration. An account without them pulls as before, without
 the file. A scheme is often shared: every project that uses it changes with
 it. `jired config set permissions.sync false` keeps the file out of a
 workspace.
+
+### Users and groups
+
+`jired users` lists the people a workspace's issues mention, offline. `jired
+user` and `jired group` ask the server's directory, and change it.
+
+```sh
+jired user find jane                         # by name, username or e-mail
+jired user show jane                         # status, groups, product access
+jired user create --username nina --name "Nina P" --email nina@corp.example \
+  --group qa --notify -n                     # the exact calls, nothing sent
+jired user edit jane --name "Jane Doe"       # only what differs is sent
+jired user deactivate omar                   # asks first; activate undoes it
+jired user remove omar --yes
+
+jired groups ops                             # the groups whose name says ops
+jired group show dc-ops                      # who is in it
+jired group create release-team
+jired group add release-team jane nina       # one already in is skipped
+jired group remove release-team nina
+jired group delete release-team --swap qa    # its place and members go to qa
+```
+
+A user is named the way an issue file names one: the username on Data Center,
+the account id on Cloud, or `@[Jane D](jane)` as `jired users` prints it —
+never an e-mail address, which is what `user find` is for. A group is named by
+its name; on Cloud jired looks up its id, which is what the calls there use.
+
+Like `filter`, these have no file and go straight to the server, so every
+write takes `-n/--dry-run`. Deactivating, removing and deleting ask first
+(`--yes` off a terminal). Each write reads the account or the group back, and
+a change the server answered but did not keep is exit 10. Every user a command
+names is found before anything is sent, and a failure part way says how many
+calls had gone out. jired will not deactivate or remove the account it is
+signed in as, take it out of a group, or delete a group it is in without
+`--swap`: each is something to do in Jira, as another administrator.
+
+A password is never an argument. A Data Center account is made without one,
+and `--notify` has Jira mail the person a link to set it.
+
+On **Cloud**, `user create` sends an invitation with Jira access — the person
+picks their own name, so `--name` and `--username` are refused — and `user
+remove` takes them off the site while their Atlassian account stays. `user
+edit`, `deactivate` and `activate` are exit 10 there before anything is sent:
+Cloud accounts are changed through Atlassian's organization API, at
+admin.atlassian.com, which jired does not use.
+
+Looking people up needs *Browse users and groups*; changing them needs Jira
+administration. On Cloud, groups need a site administrator, and an invitation
+an organization administrator. A user in an external directory — LDAP, Crowd
+— cannot be changed through Jira, which refuses in its own words; jired passes
+them on and says why.
 
 ### Sub-tasks
 

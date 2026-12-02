@@ -10,7 +10,9 @@ API, which a personal access token reaches without WebSudo
 
 ## Status
 
-**Planned — not started.**
+**Built, not released.** M11.1–M11.7, 2026-12-02. It becomes *done* with the
+release commit, when the user asks for one. Not yet run against a live Jira:
+the three bodies M11.2 names as unverified are still Atlassian's reference.
 
 ## How to use this document
 

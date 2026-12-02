@@ -1623,6 +1623,85 @@ be the one somebody's board runs on.
 JSON: `{"schema":"jired/filter-delete/1","dry_run":false,"deleted":true,"filter":{…},"request":{…}}`;
 `deleted` is false on a dry run and when the question was answered no.
 
+### `jired user show USER` · `jired user find TEXT [--limit N]`
+The server's directory, as an administrator sees it — where `jired users` is the
+offline list of people the workspace mentions. USER is what the deployment names
+a person by — the username on Data Center, the account id on Cloud — or the
+mention `@[Name](id)`; never an e-mail address or a display name, which is what
+`find` is for. `show` is `GET …/user?username=…` (Cloud `accountId=…`) with
+`expand=groups,applicationRoles`, which a 10.7.4 honours though its description
+does not declare it; a user the server does not have is exit 2 with the hint
+`jired user find`. `find` is `GET …/user/search` — `username=` with
+`includeInactive=true` on Data Center, `query=` on Cloud — at most `--limit`
+(20). An account that may not browse users is the server's refusal, exit 3.
+JSON: `{"schema":"jired/user/1","user":USER}` and
+`{"schema":"jired/user-search/1","query","users":[USER]}`, a USER being
+`{"id","key"|null,"display_name","email"|null,"active","mention","groups","application_roles"}`;
+`groups` and `application_roles` are filled by `show` only.
+
+### `jired user create --email E [--name N] [--username U] [--group G]… [--notify] [-n]`
+Data Center: `POST …/user` with `name`, `displayName`, `emailAddress` and
+`notification` — no password, ever; `--notify` has Jira mail a link to set one.
+`--username` and `--name` are required there, and a username the server has is
+exit 2. Cloud: an invitation, `POST …/user` with `emailAddress` and
+`products: ["jira-software"]`; `--username` and `--name` are exit 2, the person
+naming themselves, and the new account's id is found afterwards by its address.
+Each `--group` must exist (exit 2 before anything is sent) and is a `POST
+…/group/user` after the create; a dry run writes `{accountId}` for the id Cloud
+has not given yet. Afterwards the user is read back: a name, an address or a
+group the server answered and did not keep is exit 10.
+JSON: `{"schema":"jired/user-create/1","dry_run","done","user":USER|null,"requests":[CALL]}`.
+
+### `jired user edit USER [--name N] [--email E] [--username U] [-n]` · `jired user deactivate|activate USER [-n]`
+Data Center only: `PUT …/user?username=…` with only the members that change —
+`name`, `displayName`, `emailAddress`, `active`. A value equal to the one held is
+dropped, and nothing left is `nothing to change`, exit 0, `done: false`. No flag
+at all is clap's usage error. `deactivate` asks first (exit 7 off a terminal
+without `--yes`) and refuses the signed-in account, exit 2. A 400 or 403 adds the
+hint that the account may live in an external directory Jira cannot change. Read
+back; a field not as sent is exit 10. On Cloud all three are exit 10 before any
+request: accounts there are changed through Atlassian's organization API.
+JSON: `{"schema":"jired/user-update/1","dry_run","done","action":"edit"|"activate"|"deactivate","user":USER,"changes":[{"field","from","to"}],"requests":[CALL]}`.
+
+### `jired user remove USER [-n]`
+`DELETE …/user?username=…` (Cloud `accountId=…`, which takes the user off the
+site and leaves their Atlassian account). Asks first, as `filter delete` does;
+the signed-in account is exit 2. Read back: a user still there is exit 10.
+JSON: `{"schema":"jired/user-delete/1","dry_run","done","user":USER,"requests":[CALL]}`.
+
+### `jired groups [TEXT]` · `jired group show GROUP [--limit N]`
+`groups` is `GET …/groups/picker?query=TEXT&maxResults=1000`, names sorted
+ignoring case. GROUP is a group's name, matched whole and ignoring case; on
+Cloud its id is taken from the same listing and every call names the group by
+it. `show` is `GET …/group/member` with `includeInactiveUsers=true`, the first
+`--limit` (50) members, and says how many more there are.
+JSON: `{"schema":"jired/groups/1","query":TEXT|null,"groups":[GROUP]}` and
+`{"schema":"jired/group/1","group":GROUP,"members":[USER],"total":N}`, a GROUP
+being `{"name","id"|null}`.
+
+### `jired group create NAME [-n]` · `jired group delete GROUP [--swap GROUP] [-n]`
+`create` is `POST …/group {"name"}`; a name the server has is exit 2. `delete`
+is `DELETE …/group?groupname=…[&swapGroup=…]` (Cloud `groupId`, `swapGroupId`),
+after a question naming how many members the group has — exit 7 off a terminal
+without `--yes`. `--swap` hands the group's place in schemes and visibility to
+another, and its members with it; naming the same group is exit 2. A group the
+signed-in account is in is refused without `--swap`, exit 2. Both read back:
+a group missing after a create, or there after a delete, is exit 10.
+JSON: `{"schema":"jired/group-create/1","dry_run","done","group":GROUP|null,"requests":[CALL]}`,
+`{"schema":"jired/group-delete/1","dry_run","done","group":GROUP,"members":N,"swap":GROUP|null,"requests":[CALL]}`.
+
+### `jired group add|remove GROUP USERS… [-n]`
+Every USER is found first: one the server does not have is exit 2 with nothing
+sent. The group's members are read, every page, and a user already in it (for
+`add`) or not in it (for `remove`) is skipped with the reason rather than sent a
+call the server would refuse; nothing left is exit 0, `done: false`. One `POST
+…/group/user?groupname=… {"name"}` (Cloud `groupId=…`, `{"accountId"}`) or
+`DELETE …/group/user?groupname=…&username=…` per user, in order; the first
+failure stops, with `sent` in the details and a hint saying how many went out.
+`remove` refuses the signed-in account, exit 2. The members are read again
+afterwards; one not where the call put them is exit 10.
+JSON: `{"schema":"jired/group-update/1","dry_run","done","action":"add"|"remove","group":GROUP,"users":[USER],"skipped":[{"user":USER,"reason"}],"requests":[CALL]}`.
+
 ### `jired create` — the field flags
 `--assignee`, `--sprint`, `--labels`, `--priority`, `--component` (repeatable),
 `--epic`, and `--set field=value` (repeatable) for everything else, including an

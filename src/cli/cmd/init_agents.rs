@@ -1167,6 +1167,28 @@ pub fn render() -> String {
          can be shared by other projects, and changing it needs Jira \
          administration.\n\n",
     );
+    s.push_str("## Users and groups\n\n");
+    s.push_str(
+        "`jired users` lists the people this workspace mentions, offline. To ask the \
+         server's directory, use `jired user find TEXT` (by name, username or e-mail) \
+         and `jired user show USER`, `jired groups [TEXT]` and `jired group show \
+         GROUP` — all read-only. A USER is a username on Data Center, an account id \
+         on Cloud, or `@[Name](id)`; never an e-mail address. Never call the user or \
+         group REST API by hand.\n\n",
+    );
+    s.push_str(
+        "Creating, changing, deactivating or removing a user, and creating or \
+         deleting a group or changing who is in it, is an administrator's decision: \
+         run the command with `-n` first, show the person the calls it prints, and \
+         run it without `-n` only once they have said yes. `jired user \
+         create|edit|deactivate|activate|remove` and `jired group \
+         create|delete|add|remove` read the result back, and a change the server did \
+         not keep is exit 10. `deactivate`, `remove` and `group delete` ask first — \
+         `--yes` when nobody is at a terminal, or exit 7. jired refuses to deactivate \
+         or remove its own account, or take it out of a group (exit 2). On Cloud, \
+         `user edit`, `deactivate` and `activate` are exit 10: those accounts are \
+         changed at admin.atlassian.com.\n\n",
+    );
     s.push_str("## Repairing a workspace\n\n");
     s.push_str(
         "`jired doctor` checks the layout, the config file, the credentials, the filenames, \
