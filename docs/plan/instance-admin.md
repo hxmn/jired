@@ -21,8 +21,10 @@ against a live instance, and the milestones the work is cut into.
 API descriptions and from what Atlassian and others have published. The
 probe's read phases have been run against a live Data Center 10.7.4 with a
 personal access token ([Answers so far](#answers-so-far)); everything that
-needs the account's password, and every write, is still a doubt. The probe's
-answers are written back into §4 before any later milestone is detailed.
+needs the account's password, and every write, is still a doubt. What needs
+no further answer has its task list already — M11, M12, M13 and the first part
+of M14; the rest waits. **[admin-handoff.md](admin-handoff.md) says what to do
+next, in order.**
 
 ## 1. How this was investigated
 
@@ -581,21 +583,23 @@ order below unless the probe moves M17 up.
 | ID | Scope | Transport | Size | Depends on |
 |---|---|---|---|---|
 | M10 | [Foundation](milestones/m10-admin-foundation.md): run the probe; settle REST and cookies; the T2 driver and WebSudo; what the account may administer, in `doctor` | T1, T2 | M | — |
-| M11 | Users and groups, as commands | T1 | M | M10 |
-| M12 | Roles: the commands, and `admin/roles.toml` | T1 | M | M10 |
-| M13 | Permission schemes, the rest: list, create, copy, rename, assign, delete | T1 | S | M10 |
-| M14 | Screens as files: tabs and fields on both deployments; screens and their schemes created and wired through T2 on Data Center | T1, T2 | L | M10, P-40…P-42 |
+| M11 | [Users and groups](milestones/m11-users-groups.md), as commands | T1 | M | — |
+| M12 | [Roles](milestones/m12-roles.md): the commands, and `admin/roles.toml` | T1 | M | M11 |
+| M13 | [Permission schemes, the rest](milestones/m13-permission-schemes.md): list, create, copy, rename, assign, delete | T1 | S | M11 |
+| M14 | [Screens as files](milestones/m14-screens.md). Part one: the wiring read (one settings page on Data Center), tabs and fields on both deployments. Part two: screens and their schemes created and wired through T2 on Data Center | T1, T2 | L | M12, M10.5; part two: M10.6, P-40, P-42 |
 | M15 | Workflows: read as files on both deployments; create and update on Cloud; workflow schemes | T1 (T2 to read on Data Center) | L | M10, P-30, P-31, P-50 |
 | M16 | Workflows: create and edit on Data Center | T2 — internal REST mostly, forms for the rest (T3 for app rules, if at all) | XL | M15, P-05, P-06, P-32…P-37 |
 | M17 | A session from a browser window: `jired init --auth browser` | T3 | M | P-60, P-61 |
 
 **M17 moves to right after M10** if P-02 and P-04 find that no stored
 credential opens the admin screens on this instance — basic auth switched off
-and a PAT bounced: without a web session there are no forms, and M14's Data
-Center half waits on it. (M16 may not: see P-05.)
+and a PAT bounced: without a web session there are no forms, and M14's part
+two waits on it. (M16 may not: see P-05.)
 
-What each later milestone holds, in outline — each gets its own file, in M9's
-form, once the probe has answered its doubts:
+What each milestone holds, in outline. M11–M14 have their own files, in M9's
+form, linked above; those are what is built from, and where one disagrees with
+a paragraph here, the file is right. M15–M17 get theirs once the probe has
+answered their doubts:
 
 **M11 — users and groups.** Routes (9 Data Center, the Cloud equivalents);
 `api/directory.rs`; `jired user …`, `jired groups`, `jired group …`; the

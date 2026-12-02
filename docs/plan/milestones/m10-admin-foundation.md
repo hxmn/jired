@@ -15,7 +15,10 @@ milestone before it.
 **In progress.** M10.1 is half run: Phases A–C with a personal access token,
 2026-12-02, answers in [instance-admin.md](../instance-admin.md#answers-so-far).
 The password half of M10.1 (basic auth, WebSudo, the XML export, the screen
-scheme pages) and all of M10.2 are open.
+scheme pages) and all of M10.2 are open; the exact commands for the first are
+in [admin-handoff.md](../admin-handoff.md) §4. Of the code tasks, **M10.5 and
+M10.7 wait on nothing and can be built now**; M10.4 and M10.6 wait on the
+password half.
 
 ## How to use this document
 
@@ -84,8 +87,10 @@ Commit: `docs(plan): what the admin probe found`.
 - `m9-permission-scheme.md`: *What could not be verified from here* is replaced
   by what was seen. A wire detail M9 had wrong is a fix of its own
   (`fix(push): …`, a patch release, a test that fails without it).
-- The milestone files for M11–M13 are written, in M9's form. M14–M16 are
-  written when their turn comes, from the same answers.
+- The milestone files that waited on an answer are written or completed, in
+  M9's form: M14's part two, M15, M16, M17. (M11–M13 and M14's part one
+  needed none and exist already.) Each *What could not be verified from here*
+  in M12–M14 is replaced by what was seen.
 
 ### M10.4 REST calls carry no session cookie
 
@@ -113,7 +118,9 @@ A patch release on its own if M9's push is broken on a live server without it.
 Commit: `refactor(api): the page-and-form driver the Move wizard uses is its own module`
 
 `src/api/datacenter/web/mod.rs`: `Form` (`find`, `submission`), `complaint`,
-and the three rules — the form is read rather than assumed, a page that is not
+the small helpers they stand on (`controls`, `attr`, `unescape`,
+`strip_tags`, `next_control` — `pub(super)`, since M14's page reader uses
+`attr`, `unescape` and `strip_tags`), and the three rules — the form is read rather than assumed, a page that is not
 the expected form is an error naming where the request landed, a step that
 answers with itself is a refusal carrying the page's own complaint.
 `wizard.rs` keeps what is the Move wizard's and uses the rest. No behaviour
@@ -188,5 +195,6 @@ doctor check are a minor bump; M10.4 alone would be a patch.
   twice over (its state between steps, and the XSRF pair).
 - **The password answers one prompt, once.** No retry loop, no cache beyond
   the credential that already held it.
-- **No milestone file for M11 onward before M10.3.** They are written from
-  answers.
+- **No task list for anything that waits on an answer** — M14's part two,
+  M15, M16, M17 — before M10.3 has that answer. [admin-handoff.md](../admin-handoff.md)
+  §3 lists what waits on what.

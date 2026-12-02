@@ -98,7 +98,9 @@ sandbox. I wherever a person can sit at the browser.
 $AP_HOME = ~/jired-admin-probe          (chmod 700, outside the repository)
 ├── secrets/                            (chmod 700)
 │   ├── target.env                      BASE=… API=rest/api/2 PROJECT=… ROLE=existing|write
-│   ├── netrc.admin                     (chmod 600) machine <host> login <user> password <pw>
+│   ├── account-name                    the `name` that `myself` answered — what signs in, which is not always what the person types
+│   ├── password                        (chmod 600) written by a person, no trailing newline; deleted after the run
+│   ├── netrc.admin, login.json         (chmod 600) built from those two by `ap_credentials`
 │   └── pat.header                      (chmod 600) Authorization: Bearer <token>
 └── runs/$AP_RUN/                       AP_RUN=$(date -u +%Y%m%dT%H%MZ)
     ├── ap.sh
@@ -157,6 +159,57 @@ PY
 }
 # note ID ANSWER EVIDENCE NOTE
 note() { printf '%s\t%s\t%s\t%s\n' "$@" >> "$AP_ROOT/results.tsv"; }
+
+# ap_credentials — netrc.admin and login.json out of secrets/account-name (the
+# `name` that `myself` answered; `username` if that file is absent) and
+# secrets/password, so the password is typed once, by a person, into one file.
+# Prints nothing.
+ap_credentials() {
+  ( umask 077; python3 -I - "$BASE" "$AP_HOME/secrets" <<'PY'
+import json, pathlib, sys, urllib.parse
+base, d = sys.argv[1], pathlib.Path(sys.argv[2])
+who = d / "account-name"
+user = (who if who.exists() else d / "username").read_text().strip()
+pw = (d / "password").read_text()
+host = urllib.parse.urlsplit(base).hostname
+q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+(d / "netrc.admin").write_text(f"machine {host} login {q(user)} password {q(pw)}\n")
+(d / "login.json").write_text(json.dumps({"username": user, "password": pw}))
+PY
+  )
+}
+
+# websudo JAR PAGEID — answer the secure-administrator prompt saved as
+# pages/PAGEID.html, with the session in JAR. Once: a wrong password repeated
+# is how an account earns a CAPTCHA. Every field the form declared goes back
+# (its XSRF token among them, which is why the page must have been fetched
+# with this same jar), webSudoIsPost=false, and the password from its file.
+websudo() {
+  local jar=$1 pid=$2 cfg="$AP_ROOT/jars/$1.websudo"
+  ( umask 077; python3 -I - "$AP_ROOT/pages/$pid.html" > "$cfg" <<'PY'
+import sys
+from html.parser import HTMLParser
+class P(HTMLParser):
+    form = None; fields = []; inside = False
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "form" and "WebSudoAuthenticate" in (a.get("action") or ""):
+            P.inside = True; P.form = a.get("action")
+        elif P.inside and tag == "input" and a.get("name") and a.get("type") not in ("password", "submit"):
+            P.fields.append((a["name"], a.get("value") or ""))
+    def handle_endtag(self, tag):
+        if tag == "form": P.inside = False
+P().feed(open(sys.argv[1], encoding="utf-8", errors="replace").read())
+if not P.form: sys.exit("no WebSudo form on that page")
+for k, v in P.fields:
+    if k == "webSudoIsPost": v = "false"
+    print('data-urlencode = "%s=%s"' % (k, v.replace("\\", "\\\\").replace('"', '\\"')))
+PY
+  ) || { rm -f "$cfg"; return 1; }
+  req B-08 none "$jar" POST /secure/admin/WebSudoAuthenticate.jspa \
+      -K "$cfg" --data-urlencode "webSudoPassword@$AP_HOME/secrets/password"
+  rm -f "$cfg"
+}
 ```
 
 ## Phase A — Preflight
