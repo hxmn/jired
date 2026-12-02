@@ -10,7 +10,10 @@ Depends on: M9 (0.42.0) for everything it reuses; M11 for the shared
 
 ## Status
 
-**Planned — not started.**
+**Built, not released.** M13.1–M13.6, 2026-12-02. It becomes *done* with the
+release commit, when the user asks for one. Not yet run against a live Jira:
+the three bodies under *What could not be verified from here* are still
+Atlassian's reference.
 
 ## How to use this document
 

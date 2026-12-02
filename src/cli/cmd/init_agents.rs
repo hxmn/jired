@@ -1177,6 +1177,13 @@ pub fn render() -> String {
          can be shared by other projects, and changing it needs Jira \
          administration.\n\n",
     );
+    s.push_str(
+        "The schemes themselves: `jired permission-schemes` lists them and `jired \
+         permission-scheme show [SCHEME]` prints one — both read-only. `jired \
+         permission-scheme create|edit|assign|delete` change them on the server; \
+         `assign` changes who may do what in a project at once. Show the person the \
+         `-n` plan and ask before running any of them without it.\n\n",
+    );
     s.push_str("## Project roles\n\n");
     s.push_str(
         "`jired roles` lists the instance's project roles. `admin/roles.toml` lists \
@@ -1737,6 +1744,7 @@ mod tests {
             "write `KEY = []`",
             "jired push permission-scheme.toml --dry-run",
             "No `--push` on another command sends it",
+            "`jired permission-schemes` lists them",
         ] {
             assert!(doc.contains(needle), "generated docs missing {needle:?}");
         }

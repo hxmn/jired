@@ -244,7 +244,7 @@ has nothing to ask about. Some of them refresh the read-only snapshot under
 
 Granted: `status` (and `st`), `diff`, `log`, `report`, `search`, `fetch`,
 `whoami`, `projects`, `boards`, `sprints`, `releases`, `filters`, `filter show|run`,
-`roles`, `user show|find`, `groups`, `group show`, `list`, `show`, `fields`, `schema`,
+`permission-schemes`, `permission-scheme show`, `roles`, `user show|find`, `groups`, `group show`, `list`, `show`, `fields`, `schema`,
 `completion`, `version`,
 `attachments list`, `config get|list|path`, `resolve --list`, `init-agents --print`, and
 `pull`, `push`, `reset`, `clean` and `doctor` under `--dry-run`. Everything that
@@ -600,6 +600,7 @@ the filename you were just editing instead of retyping the key.
 | `sprint create [NAME]` / `sprint start\|edit\|close SPRINT` / `sprint add ISSUES… --sprint S` / `sprint remove ISSUES…` | make a sprint, run it, and move issues in and out of one; `close --move-incomplete-to S` carries the unfinished ones over — see [Sprints](#sprints) |
 | `releases [--all]` / `release create NAME` / `release edit\|ship\|archive VERSION` | the project's versions — what `fix_versions:` names: list, make, rename, release and archive them; `ship --move-unfixed-to V` moves the unfinished issues on first — see [Versions](#versions) |
 | `filters` / `filter show\|run FILTER` / `filter create NAME --jql JQL` / `filter edit\|share\|delete FILTER` | saved filters: list, read and run them, and save, change, share and delete them, with the JQL checked on the server first — see [Saved filters](#saved-filters) |
+| `permission-schemes` / `permission-scheme show [SCHEME]` / `permission-scheme create NAME [--copy-of SCHEME]` / `permission-scheme edit\|assign\|delete SCHEME` | the instance's permission schemes as objects: list them, read one, make one empty or as a copy, rename it, give it to a project, delete it — see [Permission scheme](#permission-scheme) |
 | `roles` / `role create NAME` / `role edit\|delete ROLE` | the instance's project roles: list, make, rename and delete them; who holds each in this project is `admin/roles.toml` — see [Roles](#roles) |
 | `user show\|find` / `user create` / `user edit\|deactivate\|activate\|remove USER` | people in the server's directory: look one up, search, and make, change, deactivate and remove accounts — see [Users and groups](#users-and-groups) |
 | `groups [TEXT]` / `group show GROUP` / `group create NAME` / `group delete GROUP` / `group add\|remove GROUP USERS…` | the server's groups: list them, see who is in one, make and delete them, and add and take out members — see [Users and groups](#users-and-groups) |
@@ -1000,6 +1001,31 @@ needs Jira administration. An account without them pulls as before, without
 the file. A scheme is often shared: every project that uses it changes with
 it. `jired config set permissions.sync false` keeps the file out of a
 workspace.
+
+The schemes themselves — which one a project uses, what each is called — are
+commands, which go straight to the server:
+
+```sh
+jired permission-schemes                          # * marks the one this project uses
+jired permission-scheme show Support              # its grants, spelled as the file spells them
+jired permission-scheme create QA --copy-of Support -n
+jired permission-scheme edit QA --name Quality    # never touches the grants
+jired permission-scheme assign Quality            # asks first
+jired permission-scheme delete Support
+```
+
+A SCHEME is a name, in any case, or an id. `assign` changes who may do what in
+the project the moment it is sent, so it asks first (`--yes` off a terminal);
+in this workspace's project it then rewrites `permission-scheme.toml` for the
+new scheme, and refuses while the file holds edits for the old one that would
+be lost. `--project KEY` assigns another project's scheme and leaves the file
+alone. `edit` sends only the name and description: a scheme update that
+carries grants replaces all of them, so jired never sends any, and checks
+afterwards that they are as they were. A copy is checked to hold the same
+grants as its source. `delete` refuses the scheme this workspace's project
+uses; one another project uses, the server refuses in its own words. Every
+write takes `-n` and reads the scheme back, and a change the server answered
+but did not keep is exit 10. All of these need Jira administration.
 
 ### Roles
 

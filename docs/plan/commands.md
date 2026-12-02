@@ -667,6 +667,47 @@ Cloud `{"groupId":[…]}` for a group whose id is known) for each added pair, th
 each removed one. Read back: a member not there, or still there, is exit 10.
 JSON: `project_roles`, beside `permission_scheme`, in the same shape.
 
+### `jired permission-schemes` · `jired permission-scheme show [SCHEME]`
+`permission-schemes` is `GET …/permissionscheme` without `expand` — with it a
+live instance answered megabytes for fifty schemes — and marks the one the
+project uses (`GET …/project/{key}/permissionscheme`; a refusal leaves no mark).
+SCHEME is a name, matched whole and ignoring case, or an id; digits are tried as
+an id first. No match is exit 2, hinting at names that contain the text. `show`
+is `GET …/permissionscheme/{id}?expand=all`, or the project's scheme without an
+argument; grants are listed as `permission-scheme.toml` spells them.
+JSON: `{"schema":"jired/permission-schemes/1","schemes":[SCHEME],"project":KEY|null,"current":ID|null}`;
+`{"schema":"jired/permission-scheme/1","scheme":SCHEME,"grants":[{"permission","holder"}]}`;
+a SCHEME being `{"id","name","description"|null}`.
+
+### `jired permission-scheme create NAME [--description T] [--copy-of SCHEME] [-n]` · `jired permission-scheme edit SCHEME [--name N] [--description T] [-n]`
+`create` is `POST …/permissionscheme`; a name the instance has is exit 2. With
+`--copy-of`, the body carries the source's grants, each holder stripped to
+`type`, `parameter` and `value` and without the grant's id; afterwards the copy
+is read and must grant the same `(permission, holder)` pairs, or exit 10.
+`edit` is `PUT …/permissionscheme/{id}` with `name` and `description` — always
+both, the current value for the one not given, `""` clearing a description — and
+**never** `permissions`, which would replace every grant; afterwards the grants
+are compared with what they were, and any difference is exit 10. A value equal
+to the current one is dropped, and nothing left is exit 0, `done: false`; a name
+another scheme has is exit 2; no flag at all is clap's usage error.
+JSON: `{"schema":"jired/permission-scheme-create/1","dry_run","done","scheme":SCHEME|null,"copied_grants":N,"requests":[CALL]}`;
+`{"schema":"jired/permission-scheme-update/1","dry_run","done","scheme":SCHEME,"changes":[{"field","from","to"}],"requests":[CALL]}`.
+
+### `jired permission-scheme assign SCHEME [-n]` · `jired permission-scheme delete SCHEME [-n]`
+`assign` is `PUT …/project/{key}/permissionscheme` with `{"id": N}`, the id a
+JSON number, for the resolved project — the global `--project` names another
+one; no project at all is exit 7. A project that already uses the scheme is
+exit 0, nothing sent. It asks first (exit 7 off a terminal without `--yes`).
+Read back: the project's scheme must now be the new one, or exit 10. In the
+workspace's own project with `permissions.sync` on, `permission-scheme.toml`
+must have no edits (exit 5 otherwise, nothing sent), and afterwards it is
+rewritten for the new scheme and both snapshots set, as a pull would.
+`delete` is `DELETE …/permissionscheme/{id}` after a question; the scheme this
+workspace's project uses is exit 2, and the server's refusal of one another
+project uses is passed on. Read back: still listed is exit 10.
+JSON: `{"schema":"jired/permission-scheme-assign/1","dry_run","done","project","from":SCHEME|null,"to":SCHEME,"file":"written"|"left"|"none","requests":[CALL]}`;
+`{"schema":"jired/permission-scheme-delete/1","dry_run","done","scheme":SCHEME,"requests":[CALL]}`.
+
 ### `jired roles` · `jired role create NAME [--description T] [-n]` · `jired role edit ROLE [--name N] [--description T] [-n]` · `jired role delete ROLE [--swap ROLE] [-n]`
 The instance's project roles. `roles` is `GET …/role`: id, name, description.
 ROLE is a name, ignoring case, or an id. `create` is `POST …/role`, and a name

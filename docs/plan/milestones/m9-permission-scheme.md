@@ -246,7 +246,8 @@ Warnings (reported, never blocking):
 ### Not in scope
 
 Renaming a scheme or editing its description; assigning a different scheme to
-the project; creating or deleting schemes; `jired diff` and `jired reset` for
+the project; creating or deleting schemes — all since done, as commands, in
+[m13-permission-schemes.md](m13-permission-schemes.md); `jired diff` and `jired reset` for
 this file (to discard edits: delete the file and `jired pull`); naming the file
 on `jired pull`; `jired-record` support; issue-security and notification
 schemes.

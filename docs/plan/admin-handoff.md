@@ -3,8 +3,8 @@
 Written 2026-12-02 for whoever picks this work up, person or agent. It is the
 **entry point**: read this first, then only the file of the task in hand.
 
-**In one line:** M11 and M12 are built (not released); the next task is
-**M13.1** in [milestones/m13-permission-schemes.md](milestones/m13-permission-schemes.md),
+**In one line:** M11, M12 and M13 are built (not released); the next task is
+**M10.5** in [milestones/m10-admin-foundation.md](milestones/m10-admin-foundation.md),
 and §2 is the queue after it. The plan was checked against the code as of 0.43.1; where a name it gives
 has since moved, `grep` for it before concluding it is gone.
 
@@ -78,7 +78,7 @@ task is named.
 |---|---|---|---|
 | 1 | Users and groups, as commands — **built, not released** | [m11-users-groups.md](milestones/m11-users-groups.md) | — |
 | 2 | Roles: commands and `admin/roles.toml` — **built, not released** | [m12-roles.md](milestones/m12-roles.md) | 1 (for `cmd/session.rs`) |
-| 3 | Permission schemes as objects | [m13-permission-schemes.md](milestones/m13-permission-schemes.md) | 1 |
+| 3 | Permission schemes as objects — **built, not released** | [m13-permission-schemes.md](milestones/m13-permission-schemes.md) | 1 |
 | 4 | The form driver out of the Move wizard — task **M10.5** only | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | — |
 | 5 | What the account may administer, in `doctor` and `whoami` — task **M10.7** only | same | — |
 | 6 | Screens as files — **part one** only | [m14-screens.md](milestones/m14-screens.md) | 2, 4 |
