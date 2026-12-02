@@ -14,6 +14,7 @@ pub mod frontmatter;
 pub mod holders;
 pub mod permissions;
 pub mod roles;
+pub mod screens;
 
 pub use frontmatter::{Frontmatter, SyncMeta};
 
