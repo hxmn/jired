@@ -7,9 +7,11 @@
 //! from the project settings page ([`crate::api::datacenter::web::project_screens`]);
 //! on Cloud from the three reads parsed below.
 
-use crate::api::filter::id_of;
+use crate::api::datacenter::routes::{self, Route};
+use crate::api::filter::{id_of, Call};
 use crate::api::model::{NamedId, ScreenField, ScreenSchemeUse, ScreenTab};
-use serde_json::Value;
+use crate::api::Deployment;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 fn text(v: Option<&Value>) -> Option<String> {
@@ -160,6 +162,96 @@ pub fn cloud_wiring(
         .collect()
 }
 
+// ---- The calls that change a screen ---------------------------------------
+//
+// The same on both deployments. That `moveField` takes a bare field id in
+// `after`, and that `moveTab` counts from 0, is Atlassian's reference rather
+// than a recording; a push reads the screen back, which is what would catch
+// either being wrong.
+
+/// Where a field goes on its tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldPlace {
+    First,
+    After(String),
+}
+
+fn call(d: Deployment, route: &Route, args: &[(&str, &str)], body: Value) -> Call {
+    Call {
+        method: route.method,
+        path: route.url(d.api_prefix(), args, &[]),
+        body,
+    }
+}
+
+pub fn add_tab(d: Deployment, screen: &str, name: &str) -> Call {
+    call(
+        d,
+        &routes::ADD_SCREEN_TAB,
+        &[("screenId", screen)],
+        json!({ "name": name }),
+    )
+}
+
+pub fn rename_tab(d: Deployment, screen: &str, tab: &str, name: &str) -> Call {
+    call(
+        d,
+        &routes::RENAME_SCREEN_TAB,
+        &[("screenId", screen), ("tabId", tab)],
+        json!({ "name": name }),
+    )
+}
+
+pub fn delete_tab(d: Deployment, screen: &str, tab: &str) -> Call {
+    call(
+        d,
+        &routes::DELETE_SCREEN_TAB,
+        &[("screenId", screen), ("tabId", tab)],
+        Value::Null,
+    )
+}
+
+pub fn move_tab(d: Deployment, screen: &str, tab: &str, pos: usize) -> Call {
+    let pos = pos.to_string();
+    call(
+        d,
+        &routes::MOVE_SCREEN_TAB,
+        &[("screenId", screen), ("tabId", tab), ("pos", &pos)],
+        Value::Null,
+    )
+}
+
+pub fn add_field(d: Deployment, screen: &str, tab: &str, field: &str) -> Call {
+    call(
+        d,
+        &routes::ADD_SCREEN_FIELD,
+        &[("screenId", screen), ("tabId", tab)],
+        json!({ "fieldId": field }),
+    )
+}
+
+pub fn remove_field(d: Deployment, screen: &str, tab: &str, field: &str) -> Call {
+    call(
+        d,
+        &routes::REMOVE_SCREEN_FIELD,
+        &[("screenId", screen), ("tabId", tab), ("id", field)],
+        Value::Null,
+    )
+}
+
+pub fn move_field(d: Deployment, screen: &str, tab: &str, field: &str, place: &FieldPlace) -> Call {
+    let body = match place {
+        FieldPlace::First => json!({ "position": "First" }),
+        FieldPlace::After(other) => json!({ "after": other }),
+    };
+    call(
+        d,
+        &routes::MOVE_SCREEN_FIELD,
+        &[("screenId", screen), ("tabId", tab), ("id", field)],
+        body,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +305,53 @@ mod tests {
         assert_eq!(
             (uses[1].create.as_str(), uses[1].edit.as_str()),
             ("10101", "10100")
+        );
+    }
+
+    #[test]
+    fn every_call_is_spelled_as_the_server_declares_it() {
+        let d = Deployment::DataCenter;
+        let c = add_tab(d, "10100", "Review");
+        assert_eq!(
+            (c.method, c.path.as_str()),
+            ("POST", "/rest/api/2/screens/10100/tabs")
+        );
+        assert_eq!(c.body, json!({"name": "Review"}));
+        let c = rename_tab(d, "10100", "10200", "Main");
+        assert_eq!(
+            (c.method, c.path.as_str()),
+            ("PUT", "/rest/api/2/screens/10100/tabs/10200")
+        );
+        let c = delete_tab(d, "10100", "10201");
+        assert_eq!((c.method, c.body.clone()), ("DELETE", Value::Null));
+        let c = move_tab(d, "10100", "10201", 0);
+        assert_eq!(c.path, "/rest/api/2/screens/10100/tabs/10201/move/0");
+        let c = add_field(Deployment::Cloud, "10100", "10200", "labels");
+        assert_eq!(c.path, "/rest/api/3/screens/10100/tabs/10200/fields");
+        assert_eq!(c.body, json!({"fieldId": "labels"}));
+        let c = remove_field(d, "10100", "10200", "customfield_10100");
+        assert_eq!(
+            (c.method, c.path.as_str()),
+            (
+                "DELETE",
+                "/rest/api/2/screens/10100/tabs/10200/fields/customfield_10100"
+            )
+        );
+        let c = move_field(
+            d,
+            "10100",
+            "10200",
+            "labels",
+            &FieldPlace::After("summary".into()),
+        );
+        assert_eq!(
+            c.path,
+            "/rest/api/2/screens/10100/tabs/10200/fields/labels/move"
+        );
+        assert_eq!(c.body, json!({"after": "summary"}));
+        assert_eq!(
+            move_field(d, "1", "2", "x", &FieldPlace::First).body,
+            json!({"position": "First"})
         );
     }
 }

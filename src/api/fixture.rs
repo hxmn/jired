@@ -2690,6 +2690,44 @@ impl FixtureClient {
         read_json(&self.dir, "screens.json").ok_or_else(|| scheme_refused("screens.json"))
     }
 
+    fn save_screens(&self, v: &Value) {
+        if let Ok(text) = serde_json::to_string_pretty(v) {
+            let _ = std::fs::write(self.dir.join("screens.json"), text);
+        }
+    }
+
+    /// Record a planned screen call, and the recording and the screen's index
+    /// in it, if the call is carried out.
+    fn screen_write(
+        &self,
+        call: &crate::api::filter::Call,
+        screen_id: &str,
+    ) -> Result<Option<(Value, usize)>> {
+        self.record(call.method, &call.path, call.body.clone())?;
+        if !self.applies(call.method, &call.path) {
+            return Ok(None);
+        }
+        let v = self.stored_screens()?;
+        let i = v["screens"]
+            .as_array()
+            .and_then(|a| a.iter().position(|s| s["id"].as_str() == Some(screen_id)))
+            .ok_or_else(|| {
+                JiredError::usage(format!("No screen with id {screen_id} (HTTP 404)"))
+                    .with_detail("status", 404)
+            })?;
+        Ok(Some((v, i)))
+    }
+
+    fn tab_index(screen: &Value, tab_id: &str) -> Result<usize> {
+        screen["tabs"]
+            .as_array()
+            .and_then(|a| a.iter().position(|t| t["id"].as_str() == Some(tab_id)))
+            .ok_or_else(|| {
+                JiredError::usage(format!("No tab with id {tab_id} (HTTP 404)"))
+                    .with_detail("status", 404)
+            })
+    }
+
     fn stored_screen(&self, id: &str) -> Result<Screen> {
         let v = self.stored_screens()?;
         v["screens"]
@@ -2736,6 +2774,200 @@ impl Screens for FixtureClient {
     async fn screen_available_fields(&self, screen_id: &str) -> Result<Vec<ScreenField>> {
         self.stored_screen(screen_id)?;
         Ok(serde_json::from_value(self.stored_screens()?["available"].clone()).unwrap_or_default())
+    }
+
+    async fn add_screen_tab(&self, screen_id: &str, name: &str) -> Result<ScreenTab> {
+        let call = crate::api::screens::add_tab(self.deployment, screen_id, name);
+        let id = self.next_id();
+        let tab = ScreenTab {
+            id: id.clone(),
+            name: name.to_string(),
+            fields: Vec::new(),
+        };
+        let Some((mut v, i)) = self.screen_write(&call, screen_id)? else {
+            return Ok(tab);
+        };
+        let tabs = v["screens"][i]["tabs"]
+            .as_array_mut()
+            .expect("a screen has tabs");
+        if tabs.iter().any(|t| t["name"].as_str() == Some(name)) {
+            return Err(bad_request(&format!(
+                "Screen already has a tab named '{name}'."
+            )));
+        }
+        tabs.push(json!({ "id": id, "name": name, "fields": [] }));
+        self.save_screens(&v);
+        Ok(tab)
+    }
+
+    async fn rename_screen_tab(&self, screen_id: &str, tab_id: &str, name: &str) -> Result<()> {
+        let call = crate::api::screens::rename_tab(self.deployment, screen_id, tab_id, name);
+        let Some((mut v, i)) = self.screen_write(&call, screen_id)? else {
+            return Ok(());
+        };
+        let t = Self::tab_index(&v["screens"][i], tab_id)?;
+        let taken = v["screens"][i]["tabs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|x| x["name"].as_str() == Some(name) && x["id"].as_str() != Some(tab_id));
+        if taken {
+            return Err(bad_request(&format!(
+                "Screen already has a tab named '{name}'."
+            )));
+        }
+        v["screens"][i]["tabs"][t]["name"] = json!(name);
+        self.save_screens(&v);
+        Ok(())
+    }
+
+    /// The fields on a deleted tab are off the screen with it, and can be
+    /// added again.
+    async fn delete_screen_tab(&self, screen_id: &str, tab_id: &str) -> Result<()> {
+        let call = crate::api::screens::delete_tab(self.deployment, screen_id, tab_id);
+        let Some((mut v, i)) = self.screen_write(&call, screen_id)? else {
+            return Ok(());
+        };
+        let t = Self::tab_index(&v["screens"][i], tab_id)?;
+        if v["screens"][i]["tabs"].as_array().map_or(0, Vec::len) == 1 {
+            return Err(bad_request("A screen must have at least one tab."));
+        }
+        let gone = v["screens"][i]["tabs"]
+            .as_array_mut()
+            .expect("a screen has tabs")
+            .remove(t);
+        if let Some(available) = v["available"].as_array_mut() {
+            available.extend(gone["fields"].as_array().into_iter().flatten().cloned());
+        }
+        self.save_screens(&v);
+        Ok(())
+    }
+
+    async fn move_screen_tab(&self, screen_id: &str, tab_id: &str, pos: usize) -> Result<()> {
+        let call = crate::api::screens::move_tab(self.deployment, screen_id, tab_id, pos);
+        let Some((mut v, i)) = self.screen_write(&call, screen_id)? else {
+            return Ok(());
+        };
+        let t = Self::tab_index(&v["screens"][i], tab_id)?;
+        let tabs = v["screens"][i]["tabs"]
+            .as_array_mut()
+            .expect("a screen has tabs");
+        let tab = tabs.remove(t);
+        tabs.insert(pos.min(tabs.len()), tab);
+        self.save_screens(&v);
+        Ok(())
+    }
+
+    /// Only a field the screen can take, and not one it already has: a field
+    /// is on a screen once, on one tab.
+    async fn add_screen_field(&self, screen_id: &str, tab_id: &str, field_id: &str) -> Result<()> {
+        let call = crate::api::screens::add_field(self.deployment, screen_id, tab_id, field_id);
+        let Some((mut v, i)) = self.screen_write(&call, screen_id)? else {
+            return Ok(());
+        };
+        let t = Self::tab_index(&v["screens"][i], tab_id)?;
+        let on_screen = v["screens"][i]["tabs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|x| x["fields"].as_array().into_iter().flatten())
+            .any(|f| f["id"].as_str() == Some(field_id));
+        if on_screen {
+            return Err(bad_request(&format!(
+                "Field '{field_id}' is already on the screen."
+            )));
+        }
+        let available = v["available"].as_array_mut();
+        let Some(k) = available
+            .as_ref()
+            .and_then(|a| a.iter().position(|f| f["id"].as_str() == Some(field_id)))
+        else {
+            return Err(bad_request(&format!(
+                "Field '{field_id}' cannot be added to the screen."
+            )));
+        };
+        let field = v["available"].as_array_mut().expect("checked").remove(k);
+        v["screens"][i]["tabs"][t]["fields"]
+            .as_array_mut()
+            .expect("a tab has fields")
+            .push(field);
+        self.save_screens(&v);
+        Ok(())
+    }
+
+    async fn remove_screen_field(
+        &self,
+        screen_id: &str,
+        tab_id: &str,
+        field_id: &str,
+    ) -> Result<()> {
+        let call = crate::api::screens::remove_field(self.deployment, screen_id, tab_id, field_id);
+        let Some((mut v, i)) = self.screen_write(&call, screen_id)? else {
+            return Ok(());
+        };
+        let t = Self::tab_index(&v["screens"][i], tab_id)?;
+        let fields = v["screens"][i]["tabs"][t]["fields"]
+            .as_array_mut()
+            .expect("a tab has fields");
+        let Some(k) = fields
+            .iter()
+            .position(|f| f["id"].as_str() == Some(field_id))
+        else {
+            return Err(JiredError::usage(format!(
+                "Field '{field_id}' is not on tab {tab_id} (HTTP 404)"
+            ))
+            .with_detail("status", 404));
+        };
+        let field = fields.remove(k);
+        if let Some(available) = v["available"].as_array_mut() {
+            available.push(field);
+        }
+        self.save_screens(&v);
+        Ok(())
+    }
+
+    async fn move_screen_field(
+        &self,
+        screen_id: &str,
+        tab_id: &str,
+        field_id: &str,
+        place: &crate::api::screens::FieldPlace,
+    ) -> Result<()> {
+        let call =
+            crate::api::screens::move_field(self.deployment, screen_id, tab_id, field_id, place);
+        let Some((mut v, i)) = self.screen_write(&call, screen_id)? else {
+            return Ok(());
+        };
+        let t = Self::tab_index(&v["screens"][i], tab_id)?;
+        let fields = v["screens"][i]["tabs"][t]["fields"]
+            .as_array_mut()
+            .expect("a tab has fields");
+        let Some(k) = fields
+            .iter()
+            .position(|f| f["id"].as_str() == Some(field_id))
+        else {
+            return Err(bad_request(&format!(
+                "Field '{field_id}' is not on the tab."
+            )));
+        };
+        let field = fields.remove(k);
+        let at = match place {
+            crate::api::screens::FieldPlace::First => 0,
+            crate::api::screens::FieldPlace::After(other) => {
+                match fields
+                    .iter()
+                    .position(|f| f["id"].as_str() == Some(other.as_str()))
+                {
+                    Some(p) => p + 1,
+                    None => {
+                        return Err(bad_request(&format!("Field '{other}' is not on the tab.")))
+                    }
+                }
+            }
+        };
+        fields.insert(at, field);
+        self.save_screens(&v);
+        Ok(())
     }
 }
 

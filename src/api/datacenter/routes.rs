@@ -480,6 +480,60 @@ route!(
     Api,
     "screens/{screenId}/availableFields",
 );
+route!(
+    /// A new tab lands last; its id is in the answer.
+    ADD_SCREEN_TAB,
+    "addTab",
+    "POST",
+    Api,
+    "screens/{screenId}/tabs"
+);
+route!(
+    RENAME_SCREEN_TAB,
+    "renameTab",
+    "PUT",
+    Api,
+    "screens/{screenId}/tabs/{tabId}"
+);
+route!(
+    /// The fields on it go with it: a field to keep is moved off first.
+    DELETE_SCREEN_TAB,
+    "deleteTab",
+    "DELETE",
+    Api,
+    "screens/{screenId}/tabs/{tabId}"
+);
+route!(
+    /// `pos` counts from 0.
+    MOVE_SCREEN_TAB,
+    "moveTab",
+    "POST",
+    Api,
+    "screens/{screenId}/tabs/{tabId}/move/{pos}"
+);
+route!(
+    /// A new field lands last on its tab.
+    ADD_SCREEN_FIELD,
+    "addField",
+    "POST",
+    Api,
+    "screens/{screenId}/tabs/{tabId}/fields"
+);
+route!(
+    REMOVE_SCREEN_FIELD,
+    "removeField",
+    "DELETE",
+    Api,
+    "screens/{screenId}/tabs/{tabId}/fields/{id}"
+);
+route!(
+    /// To the top of the tab, or after a field already on it.
+    MOVE_SCREEN_FIELD,
+    "moveField",
+    "POST",
+    Api,
+    "screens/{screenId}/tabs/{tabId}/fields/{id}/move"
+);
 
 // ---- The directory: users and groups ----------------------------------------
 //
@@ -954,6 +1008,13 @@ pub const ALL: &[&Route] = &[
     &SCREEN_TABS,
     &SCREEN_TAB_FIELDS,
     &SCREEN_AVAILABLE_FIELDS,
+    &ADD_SCREEN_TAB,
+    &RENAME_SCREEN_TAB,
+    &DELETE_SCREEN_TAB,
+    &MOVE_SCREEN_TAB,
+    &ADD_SCREEN_FIELD,
+    &REMOVE_SCREEN_FIELD,
+    &MOVE_SCREEN_FIELD,
     &GROUP_MEMBERS,
     &CREATE_USER,
     &UPDATE_USER,
@@ -1138,6 +1199,13 @@ mod tests {
             "getAllTabs",
             "getAllFields",
             "getFieldsToAdd",
+            "addTab",
+            "renameTab",
+            "deleteTab",
+            "moveTab",
+            "addField",
+            "removeField",
+            "moveField",
             "getUsersFromGroup",
             "createUser",
             "updateUser",
@@ -1188,7 +1256,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 87, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 94, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).

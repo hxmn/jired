@@ -486,6 +486,32 @@ pub trait Screens: Send + Sync {
 
     /// The fields that could be added to this screen.
     async fn screen_available_fields(&self, screen_id: &str) -> Result<Vec<ScreenField>>;
+
+    /// A new tab, last; the answer carries its id.
+    async fn add_screen_tab(&self, screen_id: &str, name: &str) -> Result<ScreenTab>;
+
+    async fn rename_screen_tab(&self, screen_id: &str, tab_id: &str, name: &str) -> Result<()>;
+
+    async fn delete_screen_tab(&self, screen_id: &str, tab_id: &str) -> Result<()>;
+
+    async fn move_screen_tab(&self, screen_id: &str, tab_id: &str, pos: usize) -> Result<()>;
+
+    async fn add_screen_field(&self, screen_id: &str, tab_id: &str, field_id: &str) -> Result<()>;
+
+    async fn remove_screen_field(
+        &self,
+        screen_id: &str,
+        tab_id: &str,
+        field_id: &str,
+    ) -> Result<()>;
+
+    async fn move_screen_field(
+        &self,
+        screen_id: &str,
+        tab_id: &str,
+        field_id: &str,
+        place: &crate::api::screens::FieldPlace,
+    ) -> Result<()>;
 }
 
 /// The user directory: people and groups, as an administrator sees them.

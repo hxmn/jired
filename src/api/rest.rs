@@ -1828,6 +1828,87 @@ impl Screens for Rest {
             .await?;
         Ok(screens::fields_from_json(&v))
     }
+
+    async fn add_screen_tab(&self, screen_id: &str, name: &str) -> Result<ScreenTab> {
+        let v = self
+            .send(&screens::add_tab(self.deployment, screen_id, name))
+            .await?;
+        screens::tabs_from_json(&json!([v]))
+            .into_iter()
+            .next()
+            .ok_or_else(|| {
+                JiredError::generic(format!("the new tab `{name}` came back without an id"))
+                    .with_detail("response", v)
+            })
+    }
+
+    async fn rename_screen_tab(&self, screen_id: &str, tab_id: &str, name: &str) -> Result<()> {
+        self.send(&screens::rename_tab(
+            self.deployment,
+            screen_id,
+            tab_id,
+            name,
+        ))
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_screen_tab(&self, screen_id: &str, tab_id: &str) -> Result<()> {
+        self.send(&screens::delete_tab(self.deployment, screen_id, tab_id))
+            .await?;
+        Ok(())
+    }
+
+    async fn move_screen_tab(&self, screen_id: &str, tab_id: &str, pos: usize) -> Result<()> {
+        self.send(&screens::move_tab(self.deployment, screen_id, tab_id, pos))
+            .await?;
+        Ok(())
+    }
+
+    async fn add_screen_field(&self, screen_id: &str, tab_id: &str, field_id: &str) -> Result<()> {
+        self.send(&screens::add_field(
+            self.deployment,
+            screen_id,
+            tab_id,
+            field_id,
+        ))
+        .await?;
+        Ok(())
+    }
+
+    async fn remove_screen_field(
+        &self,
+        screen_id: &str,
+        tab_id: &str,
+        field_id: &str,
+    ) -> Result<()> {
+        self.send(&screens::remove_field(
+            self.deployment,
+            screen_id,
+            tab_id,
+            field_id,
+        ))
+        .await?;
+        Ok(())
+    }
+
+    async fn move_screen_field(
+        &self,
+        screen_id: &str,
+        tab_id: &str,
+        field_id: &str,
+        place: &screens::FieldPlace,
+    ) -> Result<()> {
+        self.send(&screens::move_field(
+            self.deployment,
+            screen_id,
+            tab_id,
+            field_id,
+            place,
+        ))
+        .await?;
+        Ok(())
+    }
 }
 
 #[async_trait]
