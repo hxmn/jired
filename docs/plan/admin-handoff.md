@@ -12,6 +12,7 @@ a name it gives has since moved, `grep` for it before concluding it is gone.
 |---|---|
 | [instance-admin.md](instance-admin.md) | The investigation: what each deployment's API can and cannot do, the design, the doubts (§4) and what the probe has answered so far |
 | [admin-probe.md](admin-probe.md) | The runbook of experiments against a live Jira |
+| [../backlog/](../backlog/README.md) | What is blocked, and on what — one file per item |
 | [milestones/m10-admin-foundation.md](milestones/m10-admin-foundation.md) … [m14-screens.md](milestones/m14-screens.md) | One file per milestone, each a list of tasks, one commit per task |
 
 ## 1. The rules that hold for every task
@@ -81,7 +82,7 @@ task is named.
 | 4 | The form driver out of the Move wizard — task **M10.5** only | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | — |
 | 5 | What the account may administer, in `doctor` and `whoami` — task **M10.7** only | same | — |
 | 6 | Screens as files — **part one** only | [m14-screens.md](milestones/m14-screens.md) | 2, 4 |
-| 7 | The WebSudo handshake — task **M10.6**, against `loopback` only | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | 4. Optional before M17: on the probed instance it can only refuse (§3) |
+| 7 | The WebSudo handshake — task **M10.6**, against `loopback` only | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | 4. Optional before M17: on the probed instance it can only refuse ([backlog](../backlog/m10.6-websudo-live.md)) |
 
 Rows 1–3 are three releases when the user asks for them (a minor bump each);
 rows 4–6 likewise. Ask before releasing; do not batch silently.
@@ -91,26 +92,26 @@ none is touched by what the probe found about them (§4).
 
 ## 3. What is **not** ready — do not start, do not design
 
-Each of these waits on an answer only a live Jira can give. The right move
-when the queue in §2 is empty is to **stop and say so**, naming the gate — not
-to guess the missing answer and build on the guess.
+Everything that waits on an answer only a live Jira can give is in
+**[../backlog/](../backlog/README.md)**, one file per item, with what it is
+waiting for and who can provide it. In short:
 
-| What | Waits on (doubt → probe step) | Who can unblock it |
-|---|---|---|
-| **M10.6** the WebSudo handshake | Specified from what was seen (P-03) and buildable against `loopback`; but on the probed instance it can only ever end in its "no session is kept" refusal, so its success path waits on an instance that keeps a session — or on M17 | A throwaway Data Center (§5), or M17 |
-| **M17** a session from a browser window — **now the gate for everything below that needs an admin form on the existing instance** | P-60, P-61 (Phase I): a person signs in, second factor and all, in a window jired opens; the cookies are taken over the DevTools protocol; WebSudo is raised in that session | The user, at a desktop |
-| **M14 part two** creating screens and schemes, changing the wiring | P-40, P-42's write side: the admin forms' fields (D-00, F-01, F-03…F-05). On the existing instance, also M17 | A throwaway Data Center (§5) |
-| **M15** workflows as files; written on Cloud | P-30: the XML export (C-05) — the only place a Data Center workflow's rules can be read — which is behind a WebSudo no stored credential can hold here: **M17 first**. P-31. P-50: Cloud's workflow calls (Phase H) | The user at a desktop for C-05; a Cloud sandbox for H |
-| **M16** workflows written on Data Center | P-05's write side, P-32…P-37 (Phases D and G) | A throwaway Data Center (§5) |
+| Waiting | On |
+|---|---|
+| M17 (a session from a browser window) | a person at a desktop, signing in |
+| M14 part two, M16, and M10.6 seen live | a throwaway Data Center |
+| M15 | both of the above, and a Cloud sandbox |
+| the wire details M9 and M12–M14 could not verify | a throwaway Data Center; a Cloud sandbox |
 
-(M10.4 is no longer in this table: it is struck. A session cookie breaks
-neither a PAT's nor a password's admin REST calls.)
+The right move when the queue in §2 is empty is to **stop and say so**, naming
+the backlog item — not to guess the missing answer and build on the guess. A
+task list for a backlog item is written only after its probe steps have
+answers in [instance-admin.md](instance-admin.md) §4, and by whoever has those
+answers in front of them. Writing one before is how a plan ends up describing
+a server that does not exist.
 
-For M15–M17 there is an outline in [instance-admin.md](instance-admin.md) §6
-and **no task list**. A task list is written — in the form of M11's — only
-after the probe steps in the middle column have answers in §4 of that file,
-and by whoever has those answers in front of them. Writing one before is how
-a plan ends up describing a server that does not exist.
+(M10.4 is in neither place: it is struck. A session cookie breaks neither a
+PAT's nor a password's admin REST calls.)
 
 ## 4. The password half of the probe — done, 2026-12-02
 
@@ -207,8 +208,8 @@ Then, as one commit `docs(plan): what the admin probe found with a password`:
 add the answers to *Answers so far* in [instance-admin.md](instance-admin.md)
 §4 (P-01 for basic, P-03, P-04, P-30, P-41), strike or keep M10.4 in
 [m10-admin-foundation.md](milestones/m10-admin-foundation.md), correct M10.6
-where the handshake differed from what it expects, and update the table in §3
-above. Run the leak check of §6 before committing.
+where the handshake differed from what it expects, and update the backlog
+items it unblocks ([../backlog/](../backlog/README.md)). Run the leak check of §6 before committing.
 
 ## 5. The write phases (need a throwaway Jira)
 
@@ -219,8 +220,8 @@ Center of the same version in Docker with a licence a person supplies
 those and says to go, there is nothing here for an agent to do.
 
 When one exists: `ROLE=write` in a second `target.env`, a new `AP_RUN`, then
-the runbook's phases in its order. What each unblocks is the middle column of
-§3. E-05, E-06 and F-02 also close the *What could not be verified from here*
+the runbook's phases in its order. What each unblocks is in
+[../backlog/probe-write-phases.md](../backlog/probe-write-phases.md). E-05, E-06 and F-02 also close the *What could not be verified from here*
 sections of M12, M13 and M14: if a wire detail there turns out wrong and the
 milestone is already built, the correction is its own `fix(…)` commit with a
 test that fails without it.
@@ -253,7 +254,7 @@ hit can be innocent: look at the line before deciding — and prefer `DC`,
 
 ## 7. When to stop and ask the user
 
-- §2's queue is empty and the next thing is in §3.
+- §2's queue is empty and the next thing is in the backlog (§3).
 - A milestone's design cannot be built as written.
 - A probe step hits a stop condition.
 - Anything would be pushed, released, or sent to the existing instance other

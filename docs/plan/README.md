@@ -18,6 +18,7 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | [instance-admin.md](instance-admin.md) | Administering an instance — users, groups, roles, permission schemes, workflows, screens: what each deployment's API can do, how the gaps are reached (REST, the admin screens' forms, a browser), the doubts, the design, and milestones M10–M17 |
 | [admin-probe.md](admin-probe.md) | Runbook for the experiments behind it: sessions and WebSudo, every admin read, captures of the admin screens' forms, and the writes, against a live instance (feeds M10) |
 | [admin-handoff.md](admin-handoff.md) | **Start here for the administration work**: what is ready to build and in which order, what is not ready and what it waits on, the exact commands that resume the probe, and when to stop and ask |
+| [../backlog/](../backlog/README.md) | Work that is waiting on something a person has to provide — a browser sign-in, a throwaway Data Center, a Cloud sandbox — one file per item, with what each waits for |
 | [milestones/](milestones/) | Phased delivery — one file per milestone with task checklists |
 
 ## Milestones
@@ -38,7 +39,7 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | M12 | [m12-roles.md](milestones/m12-roles.md) | Roles: `jired roles`, `jired role create\|edit\|delete`, and `admin/roles.toml` — who holds each role in the project, pulled, merged as a set and pushed like grants | **planned** — specified, ready to build |
 | M13 | [m13-permission-schemes.md](milestones/m13-permission-schemes.md) | Permission schemes as objects: list, show, create (empty or a copy), rename, assign to a project, delete | **planned** — specified, ready to build |
 | M14 | [m14-screens.md](milestones/m14-screens.md) | Screens as files under `admin/screens/`: which screen each issue type uses (read-only), and each screen's tabs and fields, edited and pushed. Part two — creating screens and schemes — waits on the probe | **planned** — part one specified, ready to build; part two blocked |
-| M15–M17 | [instance-admin.md §6](instance-admin.md#6-milestones) | Workflows read everywhere and written on Cloud (M15), workflows written on Data Center (M16), a session from a browser window (M17) | **planned** — outlined only; each waits on probe answers ([admin-handoff.md](admin-handoff.md) §3) |
+| M15–M17 | [instance-admin.md §6](instance-admin.md#6-milestones) | Workflows read everywhere and written on Cloud (M15), workflows written on Data Center (M16), a session from a browser window (M17) | **planned** — outlined only; each waits on probe answers ([../backlog/](../backlog/README.md)) |
 
 ## Where the project stands
 

@@ -221,5 +221,5 @@ bump.
 - **The password answers one prompt, once.** No retry loop, no cache beyond
   the credential that already held it.
 - **No task list for anything that waits on an answer** — M14's part two,
-  M15, M16, M17 — before M10.3 has that answer. [admin-handoff.md](../admin-handoff.md)
-  §3 lists what waits on what.
+  M15, M16, M17 — before M10.3 has that answer. [../../backlog/](../../backlog/README.md)
+  lists what waits on what.

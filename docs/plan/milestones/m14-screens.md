@@ -785,7 +785,8 @@ Release when the user asks: a **minor** bump.
 
 ## Part two — not ready
 
-**Do not build this.** What it will hold, so part one leaves room for it:
+**Do not build this.** Its backlog entry:
+[../../backlog/m14-part-two-screen-objects.md](../../backlog/m14-part-two-screen-objects.md). What it will hold, so part one leaves room for it:
 `jired screen create|rename|delete`, screen schemes and issue type screen
 schemes as objects, an editable `scheme.toml`. On Cloud all of it is REST
 (`createScreen`, `updateScreen`, `deleteScreen`, `createScreenScheme`,
