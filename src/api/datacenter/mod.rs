@@ -11,6 +11,7 @@
 
 pub mod client;
 pub mod routes;
+pub mod web;
 pub mod wizard;
 
 use crate::api::client::SpecModule;
