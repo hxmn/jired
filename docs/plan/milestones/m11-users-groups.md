@@ -40,7 +40,7 @@ Read before writing anything:
 | `src/cli/mod.rs` (`Command`, the `match` in `dispatch`, `prints_its_answer`) | where a command is registered |
 | `src/cli/cmd/schema.rs` (`SCHEMAS`), `tests/schema_contract.rs` | every `out.emit` name needs a schema |
 | `src/cli/cmd/init_agents.rs` (`READ_ONLY`, `every_command_is_either_granted_or_a_known_writer`) | every command is on one list or the other |
-| `tests/e2e.rs` (`Ws`, `journaled` for a command that must succeed, `journaled_code` for one expected to exit non-zero, `validate_against` for schemas, `with_permission_scheme`, the `filter delete` tests near line 12900) | the end-to-end harness |
+| `tests/e2e.rs` (`Ws`, `journaled` for a command that must succeed, `journaled_code` for one expected to exit non-zero, `validate_against` for schemas, `with_permission_scheme`, and `a_filter_can_be_saved_run_edited_shared_and_deleted` with the filter tests around it) | the end-to-end harness |
 
 ## The design (decided — do not reopen)
 

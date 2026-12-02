@@ -206,8 +206,9 @@ quiet line, not a warning.
 
 ### M10.8 Release
 
-Commit: `release: 0.43.0` — when the user asks. New `--json` fields and a new
-doctor check are a minor bump; M10.4 alone would be a patch.
+Commit: `release: <version>` — when the user asks, with the number decided
+then (`CLAUDE.md`). New `--json` fields and a new doctor check are a minor
+bump.
 
 ## Traps
 

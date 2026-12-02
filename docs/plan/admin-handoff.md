@@ -3,6 +3,11 @@
 Written 2026-12-02 for whoever picks this work up, person or agent. It is the
 **entry point**: read this first, then only the file of the task in hand.
 
+**In one line:** nothing is built yet; the next task is **M11.1** in
+[milestones/m11-users-groups.md](milestones/m11-users-groups.md), and §2 is
+the queue after it. The plan was checked against the code as of 0.43.1; where
+a name it gives has since moved, `grep` for it before concluding it is gone.
+
 | File | What it is |
 |---|---|
 | [instance-admin.md](instance-admin.md) | The investigation: what each deployment's API can and cannot do, the design, the doubts (§4) and what the probe has answered so far |

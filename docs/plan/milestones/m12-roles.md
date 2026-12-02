@@ -36,7 +36,7 @@ first, then the code it produced:
 | `src/api/permissions.rs`, the `Permissions` trait, its REST and fixture impls | parsers, planned calls, the fixture that records and applies |
 | `src/store/state.rs` (`permission_scheme`, `set_permission_scheme`, `SchemeSide`) | snapshots in the `workspace` key/value table |
 | `src/sync/fetch.rs`, `pull.rs`, `status.rs`, `push.rs`, `src/cli/cmd/push.rs`, `src/cli/render/{pull,push,status}.rs` | where the scheme is wired in: roles go in beside it, in the same places |
-| `tests/e2e.rs` from `with_permission_scheme` (near line 13080) to the end of the scheme tests | every test here has a twin there |
+| `tests/e2e.rs` from `fn with_permission_scheme` to the end of the scheme tests | every test here has a twin there |
 | `src/cli/cmd/filter.rs` | the pattern for `jired role create|edit|delete` |
 
 ## The design (decided — do not reopen)
