@@ -2005,6 +2005,57 @@ impl FixtureClient {
             .collect()
     }
 
+    /// A grant's holder as the server would answer it: the role's name, the
+    /// group, the user beside the parameter that names them. One that names
+    /// nothing the recording has is refused as the server refuses it.
+    fn expand_holder(&self, holder: &mut Value) -> Result<()> {
+        let parameter = holder["parameter"].as_str().unwrap_or_default().to_string();
+        let kind = holder["type"].as_str().unwrap_or_default().to_string();
+        match kind.as_str() {
+            "group" => {
+                if !self
+                    .stored_groups()
+                    .iter()
+                    .any(|g| g.name.eq_ignore_ascii_case(&parameter))
+                {
+                    return Err(bad_request(&format!("Group {parameter} does not exist.")));
+                }
+                holder["group"] = json!({ "name": parameter });
+            }
+            "projectRole" => {
+                let roles = read_json(&self.dir, "roles.json")
+                    .map(|v| crate::api::permissions::roles_from_json(&v))
+                    .unwrap_or_default();
+                let Some(role) = roles.iter().find(|r| r.id == parameter) else {
+                    return Err(bad_request(&format!(
+                        "Project role {parameter} does not exist."
+                    )));
+                };
+                holder["projectRole"] =
+                    json!({ "id": role.id.parse::<u64>().ok(), "name": role.name });
+            }
+            "user" => {
+                let user = self
+                    .stored_holder_users()
+                    .into_iter()
+                    .find(|u| u.key.as_deref() == Some(parameter.as_str()) || u.id == parameter);
+                let Some(user) = user else {
+                    return Err(bad_request(&format!("User {parameter} does not exist.")));
+                };
+                holder["user"] = match self.deployment {
+                    Deployment::DataCenter => {
+                        json!({ "name": user.id, "key": user.key, "displayName": user.display_name })
+                    }
+                    Deployment::Cloud => {
+                        json!({ "accountId": user.id, "displayName": user.display_name })
+                    }
+                };
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// Every scheme on record, each as the server sends one with its grants.
     fn stored_schemes(&self) -> Result<Vec<Value>> {
         read_json(&self.dir, "permissionschemes.json")
@@ -2013,11 +2064,46 @@ impl FixtureClient {
     }
 
     /// Put the scheme back on disk, so the next `jired` in the same test reads
-    /// what this one wrote.
+    /// what this one wrote — in the list of every scheme too, when this
+    /// recording has one, so that the two never disagree.
     fn save_scheme(&self, scheme: &Value) {
         if let Ok(text) = serde_json::to_string_pretty(scheme) {
             let _ = std::fs::write(self.dir.join("permissionscheme.json"), text);
         }
+        if let Ok(mut all) = self.stored_schemes() {
+            for s in all.iter_mut().filter(|s| s["id"] == scheme["id"]) {
+                *s = scheme.clone();
+            }
+            self.save_schemes(&all);
+        }
+    }
+
+    fn save_schemes(&self, all: &[Value]) {
+        if let Ok(text) = serde_json::to_string_pretty(all) {
+            let _ = std::fs::write(self.dir.join("permissionschemes.json"), text);
+        }
+    }
+
+    /// Record a planned scheme call, and the schemes to change if it is
+    /// carried out.
+    fn scheme_write(&self, call: &crate::api::filter::Call) -> Result<Option<Vec<Value>>> {
+        self.record(call.method, &call.path, call.body.clone())?;
+        if !self.applies(call.method, &call.path) {
+            return Ok(None);
+        }
+        self.stored_schemes().map(Some)
+    }
+
+    fn scheme_index(all: &[Value], id: &str) -> Result<usize> {
+        all.iter()
+            .position(|s| crate::api::filter::id_of(&s["id"]).as_deref() == Some(id))
+            .ok_or_else(|| no_such_scheme(id))
+    }
+
+    /// The id of the scheme the project uses, as `permissionscheme.json` says.
+    fn assigned_scheme_id(&self) -> Option<String> {
+        read_json(&self.dir, "permissionscheme.json")
+            .and_then(|v| crate::api::filter::id_of(&v["id"]))
     }
 
     /// The people a `user` holder can name: `{id, key, display_name}`.
@@ -2093,49 +2179,7 @@ impl Permissions for FixtureClient {
         let mut scheme = read_json(&self.dir, "permissionscheme.json")
             .ok_or_else(|| scheme_refused("permissionscheme.json"))?;
         let mut holder = call.body["holder"].clone();
-        let parameter = grant.parameter.clone().unwrap_or_default();
-        match grant.kind.as_str() {
-            "group" => {
-                if !self
-                    .stored_groups()
-                    .iter()
-                    .any(|g| g.name.eq_ignore_ascii_case(&parameter))
-                {
-                    return Err(bad_request(&format!("Group {parameter} does not exist.")));
-                }
-                holder["group"] = json!({ "name": parameter });
-            }
-            "projectRole" => {
-                let roles = read_json(&self.dir, "roles.json")
-                    .map(|v| crate::api::permissions::roles_from_json(&v))
-                    .unwrap_or_default();
-                let Some(role) = roles.iter().find(|r| r.id == parameter) else {
-                    return Err(bad_request(&format!(
-                        "Project role {parameter} does not exist."
-                    )));
-                };
-                holder["projectRole"] =
-                    json!({ "id": role.id.parse::<u64>().ok(), "name": role.name });
-            }
-            "user" => {
-                let user = self
-                    .stored_holder_users()
-                    .into_iter()
-                    .find(|u| u.key.as_deref() == Some(parameter.as_str()) || u.id == parameter);
-                let Some(user) = user else {
-                    return Err(bad_request(&format!("User {parameter} does not exist.")));
-                };
-                holder["user"] = match self.deployment {
-                    Deployment::DataCenter => {
-                        json!({ "name": user.id, "key": user.key, "displayName": user.display_name })
-                    }
-                    Deployment::Cloud => {
-                        json!({ "accountId": user.id, "displayName": user.display_name })
-                    }
-                };
-            }
-            _ => {}
-        }
+        self.expand_holder(&mut holder)?;
         let grants = scheme["permissions"]
             .as_array_mut()
             .ok_or_else(|| JiredError::usage("permissionscheme.json has no permissions"))?;
@@ -2173,6 +2217,100 @@ impl Permissions for FixtureClient {
                 .with_hint(FIXTURE_HINT));
         }
         self.save_scheme(&scheme);
+        Ok(())
+    }
+
+    async fn create_permission_scheme(
+        &self,
+        name: &str,
+        description: Option<&str>,
+        grants: &[Value],
+    ) -> Result<()> {
+        let call =
+            crate::api::permissions::create_scheme(self.deployment, name, description, grants);
+        let Some(mut all) = self.scheme_write(&call)? else {
+            return Ok(());
+        };
+        if all.iter().any(|s| {
+            s["name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        }) {
+            return Err(bad_request(&format!(
+                "A permission scheme with name '{name}' already exists."
+            )));
+        }
+        // Stored as a server answers it, not as it was sent: a copied role
+        // grant reads back with the role's name, as the source's does.
+        let mut stored = Vec::new();
+        for g in call.body["permissions"].as_array().into_iter().flatten() {
+            let mut holder = g["holder"].clone();
+            self.expand_holder(&mut holder)?;
+            let id: u64 = self.next_id().parse().unwrap_or_default();
+            stored.push(json!({ "id": id, "holder": holder, "permission": g["permission"] }));
+        }
+        let id: u64 = self.next_id().parse().unwrap_or_default();
+        all.push(json!({
+            "id": id,
+            "name": name,
+            "description": description,
+            "permissions": stored,
+        }));
+        self.save_schemes(&all);
+        Ok(())
+    }
+
+    /// As a server does: a `permissions` member in the body replaces every
+    /// grant, which is why jired never sends one.
+    async fn update_permission_scheme(
+        &self,
+        id: &str,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<()> {
+        let call = crate::api::permissions::update_scheme(self.deployment, id, name, description);
+        let Some(mut all) = self.scheme_write(&call)? else {
+            return Ok(());
+        };
+        let i = Self::scheme_index(&all, id)?;
+        all[i]["name"] = call.body["name"].clone();
+        all[i]["description"] = call.body["description"].clone();
+        if let Some(grants) = call.body.get("permissions") {
+            all[i]["permissions"] = grants.clone();
+        }
+        let scheme = all[i].clone();
+        self.save_schemes(&all);
+        if self.assigned_scheme_id().as_deref() == Some(id) {
+            if let Ok(text) = serde_json::to_string_pretty(&scheme) {
+                let _ = std::fs::write(self.dir.join("permissionscheme.json"), text);
+            }
+        }
+        Ok(())
+    }
+
+    async fn delete_permission_scheme(&self, id: &str) -> Result<()> {
+        let call = crate::api::permissions::delete_scheme(self.deployment, id);
+        let Some(mut all) = self.scheme_write(&call)? else {
+            return Ok(());
+        };
+        let i = Self::scheme_index(&all, id)?;
+        if self.assigned_scheme_id().as_deref() == Some(id) {
+            return Err(bad_request("the scheme is used by a project"));
+        }
+        all.remove(i);
+        self.save_schemes(&all);
+        Ok(())
+    }
+
+    async fn assign_permission_scheme(&self, project: &str, id: &str) -> Result<()> {
+        let call = crate::api::permissions::assign_scheme(self.deployment, project, id);
+        let Some(all) = self.scheme_write(&call)? else {
+            return Ok(());
+        };
+        let i = Self::scheme_index(&all, id)?;
+        if let Ok(text) = serde_json::to_string_pretty(&all[i]) {
+            let _ = std::fs::write(self.dir.join("permissionscheme.json"), text);
+        }
         Ok(())
     }
 }

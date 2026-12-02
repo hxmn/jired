@@ -205,6 +205,107 @@ pub fn delete_grant(d: Deployment, scheme_id: &str, grant_id: &str) -> Call {
     }
 }
 
+// ---- The calls that make, change and assign a scheme ------------------------
+//
+// That a `POST` with `permissions` creates the scheme with those grants, and
+// that a `PUT` without them leaves the grants alone, is Atlassian's reference
+// rather than a recording. The commands read the scheme back after either,
+// which is what would catch it being wrong.
+
+/// The members a create accepts of a grant's holder; the rest of what a read
+/// shows — the role's name, the group, the user — is the server's decoration.
+const HOLDER_MEMBERS: &[&str] = &["type", "parameter", "value"];
+
+/// A new scheme; `grants` are the raw `permissions` entries of the scheme it
+/// copies, each sent with its holder stripped to what a create takes and
+/// without the grant's own id. Sorted, so the same copy is the same body.
+pub fn create_scheme(
+    d: Deployment,
+    name: &str,
+    description: Option<&str>,
+    grants: &[Value],
+) -> Call {
+    let mut body = Map::new();
+    body.insert("name".into(), Value::from(name));
+    if let Some(text) = description {
+        body.insert("description".into(), Value::from(text));
+    }
+    if !grants.is_empty() {
+        let mut copied: Vec<Value> = grants
+            .iter()
+            .map(|g| {
+                let holder: Map<String, Value> = g
+                    .get("holder")
+                    .and_then(Value::as_object)
+                    .map(|h| {
+                        h.iter()
+                            .filter(|(k, _)| HOLDER_MEMBERS.contains(&k.as_str()))
+                            .map(|(k, v)| (k.clone(), v.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                serde_json::json!({ "holder": holder, "permission": g.get("permission") })
+            })
+            .collect();
+        let key = |g: &Value| {
+            let field = |p: &str| {
+                g.pointer(p)
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            };
+            (
+                field("/permission"),
+                field("/holder/type"),
+                field("/holder/parameter"),
+            )
+        };
+        copied.sort_by_key(key);
+        body.insert("permissions".into(), Value::Array(copied));
+    }
+    let route = &routes::CREATE_PERMISSION_SCHEME;
+    Call {
+        method: route.method,
+        path: route.url(d.api_prefix(), &[], &[]),
+        body: Value::Object(body),
+    }
+}
+
+/// Name and description, and nothing else: a `permissions` member here would
+/// replace every grant the scheme has. Both are always sent — the server wants
+/// the name — and a description is cleared by sending it empty.
+pub fn update_scheme(d: Deployment, id: &str, name: &str, description: Option<&str>) -> Call {
+    let route = &routes::UPDATE_PERMISSION_SCHEME;
+    Call {
+        method: route.method,
+        path: route.url(d.api_prefix(), &[("schemeId", id)], &[]),
+        body: serde_json::json!({ "name": name, "description": description.unwrap_or("") }),
+    }
+}
+
+pub fn delete_scheme(d: Deployment, id: &str) -> Call {
+    let route = &routes::DELETE_PERMISSION_SCHEME;
+    Call {
+        method: route.method,
+        path: route.url(d.api_prefix(), &[("schemeId", id)], &[]),
+        body: Value::Null,
+    }
+}
+
+/// The scheme's id goes out as a number: Cloud's schema says `int64`, and an
+/// id that is not one did not come from a server.
+pub fn assign_scheme(d: Deployment, project: &str, id: &str) -> Call {
+    let number: u64 = id
+        .parse()
+        .expect("scheme ids come from the server and are numbers");
+    let route = &routes::ASSIGN_PERMISSION_SCHEME;
+    Call {
+        method: route.method,
+        path: route.url(d.api_prefix(), &[("projectKeyOrId", project)], &[]),
+        body: serde_json::json!({ "id": number }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,5 +520,71 @@ mod tests {
         assert_eq!(list[0].description.as_deref(), Some("The first"));
         assert_eq!(list[2].description, None);
         assert!(scheme_list_from_json(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn an_update_carries_the_name_and_the_description_and_never_the_grants() {
+        let call = update_scheme(Deployment::DataCenter, "10400", "Helpdesk", None);
+        assert_eq!(
+            (call.method, call.path.as_str()),
+            ("PUT", "/rest/api/2/permissionscheme/10400")
+        );
+        assert_eq!(call.body, json!({"name": "Helpdesk", "description": ""}));
+        assert_eq!(call.body.as_object().unwrap().len(), 2);
+        let cloud = update_scheme(Deployment::Cloud, "10400", "Helpdesk", Some("Desk"));
+        assert_eq!(cloud.path, "/rest/api/3/permissionscheme/10400");
+        assert_eq!(cloud.body["description"], "Desk");
+    }
+
+    #[test]
+    fn an_assignment_sends_the_id_as_a_number() {
+        let call = assign_scheme(Deployment::DataCenter, "DC", "10400");
+        assert_eq!(
+            (call.method, call.path.as_str()),
+            ("PUT", "/rest/api/2/project/DC/permissionscheme")
+        );
+        assert_eq!(call.body, json!({"id": 10400}));
+        assert!(call.body["id"].is_u64());
+        assert_eq!(
+            assign_scheme(Deployment::Cloud, "PROJ", "0").body,
+            json!({"id": 0})
+        );
+    }
+
+    #[test]
+    fn a_copied_grant_keeps_what_a_create_takes_and_nothing_else() {
+        let grants = [
+            json!({"id": 20101, "permission": "BROWSE_PROJECTS",
+                   "holder": {"type": "projectRole", "parameter": "10001",
+                              "projectRole": {"id": 10001, "name": "Developers"}}}),
+            json!({"id": 20102, "permission": "ADMINISTER_PROJECTS",
+                   "holder": {"type": "group", "parameter": "qa", "value": "g-qa",
+                              "group": {"name": "qa"}}}),
+        ];
+        let call = create_scheme(Deployment::Cloud, "QA", Some("Testers"), &grants);
+        assert_eq!(
+            (call.method, call.path.as_str()),
+            ("POST", "/rest/api/3/permissionscheme")
+        );
+        assert_eq!(
+            call.body,
+            json!({"name": "QA", "description": "Testers", "permissions": [
+                {"holder": {"type": "group", "parameter": "qa", "value": "g-qa"},
+                 "permission": "ADMINISTER_PROJECTS"},
+                {"holder": {"type": "projectRole", "parameter": "10001"},
+                 "permission": "BROWSE_PROJECTS"}
+            ]})
+        );
+    }
+
+    #[test]
+    fn an_empty_scheme_has_no_permissions_member() {
+        let call = create_scheme(Deployment::DataCenter, "QA", None, &[]);
+        assert_eq!(call.body, json!({"name": "QA"}));
+        let call = delete_scheme(Deployment::DataCenter, "10400");
+        assert_eq!(
+            (call.method, call.path.as_str()),
+            ("DELETE", "/rest/api/2/permissionscheme/10400")
+        );
     }
 }

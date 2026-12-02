@@ -1514,6 +1514,50 @@ impl Permissions for Rest {
         .await?;
         Ok(())
     }
+
+    async fn create_permission_scheme(
+        &self,
+        name: &str,
+        description: Option<&str>,
+        grants: &[Value],
+    ) -> Result<()> {
+        self.send(&permissions::create_scheme(
+            self.deployment,
+            name,
+            description,
+            grants,
+        ))
+        .await?;
+        Ok(())
+    }
+
+    async fn update_permission_scheme(
+        &self,
+        id: &str,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<()> {
+        self.send(&permissions::update_scheme(
+            self.deployment,
+            id,
+            name,
+            description,
+        ))
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_permission_scheme(&self, id: &str) -> Result<()> {
+        self.send(&permissions::delete_scheme(self.deployment, id))
+            .await?;
+        Ok(())
+    }
+
+    async fn assign_permission_scheme(&self, project: &str, id: &str) -> Result<()> {
+        self.send(&permissions::assign_scheme(self.deployment, project, id))
+            .await?;
+        Ok(())
+    }
 }
 
 #[async_trait]

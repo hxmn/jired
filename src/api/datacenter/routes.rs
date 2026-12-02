@@ -276,6 +276,41 @@ route!(
     "expand",
 );
 route!(
+    /// A new scheme, empty or with the grants the body lists.
+    CREATE_PERMISSION_SCHEME,
+    "createPermissionScheme",
+    "POST",
+    Api,
+    "permissionscheme",
+    "expand",
+);
+route!(
+    /// A `permissions` member in the body replaces every grant the scheme has,
+    /// so jired never sends one here: the name and description only.
+    UPDATE_PERMISSION_SCHEME,
+    "updatePermissionScheme",
+    "PUT",
+    Api,
+    "permissionscheme/{schemeId}",
+    "expand",
+);
+route!(
+    DELETE_PERMISSION_SCHEME,
+    "deletePermissionScheme",
+    "DELETE",
+    Api,
+    "permissionscheme/{schemeId}",
+);
+route!(
+    /// Who may do what in the project changes the moment this answers.
+    ASSIGN_PERMISSION_SCHEME,
+    "assignPermissionScheme",
+    "PUT",
+    Api,
+    "project/{projectKeyOrId}/permissionscheme",
+    "expand",
+);
+route!(
     /// Every permission the instance defines, global ones too, by key: what a
     /// permission in the file is checked against and named by.
     ALL_PERMISSIONS,
@@ -853,6 +888,10 @@ pub const ALL: &[&Route] = &[
     &PROJECT_PERMISSION_SCHEME,
     &PERMISSION_SCHEMES,
     &PERMISSION_SCHEME,
+    &CREATE_PERMISSION_SCHEME,
+    &UPDATE_PERMISSION_SCHEME,
+    &DELETE_PERMISSION_SCHEME,
+    &ASSIGN_PERMISSION_SCHEME,
     &ALL_PERMISSIONS,
     &PROJECT_ROLES,
     &FIND_GROUPS,
@@ -1026,6 +1065,10 @@ mod tests {
             "getAssignedPermissionScheme",
             "getPermissionSchemes",
             "getPermissionScheme",
+            "createPermissionScheme",
+            "updatePermissionScheme",
+            "deletePermissionScheme",
+            "assignPermissionScheme",
             "getAllPermissions",
             "getProjectRoles",
             "findGroups",
@@ -1087,7 +1130,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 79, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 83, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).

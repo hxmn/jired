@@ -409,6 +409,27 @@ pub trait Permissions: Send + Sync {
 
     /// Revoke one grant, by the id the scheme's listing gave it.
     async fn delete_permission_grant(&self, scheme_id: &str, grant_id: &str) -> Result<()>;
+
+    /// A new scheme; `grants` are the raw entries of the scheme it copies.
+    async fn create_permission_scheme(
+        &self,
+        name: &str,
+        description: Option<&str>,
+        grants: &[serde_json::Value],
+    ) -> Result<()>;
+
+    /// The name and description only; the grants are left as they are.
+    async fn update_permission_scheme(
+        &self,
+        id: &str,
+        name: &str,
+        description: Option<&str>,
+    ) -> Result<()>;
+
+    async fn delete_permission_scheme(&self, id: &str) -> Result<()>;
+
+    /// Give a project another scheme: who may do what there changes at once.
+    async fn assign_permission_scheme(&self, project: &str, id: &str) -> Result<()>;
 }
 
 /// Project roles: the instance's list, and who holds each in a project.
