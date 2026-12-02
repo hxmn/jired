@@ -1619,6 +1619,46 @@ fn a_region_running_past_its_first_line_does_not_block_the_issue() {
     assert_eq!(blocked["results"][0]["error_kind"], "lossy");
 }
 
+/// A Data Center description typed on Windows separates its lines with
+/// `\r\n`, and a table no Markdown table can hold comes into the file whole,
+/// as a read-only region. The file is written with `\n`; the store kept the
+/// region with the server's `\r\n`, so the two never matched, and an issue
+/// jired had just pulled was refused as an edited region for a change to one
+/// of its fields — every time, `reset` and `pull --force` included.
+#[test]
+fn a_region_from_a_description_with_windows_line_endings_is_not_an_edit() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.mutate_remote("DC-79", |issue| {
+        issue["fields"]["description"] = "Load figures:\r\n\r\n\
+             ||Site||Before||After||\r\n\
+             |north|61|14,9|\r\n\
+             |south||8|\r\n\r\n\
+             Signed off."
+            .into();
+    });
+    ws.init();
+    ws.json(&["pull"]);
+    let file = "DC-0079. Update the connector config.md";
+    assert!(
+        ws.read(file)
+            .contains("**[jired: Jira table — read-only]**"),
+        "the empty cell must keep the table read-only:\n{}",
+        ws.read(file)
+    );
+
+    ws.json(&["set", "--field", "labels", "--value", "x", "DC-79"]);
+    let dirty = &ws.json(&["status"])["dirty"][0];
+    assert_eq!(dirty["key"], "DC-79");
+    assert_eq!(dirty["lossy_touched"], false, "{dirty}");
+
+    let plan = ws.json(&["push", "DC-79", "--dry-run"]);
+    let result = &plan["results"][0];
+    assert_eq!(result["ok"], true, "{plan:#}");
+    let ops = result["ops"].to_string();
+    assert!(ops.contains("labels"), "{plan:#}");
+    assert!(!ops.contains("description"), "{plan:#}");
+}
+
 #[test]
 fn an_untouched_lossy_region_pushes_back_byte_identically() {
     let ws = Ws::new();

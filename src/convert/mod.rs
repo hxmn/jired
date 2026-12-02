@@ -142,14 +142,21 @@ pub fn unknown_regions(md: &str, raw: &[RawBlock]) -> Vec<String> {
 /// Both sides are read back out of their container first: the file writes a
 /// region at the indent of whatever encloses it, and the store keeps it without
 /// one, so comparing them as they come would call every nested region edited.
+///
+/// Line endings are compared as `\n` on both sides. A region of a text written
+/// on Windows keeps the server's `\r\n` in the store, where nothing else
+/// reads it; the file has only ever held `\n` (see [`to_markdown_in`]). Every
+/// such region read as edited in a file nobody had touched, and the store
+/// `pull` wrote before this was noticed still holds them that way.
 pub fn edited_regions(md: &str, raw: &[RawBlock]) -> Vec<String> {
+    let lf = |s: &str| s.replace("\r\n", "\n");
     raw.iter()
         .filter(|b| match markdown::region_body(md, &b.id) {
             // A deleted region counts as an edit: pushing would drop content.
             None => true,
             Some(body) => {
-                markdown::dedent_region(body.trim_end())
-                    != markdown::dedent_region(b.approx_md.trim_end())
+                markdown::dedent_region(lf(&body).trim_end())
+                    != markdown::dedent_region(lf(&b.approx_md).trim_end())
             }
         })
         .map(|b| b.id.clone())
@@ -199,6 +206,35 @@ mod tests {
         assert!(edited_regions(&converted.markdown, &converted.raw).is_empty());
         let back = from_markdown(&converted.markdown, Markup::Wiki, &converted.raw);
         assert_eq!(back, RichText::Wiki(wiki.into()));
+    }
+
+    /// A region of a text written with `\r\n` is written into the file with
+    /// `\n`, as everything else is, and that is not an edit to it. What goes
+    /// back is still the original, `\r\n` and all.
+    #[test]
+    fn a_region_of_a_windows_text_is_untouched_in_the_file() {
+        let wiki = "Figures:\r\n\r\n||Site||Before||\r\n|north|61|\r\n|south||8|\r\n\r\nDone.";
+        let converted = to_markdown(&RichText::Wiki(wiki.into()));
+        assert_eq!(converted.raw.len(), 1, "{converted:?}");
+        assert!(converted.raw[0].approx_md.contains("\r\n"), "{converted:?}");
+        assert!(!converted.markdown.contains('\r'), "{converted:?}");
+
+        let file = converted.markdown.trim();
+        assert_eq!(edited_regions(file, &converted.raw), Vec::<String>::new());
+        let back = from_markdown(file, Markup::Wiki, &converted.raw);
+        let RichText::Wiki(back) = back else {
+            panic!("{back:?}")
+        };
+        assert!(
+            back.contains("||Site||Before||\r\n|north|61|\r\n|south||8|"),
+            "{back:?}"
+        );
+
+        let edited = file.replace("|north|61|", "|north|62|");
+        assert_eq!(
+            edited_regions(&edited, &converted.raw),
+            vec![converted.raw[0].id.clone()]
+        );
     }
 
     #[test]
