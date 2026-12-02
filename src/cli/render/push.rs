@@ -94,7 +94,7 @@ impl PushReport {
     /// [`PushReport::render`], with the text of every planned body under
     /// `show_body` in place of the one-line request.
     pub fn render_with(&self, out: Out, show_body: bool) {
-        if self.results.is_empty() && self.permission_scheme.is_none() {
+        if self.is_empty() {
             out.say("nothing to push");
             out.hint("use \"jired status\" to see what jired thinks has changed");
             for w in &self.warnings {
@@ -142,6 +142,13 @@ impl PushReport {
                 "permission scheme updated"
             } else {
                 "permission scheme not updated"
+            });
+        }
+        if let Some(roles) = &self.project_roles {
+            out.say(if roles.ok {
+                "role members updated"
+            } else {
+                "role members not updated"
             });
         }
         if failed > 0 {

@@ -15326,3 +15326,282 @@ fn status_names_a_role_that_does_not_exist() {
         "{status:#}"
     );
 }
+
+fn edited_roles(ws: &Ws, edit: impl Fn(String) -> String) {
+    ws.json(&["pull"]);
+    let text = edit(ws.read(ROLES_FILE));
+    ws.write(ROLES_FILE, &text);
+}
+
+/// Ilya joins the Developers; Jane leaves them.
+fn add_and_remove(text: String) -> String {
+    text.replace(
+        "Developers = [\n    \"group:dc-ops\",\n    \"user:jane\",  # Jane D\n]",
+        "Developers = [\n    \"group:dc-ops\",\n    \"user:ilya\",\n]",
+    )
+}
+
+fn role_calls(calls: &[Value]) -> Vec<&Value> {
+    calls
+        .iter()
+        .filter(|c| c["path"].as_str().unwrap().contains("/role/"))
+        .collect()
+}
+
+/// A Data Center workspace with both the permission scheme and the roles.
+fn scheme_and_roles_ws() -> Ws {
+    let ws = Ws::of(Deployment::DataCenter);
+    with_permission_scheme(&ws);
+    with_project_roles(&ws);
+    ws.init();
+    ws.json(&["config", "add", "admin.sync", "roles"]);
+    ws
+}
+
+#[test]
+fn push_dry_run_shows_the_member_calls_and_sends_nothing() {
+    let ws = roles_ws();
+    edited_roles(&ws, add_and_remove);
+    let (report, calls) = journaled(&ws, &["push", "--dry-run"]);
+    assert!(calls.is_empty(), "{calls:?}");
+    let roles = &report["project_roles"];
+    assert_eq!(roles["key"], ROLES_FILE, "{report:#}");
+    let ops = roles["ops"].as_array().unwrap();
+    assert_eq!(ops.len(), 2, "{report:#}");
+    assert_eq!(ops[0]["kind"], "add_role_member");
+    assert_eq!(ops[0]["status"], "planned");
+    assert_eq!(ops[0]["summary"], "Developers: user:ilya");
+    assert_eq!(ops[1]["kind"], "remove_role_member");
+    validate_against("push", &report);
+    assert_eq!(ws.json(&["status"])["project_roles"]["state"], "dirty");
+}
+
+#[test]
+fn push_adds_then_removes_and_leaves_the_roles_clean() {
+    let ws = roles_ws();
+    edited_roles(&ws, add_and_remove);
+    let (report, calls) = journaled(&ws, &["push"]);
+    assert_eq!(report["project_roles"]["ok"], true, "{report:#}");
+    let sent = role_calls(&calls);
+    assert_eq!(sent.len(), 2, "{calls:?}");
+    assert_eq!(sent[0]["method"], "POST");
+    assert_eq!(sent[0]["path"], "/rest/api/2/project/DC/role/10001");
+    assert_eq!(sent[0]["body"], json!({"user": ["ilya"]}));
+    assert_eq!(sent[1]["method"], "DELETE");
+    assert_eq!(
+        sent[1]["path"],
+        "/rest/api/2/project/DC/role/10001?user=jane"
+    );
+    validate_against("push", &report);
+    assert!(ws.json(&["status"]).get("project_roles").is_none());
+    let text = ws.read(ROLES_FILE);
+    assert!(text.contains("    \"user:ilya\",  # Ilya A\n"), "{text}");
+
+    let out = ws.cmd(&["push"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("nothing to push"), "{text}");
+}
+
+#[test]
+fn a_group_member_goes_out_as_a_group() {
+    let ws = roles_ws();
+    edited_roles(&ws, |t| t.replace("Users = []", "Users = [\"group:qa\"]"));
+    let (_, calls) = journaled(&ws, &["push"]);
+    let sent = role_calls(&calls);
+    assert_eq!(sent[0]["path"], "/rest/api/2/project/DC/role/10000");
+    assert_eq!(sent[0]["body"], json!({"group": ["qa"]}));
+}
+
+#[test]
+fn a_user_that_does_not_exist_is_refused_before_anything_is_sent() {
+    let ws = roles_ws();
+    edited_roles(&ws, |t| {
+        t.replace("Users = []", "Users = [\"user:nobody\"]")
+    });
+    let (report, calls) = journaled_code(&ws, &["push"], 2);
+    assert!(role_calls(&calls).is_empty(), "{calls:?}");
+    assert!(
+        report["project_roles"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("no user `nobody`"),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_role_the_project_does_not_have_is_refused() {
+    let ws = roles_ws();
+    edited_roles(&ws, |t| format!("{t}\nQA = [\"user:jane\"]\n"));
+    let (report, calls) = journaled_code(&ws, &["push"], 2);
+    assert!(role_calls(&calls).is_empty(), "{calls:?}");
+    assert!(
+        report["project_roles"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("jired role create QA"),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_deleted_role_line_is_not_read_as_remove_everyone() {
+    let ws = roles_ws();
+    edited_roles(&ws, |t| {
+        t.replace(
+            "Developers = [\n    \"group:dc-ops\",\n    \"user:jane\",  # Jane D\n]\n\n",
+            "",
+        )
+    });
+    let (_, calls) = journaled_code(&ws, &["push"], 2);
+    assert!(role_calls(&calls).is_empty(), "{calls:?}");
+}
+
+#[test]
+fn roles_the_server_changed_are_refused_as_stale() {
+    let ws = roles_ws();
+    edited_roles(&ws, add_and_remove);
+    mutate_role(&ws, "Users", |actors| {
+        actors.push(json!({"id": 10500, "displayName": "qa",
+                           "type": "atlassian-group-role-actor", "name": "qa"}))
+    });
+    let (report, calls) = journaled_code(&ws, &["push"], 5);
+    assert!(role_calls(&calls).is_empty(), "{calls:?}");
+    assert_eq!(
+        report["project_roles"]["error_kind"], "conflict",
+        "{report:#}"
+    );
+
+    let (report, calls) = journaled(&ws, &["push", "--force"]);
+    assert_eq!(report["project_roles"]["ok"], true, "{report:#}");
+    assert_eq!(role_calls(&calls).len(), 2, "{calls:?}");
+    // The server's own change is in the file as well as the ones sent.
+    let text = ws.read(ROLES_FILE);
+    assert!(text.contains("Users = [\n    \"group:qa\",\n]"), "{text}");
+    assert!(ws.json(&["status"]).get("project_roles").is_none());
+}
+
+#[test]
+fn a_member_the_server_accepts_and_ignores_is_exit_10() {
+    let ws = roles_ws();
+    edited_roles(&ws, |t| t.replace("Users = []", "Users = [\"group:qa\"]"));
+    ws.write_fixture(
+        "ignored.json",
+        json!(["POST /rest/api/2/project/DC/role/10000"]),
+    );
+    let (report, _) = journaled_code(&ws, &["push"], 10);
+    let roles = &report["project_roles"];
+    assert_eq!(roles["ops"][0]["status"], "failed", "{report:#}");
+    assert_eq!(roles["error_kind"], "unsupported_server");
+    assert!(ws
+        .read(ROLES_FILE)
+        .contains("Users = [\n    \"group:qa\",\n]"));
+    assert_eq!(
+        ws.json(&["status"])["project_roles"]["added"][0]["member"],
+        "group:qa"
+    );
+}
+
+#[test]
+fn a_failed_add_skips_the_rest_and_keeps_them_in_the_file() {
+    let ws = roles_ws();
+    edited_roles(&ws, add_and_remove);
+    ws.write_fixture(
+        "faults.json",
+        json!({"POST /rest/api/2/project/DC/role/10001":
+               {"kind": "generic", "message": "boom"}}),
+    );
+    let (report, _) = journaled_code(&ws, &["push"], 1);
+    let ops = report["project_roles"]["ops"].as_array().unwrap();
+    assert_eq!(ops[0]["status"], "failed", "{report:#}");
+    assert_eq!(ops[1]["status"], "skipped", "{report:#}");
+    let text = ws.read(ROLES_FILE);
+    assert!(text.contains("\"user:ilya\""), "{text}");
+    assert!(!text.contains("\"user:jane\""), "{text}");
+
+    std::fs::remove_file(ws.fixtures.join("faults.json")).unwrap();
+    let (report, calls) = journaled(&ws, &["push"]);
+    assert_eq!(report["project_roles"]["ok"], true, "{report:#}");
+    assert_eq!(role_calls(&calls).len(), 2, "{calls:?}");
+}
+
+#[test]
+fn naming_the_roles_file_pushes_only_the_roles() {
+    let ws = scheme_and_roles_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    edited_roles(&ws, add_and_remove);
+    let issue = ws
+        .read(ws.issue_file())
+        .replace("See DC-78 for the rollback plan.", "See DC-78 first.");
+    ws.write(ws.issue_file(), &issue);
+    let (report, calls) = journaled(&ws, &["push", ROLES_FILE]);
+    assert!(
+        report["results"].as_array().unwrap().is_empty(),
+        "{report:#}"
+    );
+    assert!(report.get("permission_scheme").is_none(), "{report:#}");
+    assert_eq!(report["project_roles"]["ok"], true, "{report:#}");
+    assert_eq!(role_calls(&calls).len(), calls.len(), "{calls:?}");
+    let status = ws.json(&["status"]);
+    assert_eq!(status["dirty"][0]["key"], "DC-77", "{status:#}");
+    assert_eq!(status["permission_scheme"]["state"], "dirty", "{status:#}");
+}
+
+#[test]
+fn naming_both_files_pushes_both_and_no_issue() {
+    let ws = scheme_and_roles_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    edited_roles(&ws, add_and_remove);
+    let issue = ws
+        .read(ws.issue_file())
+        .replace("See DC-78 for the rollback plan.", "See DC-78 first.");
+    ws.write(ws.issue_file(), &issue);
+    let (report, _) = journaled(&ws, &["push", SCHEME_FILE, ROLES_FILE]);
+    assert!(
+        report["results"].as_array().unwrap().is_empty(),
+        "{report:#}"
+    );
+    assert_eq!(report["permission_scheme"]["ok"], true, "{report:#}");
+    assert_eq!(report["project_roles"]["ok"], true, "{report:#}");
+}
+
+#[test]
+fn naming_the_scheme_leaves_the_roles_alone_and_the_reverse() {
+    let ws = scheme_and_roles_ws();
+    edited_scheme(&ws, grant_and_revoke);
+    edited_roles(&ws, add_and_remove);
+    let (report, calls) = journaled(&ws, &["push", SCHEME_FILE]);
+    assert!(report.get("project_roles").is_none(), "{report:#}");
+    assert!(role_calls(&calls).is_empty(), "{calls:?}");
+    assert_eq!(ws.json(&["status"])["project_roles"]["state"], "dirty");
+
+    edited_scheme(&ws, |t| t.replace("    \"group:dc-ops\",\n", ""));
+    let (report, calls) = journaled(&ws, &["push", ROLES_FILE]);
+    assert!(report.get("permission_scheme").is_none(), "{report:#}");
+    assert!(scheme_calls(&calls).is_empty(), "{calls:?}");
+}
+
+#[test]
+fn another_commands_push_never_sends_the_roles() {
+    let ws = roles_ws();
+    edited_roles(&ws, add_and_remove);
+    let (_, calls) = journaled(&ws, &["comment", "DC-77", "-m", "on it", "--push"]);
+    assert!(!calls.is_empty());
+    assert!(role_calls(&calls).is_empty(), "{calls:?}");
+}
+
+#[test]
+fn a_cloud_group_member_carries_its_id() {
+    let ws = roles_ws_of(Deployment::Cloud);
+    edited_roles(&ws, |t| t.replace("Users = []", "Users = [\"group:qa\"]"));
+    let report = ws.json(&["push", "--dry-run"]);
+    let op = &report["project_roles"]["ops"][0];
+    assert_eq!(op["request"]["path"], "/rest/api/3/project/PROJ/role/10000");
+    assert_eq!(
+        op["request"]["body"],
+        json!({"groupId": ["6e1d3c2a-0000-4000-8000-000000000003"]}),
+        "{report:#}"
+    );
+    let report = ws.json(&["push"]);
+    assert_eq!(report["project_roles"]["ok"], true, "{report:#}");
+}

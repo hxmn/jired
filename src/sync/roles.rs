@@ -11,14 +11,15 @@
 //! request per role, and an instance can define ninety.
 
 use crate::api::roles::role_members_from_json;
-use crate::api::{JiraApi, RoleMembers};
+use crate::api::{Deployment, JiraApi, RoleMember, RoleMemberKind, RoleMembers};
 use crate::context::Context;
 use crate::doc::holders::split_holder;
 use crate::doc::roles::{Notes, RolesDoc, FILE_NAME};
-use crate::error::Result;
+use crate::error::{JiredError, Result};
 use crate::store::state::SchemeSide;
 use crate::sync::permissions::{Problems, SchemeFetch};
 use crate::sync::pull::Strategy;
+use crate::sync::push::{IssueResult, OpOutcome, OpReport, PushOptions};
 use crate::sync::{holders, Engine};
 use futures::StreamExt;
 use serde::Serialize;
@@ -418,6 +419,311 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<RolesStatus>> 
         "invalid"
     };
     Ok(Some(status(state, delta, errors)))
+}
+
+// ---- push ------------------------------------------------------------------
+
+/// One planned call on a role's members.
+struct MemberOp {
+    kind: &'static str,
+    summary: String,
+    call: crate::api::filter::Call,
+    role_id: String,
+    member: RoleMember,
+    /// The pair the re-read has to show, or not show.
+    pair: (String, String),
+}
+
+fn refused(err: JiredError) -> Result<Option<IssueResult>> {
+    Ok(Some(IssueResult::failed(FILE_NAME, &err)))
+}
+
+fn invalid(problems: &[String]) -> JiredError {
+    JiredError::usage(format!("{FILE_NAME}: {}", problems.join("; ")))
+        .with_detail("file", FILE_NAME)
+        .with_detail("problems", serde_json::json!(problems))
+        .with_hint("fix the file and push again; nothing was sent")
+}
+
+/// The file's spelling of a member, as a call names them.
+///
+/// `Err` is a problem with the file: a user or a group the server has never
+/// heard of. A lookup that could not be made is not one — unknown is not "no"
+/// — so the member goes as written and the server has the last word.
+fn resolve_member(
+    client: &dyn JiraApi,
+    deployment: Deployment,
+    role: &str,
+    member: &str,
+    warnings: &mut Vec<String>,
+) -> std::result::Result<RoleMember, String> {
+    let (kind, name) = split_holder(member);
+    let name = name.unwrap_or_default().to_string();
+    match kind {
+        "user" => match crate::api::block_on(client.find_user(&name)) {
+            Ok(Some(_)) => {}
+            Ok(None) => return Err(format!("`{role}`: there is no user `{name}`")),
+            Err(e) => warnings.push(format!(
+                "{FILE_NAME}: cannot look up the user `{name}` ({}); it is sent as written",
+                e.message
+            )),
+        },
+        _ => match crate::api::block_on(client.find_group(&name)) {
+            Ok(Some(group)) => {
+                return Ok(RoleMember {
+                    kind: RoleMemberKind::Group,
+                    // Cloud names a group by id too, and prefers it.
+                    group_id: group.id.filter(|_| deployment == Deployment::Cloud),
+                    name: group.name,
+                    label: None,
+                });
+            }
+            Ok(None) => return Err(format!("`{role}`: there is no group named `{name}`")),
+            Err(e) => warnings.push(format!(
+                "{FILE_NAME}: cannot look up the group `{name}` ({}); it is sent as written",
+                e.message
+            )),
+        },
+    }
+    Ok(RoleMember {
+        kind: if kind == "user" {
+            RoleMemberKind::User
+        } else {
+            RoleMemberKind::Group
+        },
+        name,
+        group_id: None,
+        label: None,
+    })
+}
+
+/// Send what the role file adds and removes.
+///
+/// `None` when the file has nothing to send. Every refusal is a result rather
+/// than an `Err`: roles that cannot be pushed are no reason to lose the report
+/// of the issues that were.
+pub fn push(
+    ctx: &mut Context,
+    engine: &Engine,
+    client: &dyn JiraApi,
+    args: &PushOptions,
+    warnings: &mut Vec<String>,
+) -> Result<Option<IssueResult>> {
+    if !enabled(ctx)? {
+        return Ok(None);
+    }
+    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+        return Ok(None);
+    };
+    let path = engine.projector.root().join(FILE_NAME);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(crate::error::io_error("read", &path, e)),
+    };
+    let working = match RolesDoc::parse(&text) {
+        Ok(doc) => doc,
+        Err(e) => return refused(e),
+    };
+    let Some(base) = stored(engine, &project, SchemeSide::Base)? else {
+        // A file that is the server's roles has nothing to send, synced copy
+        // or not: the copy is what a rebuilt `state.db` lost.
+        let remote = stored(engine, &project, SchemeSide::Remote)?;
+        if remote.is_some_and(|r| to_doc(&r, &project).0.memberships() == working.memberships()) {
+            return Ok(None);
+        }
+        return refused(
+            JiredError::conflict(format!("{FILE_NAME} has no synced copy to compare against"))
+                .with_hint("run `jired pull` first"),
+        );
+    };
+    let base_doc = to_doc(&base, &project).0;
+    let problems = validate(&working, &base_doc);
+    warnings.extend(
+        problems
+            .warnings
+            .iter()
+            .map(|w| format!("{FILE_NAME}: {w}")),
+    );
+    let (added, removed) = diff(&base_doc, &working);
+    if added.is_empty() && removed.is_empty() {
+        return Ok(None);
+    }
+    if !problems.errors.is_empty() {
+        return refused(invalid(&problems.errors));
+    }
+
+    let live = match read_all(client, &project) {
+        Ok(live) => live,
+        Err(e) => return refused(e),
+    };
+    let live_doc = to_doc(&live, &project).0;
+    if live_doc.memberships() != base_doc.memberships() && !args.force && !args.refresh_stale {
+        return refused(
+            JiredError::conflict(
+                "the project's role members changed on the server since the last pull",
+            )
+            .with_detail("file", FILE_NAME)
+            .with_hint(
+                "`jired pull` merges them in — members merge as a set and cannot \
+                     conflict — or `jired push --force` sends your changes on top",
+            ),
+        );
+    }
+
+    let deployment = engine.account.deployment;
+    let held = live_doc.memberships();
+    let role_id = |name: &str| {
+        live.iter()
+            .find(|r| r.role.name == name)
+            .map(|r| r.role.id.clone())
+    };
+    let mut errors = Vec::new();
+    let mut ops: Vec<MemberOp> = Vec::new();
+    for c in &added {
+        let pair = (c.role.clone(), c.member.clone());
+        if held.contains(&pair) {
+            continue;
+        }
+        let Some(id) = role_id(&c.role) else {
+            errors.push(format!(
+                "`{}` is no longer a role this project has — `jired pull` brings the file up to date",
+                c.role
+            ));
+            continue;
+        };
+        match resolve_member(client, deployment, &c.role, &c.member, warnings) {
+            Ok(member) => ops.push(MemberOp {
+                kind: "add_role_member",
+                summary: format!("{}: {}", c.role, c.member),
+                call: crate::api::roles::add_member(deployment, &project, &id, &member),
+                role_id: id,
+                member,
+                pair,
+            }),
+            Err(problem) => errors.push(problem),
+        }
+    }
+    if !errors.is_empty() {
+        return refused(invalid(&errors));
+    }
+    // Removals after every addition, so that handing a role from one person to
+    // another never leaves it with nobody in between.
+    for c in &removed {
+        let Some(role) = live.iter().find(|r| r.role.name == c.role) else {
+            continue;
+        };
+        if let Some(member) = role.members.iter().find(|m| m.spelling() == c.member) {
+            ops.push(MemberOp {
+                kind: "remove_role_member",
+                summary: format!("{}: {}", c.role, c.member),
+                call: crate::api::roles::remove_member(deployment, &project, &role.role.id, member),
+                role_id: role.role.id.clone(),
+                member: member.clone(),
+                pair: (c.role.clone(), c.member.clone()),
+            });
+        }
+    }
+
+    let report = |op: &MemberOp, status, error: Option<String>| OpReport {
+        kind: op.kind,
+        status,
+        summary: Some(op.summary.clone()),
+        request: Some(serde_json::json!({
+            "method": op.call.method,
+            "path": op.call.path,
+            "body": op.call.body,
+        })),
+        error,
+    };
+    if args.dry_run {
+        if ops.is_empty() {
+            return Ok(None);
+        }
+        let planned = ops
+            .iter()
+            .map(|op| report(op, OpOutcome::Planned, None))
+            .collect();
+        return Ok(Some(IssueResult::ok(FILE_NAME, planned)));
+    }
+
+    let mut reports = Vec::with_capacity(ops.len());
+    let mut first_error: Option<JiredError> = None;
+    for op in &ops {
+        if first_error.is_some() {
+            reports.push(report(op, OpOutcome::Skipped, None));
+            continue;
+        }
+        let sent = match op.kind {
+            "add_role_member" => {
+                crate::api::block_on(client.add_role_member(&project, &op.role_id, &op.member))
+            }
+            _ => crate::api::block_on(client.remove_role_member(&project, &op.role_id, &op.member)),
+        };
+        match sent {
+            Ok(()) => reports.push(report(op, OpOutcome::Done, None)),
+            Err(e) => {
+                reports.push(report(op, OpOutcome::Failed, Some(e.message.clone())));
+                first_error = Some(e);
+            }
+        }
+    }
+
+    // A 2xx is not taken on trust: what the roles hold afterwards is.
+    let after = match read_all(client, &project) {
+        Ok(after) => after,
+        Err(e) => {
+            let mut result = IssueResult::failed(
+                FILE_NAME,
+                &e.with_hint("the changes may have gone out; run `jired pull`"),
+            );
+            result.ops = reports;
+            return Ok(Some(result));
+        }
+    };
+    let (after_doc, notes) = to_doc(&after, &project);
+    let now = after_doc.memberships();
+    for (op, report) in ops.iter().zip(reports.iter_mut()) {
+        if report.status != OpOutcome::Done {
+            continue;
+        }
+        let applied = match op.kind {
+            "add_role_member" => now.contains(&op.pair),
+            _ => !now.contains(&op.pair),
+        };
+        if !applied {
+            report.status = OpOutcome::Failed;
+            report.error = Some("the server accepted it and the role does not show it".to_string());
+            if first_error.is_none() {
+                first_error = Some(
+                    JiredError::unsupported_server(format!(
+                        "{FILE_NAME}: {} — the server accepted it and the role does not show it",
+                        op.summary
+                    ))
+                    .with_hint("the change is still in the file; make it in Jira's own screen"),
+                );
+            }
+        }
+    }
+
+    // Settled the same way whatever happened: what the server holds now, with
+    // whatever the file still asks for on top.
+    let settled = merge(&base_doc, &after_doc, &working);
+    crate::workspace::write_atomic(&path, settled.render(&notes))
+        .map_err(|e| crate::error::io_error("write", &path, e))?;
+    let raw = snapshot(&after);
+    for side in [SchemeSide::Base, SchemeSide::Remote] {
+        engine.state.set_project_roles(&project, side, Some(&raw))?;
+    }
+
+    Ok(Some(match first_error {
+        None => IssueResult::ok(FILE_NAME, reports),
+        Some(e) => {
+            let mut result = IssueResult::failed(FILE_NAME, &e);
+            result.ops = reports;
+            result
+        }
+    }))
 }
 
 #[cfg(test)]

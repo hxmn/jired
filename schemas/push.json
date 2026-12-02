@@ -284,6 +284,93 @@
           "description": "What to do about `error`; absent when the issue succeeded"
         }
       }
+    },
+    "project_roles": {
+      "description": "What became of admin/roles.toml, in the shape of an item of results: key is the file's name, ops are add_role_member and remove_role_member calls. Absent when the file had nothing to send, or was not part of the push",
+      "type": "object",
+      "required": [
+        "key",
+        "ok",
+        "ops"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "new_key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Real key assigned to a locally created NEW-* issue. Set on a failed result too when the create went through and a follow-up did not: the issue exists under this key"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "status"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "add_role_member",
+                  "remove_role_member"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "planned",
+                  "done",
+                  "failed",
+                  "skipped"
+                ]
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "request": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Method, path and body preview. Present for every op in --dry-run, and on a real push for one that failed, so what was sent can be read alongside the error"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "hint": {
+          "type": "string",
+          "description": "What to do about `error`; absent when the issue succeeded"
+        }
+      }
     }
   }
 }

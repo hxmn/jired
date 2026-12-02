@@ -9,7 +9,8 @@ use clap::Args;
 #[derive(Args, Debug, Clone, Default)]
 pub struct PushArgs {
     /// Push only these issues: keys or file paths (default: every dirty issue,
-    /// and permission-scheme.toml; name that file to push it alone)
+    /// permission-scheme.toml and admin/roles.toml; name a file to push it
+    /// alone)
     #[arg(value_delimiter = ',')]
     pub issues: Vec<String>,
 
@@ -70,23 +71,35 @@ impl PushArgs {
     /// What the engine is asked to do; `--show-body` is the report's business.
     pub fn options(&self) -> crate::sync::push::PushOptions {
         use crate::sync::push::FilePush;
-        let (files, issues): (Vec<String>, Vec<String>) = self
+        let scheme_named = self
             .issues
             .iter()
+            .any(|a| crate::doc::permissions::names_file(a));
+        let roles_named = self.issues.iter().any(|a| crate::doc::roles::names_file(a));
+        let issues: Vec<String> = self
+            .issues
+            .iter()
+            .filter(|a| {
+                !crate::doc::permissions::names_file(a) && !crate::doc::roles::names_file(a)
+            })
             .cloned()
-            .partition(|a| crate::doc::permissions::names_file(a));
-        // A bare push sends everything there is, the scheme too; naming
-        // something narrows it to what was named. `--resume` is about issues
-        // an earlier push left unfinished, which the scheme never is.
-        let scheme = match (files.is_empty(), issues.is_empty()) {
-            (false, true) => FilePush::Only,
-            (false, false) => FilePush::Include,
-            (true, true) if !self.resume => FilePush::Include,
-            (true, _) => FilePush::Skip,
+            .collect();
+        // A bare push sends everything there is, the files too; naming
+        // something narrows it to what was named, and a file not named is
+        // left alone. `--resume` is about issues an earlier push left
+        // unfinished, which a file never is.
+        let nothing_named = !scheme_named && !roles_named && issues.is_empty();
+        let mode = |named: bool| match (named, nothing_named, issues.is_empty()) {
+            (false, true, _) if !self.resume => FilePush::Include,
+            (false, _, _) => FilePush::Skip,
+            (true, _, true) => FilePush::Only,
+            (true, _, false) => FilePush::Include,
         };
+        let (scheme, roles) = (mode(scheme_named), mode(roles_named));
         crate::sync::push::PushOptions {
             issues,
             scheme,
+            roles,
             dry_run: self.dry_run,
             force: self.force,
             allow_lossy: self.allow_lossy,
@@ -113,7 +126,7 @@ pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
             ..args.options()
         };
         let plan = crate::sync::push::run(&mut ctx, &plan_args)?;
-        if plan.results.is_empty() && plan.permission_scheme.is_none() {
+        if plan.is_empty() {
             plan.render(out);
             out.emit("push", &plan);
             return Ok(ExitCode::Success);
@@ -126,10 +139,19 @@ pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
                 out.say(line);
             }
         }
-        let across = match (plan.results.len(), plan.permission_scheme.is_some()) {
-            (n, false) => format!("{n} issue(s)"),
-            (0, true) => "the permission scheme".to_string(),
-            (n, true) => format!("{n} issue(s) and the permission scheme"),
+        let mut parts = Vec::new();
+        if !plan.results.is_empty() {
+            parts.push(format!("{} issue(s)", plan.results.len()));
+        }
+        if plan.permission_scheme.is_some() {
+            parts.push("the permission scheme".to_string());
+        }
+        if plan.project_roles.is_some() {
+            parts.push("the role members".to_string());
+        }
+        let across = match parts.len() {
+            0 | 1 => parts.concat(),
+            n => format!("{} and {}", parts[..n - 1].join(", "), parts[n - 1]),
         };
         let question = format!("send {} operation(s) across {across}?", plan.op_count());
         if !crate::cli::cmd::prompt::confirm(&question, false, true)? {

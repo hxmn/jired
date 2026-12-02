@@ -54,6 +54,10 @@ pub struct PushReport {
     /// nothing to send, or was not part of the push.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_scheme: Option<IssueResult>,
+    /// What became of `admin/roles.toml`, in the same shape and for the same
+    /// reason apart from `results`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_roles: Option<IssueResult>,
 }
 
 /// One field the server does not hold the way the file asked for it.
@@ -143,15 +147,24 @@ impl PushReport {
             warnings: Vec::new(),
             verify: None,
             permission_scheme: None,
+            project_roles: None,
         }
     }
 
-    /// Every result: the issues', then the scheme's.
+    /// Every result: the issues', then the scheme's, then the roles'.
     pub fn all_results(&self) -> impl Iterator<Item = &IssueResult> {
-        self.results.iter().chain(&self.permission_scheme)
+        self.results
+            .iter()
+            .chain(&self.permission_scheme)
+            .chain(&self.project_roles)
     }
 
-    /// Settled once everything is in: the scheme counts as one result.
+    /// Whether anything at all was planned or sent.
+    pub fn is_empty(&self) -> bool {
+        self.all_results().next().is_none()
+    }
+
+    /// Settled once everything is in: each file counts as one result.
     fn summarize(&mut self) {
         self.summary = PushSummary {
             ok: self.all_results().filter(|r| r.ok).count(),
@@ -328,6 +341,26 @@ pub enum FilePush {
     Only,
 }
 
+/// The administration files a push takes in, each after the issues and each
+/// only when it is not [`FilePush::Skip`].
+fn push_files(
+    ctx: &mut Context,
+    engine: &Engine,
+    client: &dyn JiraApi,
+    args: &PushOptions,
+    report: &mut PushReport,
+) -> Result<()> {
+    if args.scheme != FilePush::Skip {
+        report.permission_scheme =
+            crate::sync::permissions::push(ctx, engine, client, args, &mut report.warnings)?;
+    }
+    if args.roles != FilePush::Skip {
+        report.project_roles =
+            crate::sync::roles::push(ctx, engine, client, args, &mut report.warnings)?;
+    }
+    Ok(())
+}
+
 /// What a push is asked to do: the engine's half of `jired push`'s flags.
 #[derive(Debug, Clone, Default)]
 pub struct PushOptions {
@@ -341,20 +374,15 @@ pub struct PushOptions {
     pub refresh_stale: bool,
     pub verify: bool,
     pub scheme: FilePush,
+    pub roles: FilePush,
 }
 
 pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
     let engine = Engine::open(ctx)?;
     let client = engine.client(ctx)?;
-    if args.scheme == FilePush::Only {
+    if args.scheme == FilePush::Only || args.roles == FilePush::Only {
         let mut report = PushReport::empty(args.dry_run);
-        report.permission_scheme = crate::sync::permissions::push(
-            ctx,
-            &engine,
-            client.as_ref(),
-            args,
-            &mut report.warnings,
-        )?;
+        push_files(ctx, &engine, client.as_ref(), args, &mut report)?;
         report.summarize();
         return Ok(report);
     }
@@ -856,17 +884,9 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         refresh_parents(ctx, &engine, &mut report)?;
     }
 
-    // After the issues, which a grant has nothing to do with: a scheme
+    // After the issues, which a grant or a role has nothing to do with: a file
     // refused as stale or invalid must not keep an issue from going out.
-    if args.scheme == FilePush::Include {
-        report.permission_scheme = crate::sync::permissions::push(
-            ctx,
-            &engine,
-            client.as_ref(),
-            args,
-            &mut report.warnings,
-        )?;
-    }
+    push_files(ctx, &engine, client.as_ref(), args, &mut report)?;
     report.summarize();
 
     // Work an earlier push left unfinished, for an issue this push did not
@@ -1951,6 +1971,7 @@ fn retry_stale(ctx: &mut Context, report: &mut PushReport, args: &PushOptions) -
         issues: retryable.clone(),
         refresh_stale: false,
         scheme: FilePush::Skip,
+        roles: FilePush::Skip,
         ..args.clone()
     };
     let second = run(ctx, &retry)?;
@@ -4922,6 +4943,7 @@ mod tests {
             warnings: vec![],
             verify: None,
             permission_scheme: None,
+            project_roles: None,
         };
         assert_eq!(ok.exit_code(), ExitCode::Success);
 
@@ -4934,6 +4956,7 @@ mod tests {
             warnings: vec![],
             verify: None,
             permission_scheme: None,
+            project_roles: None,
         };
         assert_eq!(stale.exit_code(), ExitCode::Conflict);
 
@@ -4946,6 +4969,7 @@ mod tests {
             warnings: vec![],
             verify: None,
             permission_scheme: None,
+            project_roles: None,
         };
         assert_eq!(failed.exit_code(), ExitCode::Generic);
 
@@ -4960,6 +4984,7 @@ mod tests {
             warnings: vec![],
             verify: None,
             permission_scheme: None,
+            project_roles: None,
         };
         assert_eq!(auth.exit_code(), ExitCode::Auth);
 
@@ -4976,6 +5001,7 @@ mod tests {
             warnings: vec![],
             verify: None,
             permission_scheme: None,
+            project_roles: None,
         };
         assert_eq!(mixed.exit_code(), ExitCode::Generic);
 
