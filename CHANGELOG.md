@@ -8,6 +8,21 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.43.2] — 2026-12-02
+
+Nothing in jired itself changed.
+
+### Added
+
+- **A plan for administering an instance**, in `docs/plan/`: what each
+  deployment's API can do for users, groups, roles, permission schemes,
+  screens and workflows, what was found by asking a live Data Center, and
+  task lists for the parts that are ready to build. `admin-handoff.md` is
+  where to start reading.
+- **Two more of a Data Center's own API descriptions**, under
+  `specs/datacenter/10.7.4/`: the workflow designer's and the project
+  settings'. No command uses them yet.
+
 ## [0.43.1] — 2026-12-01
 
 ### Fixed
