@@ -14238,3 +14238,112 @@ fn a_cloud_group_grant_carries_its_id() {
     let report = ws.json(&["push"]);
     assert_eq!(report["permission_scheme"]["ok"], true, "{report:#}");
 }
+
+// ---------------------------------------------------------------------------
+// The directory: users and groups [M11]
+// ---------------------------------------------------------------------------
+
+/// The users and groups the shared fixtures do not record, for a test that
+/// wants them: without them the "server" refuses to show its directory, as a
+/// server refuses an account that may not browse users.
+fn with_directory(ws: &Ws) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/directory")
+        .join(ws.deployment.dir());
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        std::fs::copy(entry.path(), ws.fixtures.join(entry.file_name())).unwrap();
+    }
+}
+
+fn directory_ws(deployment: Deployment) -> Ws {
+    let ws = Ws::of(deployment);
+    with_directory(&ws);
+    ws.init();
+    ws
+}
+
+#[test]
+fn user_show_prints_a_user_with_their_groups() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let doc = ws.json(&["user", "show", "jane"]);
+    let user = &doc["user"];
+    assert_eq!(user["id"], "jane");
+    assert_eq!(user["key"], "JIRAUSER10101");
+    assert_eq!(user["display_name"], "Jane D");
+    assert_eq!(user["groups"], json!(["dc-ops"]));
+    assert_eq!(user["mention"], "@[Jane D](jane)");
+    assert_eq!(user["active"], true);
+    validate_against("user", &doc);
+
+    let out = ws.cmd(&["user", "show", "jane"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("JIRAUSER10101"), "{text}");
+    assert!(text.contains("dc-ops"), "{text}");
+    assert!(text.contains("Jira Software"), "{text}");
+}
+
+#[test]
+fn user_show_reads_a_mention() {
+    let ws = directory_ws(Deployment::DataCenter);
+    assert_eq!(
+        ws.json(&["user", "show", "@[Jane D](jane)"]),
+        ws.json(&["user", "show", "jane"])
+    );
+}
+
+#[test]
+fn user_show_of_nobody_is_exit_2_and_says_how_to_look() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let err = ws.json_err(&["user", "show", "nobody"], 2);
+    assert_eq!(err["kind"], "usage", "{err}");
+    assert!(err["message"].as_str().unwrap().contains("nobody"), "{err}");
+    assert!(
+        err["hint"]
+            .as_str()
+            .unwrap()
+            .contains("jired user find nobody"),
+        "{err}"
+    );
+}
+
+#[test]
+fn user_find_matches_name_and_email() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let doc = ws.json(&["user", "find", "corp.example"]);
+    let ids: Vec<&str> = doc["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["ilya", "jane", "omar"]);
+    assert_eq!(doc["users"][2]["active"], false);
+    validate_against("user-search", &doc);
+
+    let out = ws.cmd(&["user", "find", "omar"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("inactive"), "{text}");
+
+    let none = ws.json(&["user", "find", "zz-nobody"]);
+    assert_eq!(none["users"], json!([]));
+}
+
+#[test]
+fn an_account_that_may_not_browse_users_is_exit_3() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.init();
+    let err = ws.json_err(&["user", "show", "jane"], 3);
+    assert_eq!(err["kind"], "auth", "{err}");
+}
+
+#[test]
+fn user_show_on_cloud_has_no_key() {
+    let ws = directory_ws(Deployment::Cloud);
+    let doc = ws.json(&["user", "show", "5b1af9jane"]);
+    assert_eq!(doc["user"]["key"], Value::Null);
+    assert_eq!(doc["user"]["mention"], "@[Jane D](5b1af9jane)");
+    validate_against("user", &doc);
+    let out = ws.cmd(&["user", "show", "5b1af9jane"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(!text.contains("key"), "{text}");
+}

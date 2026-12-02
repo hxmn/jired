@@ -143,6 +143,11 @@ pub const SCHEMAS: &[(&str, &str)] = &[
         "transitions",
         include_str!("../../../schemas/transitions.json"),
     ),
+    ("user", include_str!("../../../schemas/user.json")),
+    (
+        "user-search",
+        include_str!("../../../schemas/user-search.json"),
+    ),
     ("users", include_str!("../../../schemas/users.json")),
     ("version", include_str!("../../../schemas/version.json")),
     ("watch", include_str!("../../../schemas/watch.json")),

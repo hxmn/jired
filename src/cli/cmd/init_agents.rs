@@ -166,6 +166,14 @@ pub const READ_ONLY: &[ReadOnly] = &[
         "names this instance's fields out of the cached definitions",
     ),
     ro(
+        &["jired", "user", "show"],
+        "prints one user as the server's directory holds them: groups, access, status",
+    ),
+    ro(
+        &["jired", "user", "find"],
+        "searches the server's user directory by name, username or e-mail",
+    ),
+    ro(
         &["jired", "users"],
         "lists the people the workspace knows, out of the snapshots and files",
     ),

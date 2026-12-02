@@ -18,10 +18,10 @@
 
 use crate::api::filter::{self as plan, Call};
 use crate::api::ShareInput;
-use crate::api::{Deployment, Filter, FilterInput, FilterListing, FilterUpdate, JiraApi};
+use crate::api::{Deployment, Filter, FilterInput, FilterListing, FilterUpdate};
 use crate::cli::cmd::prompt::confirm;
 use crate::cli::cmd::search::{answer, ResultArgs};
-use crate::cli::context::Context;
+use crate::cli::cmd::session::{connect, say_calls, Session};
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
@@ -179,26 +179,6 @@ pub fn run(g: &GlobalArgs, cmd: &FilterCmd, out: Out) -> Result<ExitCode> {
         FilterCmd::Delete(args) => delete(g, args, out),
         FilterCmd::Run(args) => run_filter(g, args, out),
     }
-}
-
-/// What every one of these commands starts from: the workspace, a client, and
-/// who "you" is, for the owner column and the delete check.
-struct Session {
-    ctx: Context,
-    client: Box<dyn JiraApi>,
-    me: Option<String>,
-}
-
-fn connect(g: &GlobalArgs, out: Out) -> Result<Session> {
-    let mut ctx = Context::open(g, out)?;
-    let session = crate::store::session::SessionStore::open(&ctx.workspace)?;
-    let account = session.require_account()?;
-    let client = ctx.client_for(&account)?;
-    Ok(Session {
-        ctx,
-        client,
-        me: account.account_id.clone(),
-    })
 }
 
 // ---- filters ---------------------------------------------------------------
@@ -728,18 +708,6 @@ fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
     out.say(format!("deleted filter {} `{}`", f.id, f.name));
     out.emit("filter-delete", &doc_of(true, false));
     Ok(ExitCode::Success)
-}
-
-// ---- shared ----------------------------------------------------------------
-
-fn say_calls(calls: &[Call], out: Out) -> Result<()> {
-    for call in calls {
-        out.say(format!("{} {}", call.method, call.path));
-        if !call.body.is_null() {
-            out.say(serde_json::to_string_pretty(&call.body)?);
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

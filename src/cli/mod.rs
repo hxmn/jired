@@ -315,6 +315,9 @@ pub enum Command {
     Transition(cmd::transition::TransitionArgs),
     /// Take a link off an issue
     Unlink(cmd::link::UnlinkArgs),
+    /// Look up and administer users on the server
+    #[command(subcommand)]
+    User(cmd::user::UserCmd),
     /// The people this workspace knows, and the mention that names each
     Users(cmd::users::UsersArgs),
     /// Which binary this is, and what changed in it
@@ -397,6 +400,7 @@ fn prints_its_answer(command: &Command) -> bool {
         | Command::Version(_)
         | Command::Whoami(_) => true,
         Command::InitAgents(a) => a.print,
+        Command::User(a) => a.prints_its_answer(),
         _ => false,
     }
 }
@@ -449,6 +453,7 @@ fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
         Command::Status(a) => cmd::status::run(g, a, out),
         Command::Transition(a) => cmd::transition::run(g, a, out),
         Command::Unlink(a) => cmd::link::run_unlink(g, a, out),
+        Command::User(a) => cmd::user::run(g, a, out),
         Command::Users(a) => cmd::users::run(g, a, out),
         Command::Version(a) => cmd::version::run(g, a, out),
         Command::Watch(a) => cmd::watch::run(g, a, out),
