@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/permission-scheme-assign/1",
+  "title": "jired permission-scheme assign result",
+  "description": "A project given another permission scheme",
+  "type": "object",
+  "required": [
+    "schema",
+    "dry_run",
+    "done",
+    "project",
+    "from",
+    "to",
+    "file",
+    "requests"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/permission-scheme-assign/1"
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "done": {
+      "type": "boolean",
+      "description": "False on a dry run, when the confirmation was declined, and when there was nothing to change"
+    },
+    "project": {
+      "type": "string"
+    },
+    "from": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/scheme"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The scheme the project used before; null when it could not be read"
+    },
+    "to": {
+      "$ref": "#/$defs/scheme"
+    },
+    "file": {
+      "enum": [
+        "written",
+        "left",
+        "none"
+      ],
+      "description": "written: permission-scheme.toml now holds the new scheme. left: the workspace's own project, but the file was not rewritten. none: another project"
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/call"
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "scheme": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "required": [
+        "method",
+        "path",
+        "body"
+      ],
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "body": {
+          "description": "null for the calls that carry none"
+        }
+      }
+    }
+  }
+}

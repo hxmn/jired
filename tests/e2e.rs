@@ -15841,3 +15841,140 @@ fn a_create_the_server_accepts_and_ignores_is_exit_10() {
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert_eq!(scheme_names(&ws).len(), 3);
 }
+
+#[test]
+fn permission_scheme_assign_asks_first() {
+    let ws = schemes_ws();
+    let (_, calls) = journaled_code(&ws, &["permission-scheme", "assign", "Support"], 7);
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn permission_scheme_assign_sends_the_id_as_a_number() {
+    let ws = schemes_ws();
+    let (doc, calls) = journaled(&ws, &["permission-scheme", "assign", "Support", "--yes"]);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["method"], "PUT");
+    assert_eq!(calls[0]["path"], "/rest/api/2/project/DC/permissionscheme");
+    assert_eq!(calls[0]["body"], json!({"id": 10400}));
+    assert_eq!(doc["from"]["id"], "10000");
+    assert_eq!(doc["to"]["id"], "10400");
+    validate_against("permission-scheme-assign", &doc);
+    assert_eq!(ws.json(&["permission-schemes"])["current"], "10400");
+}
+
+#[test]
+fn permission_scheme_assign_rewrites_the_workspace_file() {
+    let ws = schemes_ws();
+    ws.json(&["pull"]);
+    let doc = ws.json(&["permission-scheme", "assign", "Support", "--yes"]);
+    assert_eq!(doc["file"], "written", "{doc:#}");
+    let text = ws.read(SCHEME_FILE);
+    assert!(text.contains("id = \"10400\""), "{text}");
+    assert!(text.contains("\"group:qa\""), "{text}");
+    assert!(ws.json(&["status"]).get("permission_scheme").is_none());
+    let report = ws.json(&["pull"]);
+    assert_eq!(
+        report["permission_scheme"]["outcome"], "unchanged",
+        "{report:#}"
+    );
+}
+
+#[test]
+fn permission_scheme_assign_refuses_over_local_edits() {
+    let ws = schemes_ws();
+    ws.json(&["pull"]);
+    let edited = ws.read(SCHEME_FILE).replace("    \"reporter\",\n", "");
+    ws.write(SCHEME_FILE, &edited);
+    let (_, calls) = journaled_code(&ws, &["permission-scheme", "assign", "Support", "--yes"], 5);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(ws.read(SCHEME_FILE), edited);
+}
+
+#[test]
+fn permission_scheme_assign_to_the_scheme_in_use_does_nothing() {
+    let ws = schemes_ws();
+    let (doc, calls) = journaled(
+        &ws,
+        &[
+            "permission-scheme",
+            "assign",
+            "Default software scheme",
+            "--yes",
+        ],
+    );
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["done"], false);
+}
+
+#[test]
+fn permission_scheme_assign_to_another_project_writes_no_file() {
+    let ws = schemes_ws();
+    ws.json(&["pull"]);
+    let before = ws.read(SCHEME_FILE);
+    let (doc, calls) = journaled(
+        &ws,
+        &[
+            "permission-scheme",
+            "assign",
+            "Support",
+            "--project",
+            "INFRA",
+            "--yes",
+        ],
+    );
+    assert_eq!(
+        calls[0]["path"],
+        "/rest/api/2/project/INFRA/permissionscheme"
+    );
+    assert_eq!(doc["file"], "none", "{doc:#}");
+    assert_eq!(ws.read(SCHEME_FILE), before);
+}
+
+#[test]
+fn permission_scheme_assign_dry_run_sends_nothing_and_writes_nothing() {
+    let ws = schemes_ws();
+    ws.json(&["pull"]);
+    let before = ws.read(SCHEME_FILE);
+    let (doc, calls) = journaled(&ws, &["permission-scheme", "assign", "Support", "-n"]);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["file"], "left");
+    assert_eq!(doc["requests"][0]["body"], json!({"id": 10400}));
+    assert_eq!(ws.read(SCHEME_FILE), before);
+}
+
+#[test]
+fn permission_scheme_delete_asks_first() {
+    let ws = schemes_ws();
+    let (_, calls) = journaled_code(&ws, &["permission-scheme", "delete", "Support"], 7);
+    assert!(calls.is_empty(), "{calls:?}");
+    let (doc, calls) = journaled(&ws, &["permission-scheme", "delete", "Support", "--yes"]);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["method"], "DELETE");
+    assert!(
+        calls[0]["path"].as_str().unwrap().ends_with("/10400"),
+        "{calls:?}"
+    );
+    validate_against("permission-scheme-delete", &doc);
+    assert_eq!(scheme_names(&ws).len(), 2);
+}
+
+#[test]
+fn permission_scheme_delete_refuses_the_projects_own_scheme() {
+    let ws = schemes_ws();
+    let (_, calls) = journaled_code(&ws, &["permission-scheme", "delete", "10000", "--yes"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn a_delete_the_server_refuses_is_passed_on() {
+    let ws = schemes_ws();
+    ws.write_fixture(
+        "faults.json",
+        json!({"DELETE /rest/api/2/permissionscheme/10400":
+               {"kind": "generic", "message": "The scheme is in use by another project"}}),
+    );
+    let err = ws.json_err(&["permission-scheme", "delete", "Support", "--yes"], 1);
+    assert!(err["message"].as_str().unwrap().contains("in use"), "{err}");
+    assert_eq!(scheme_names(&ws).len(), 3);
+}

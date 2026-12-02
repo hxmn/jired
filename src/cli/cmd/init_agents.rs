@@ -1627,6 +1627,10 @@ mod tests {
                 "creates, renames or deletes a project role on the server",
             ),
             (
+                "permission-scheme",
+                "creates, renames, assigns or deletes a permission scheme on the server",
+            ),
+            (
                 "watch",
                 "adds this account to an issue's watchers on the server, or \
                  takes it off",

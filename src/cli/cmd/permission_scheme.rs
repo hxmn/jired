@@ -13,6 +13,7 @@
 use crate::api::filter::Call;
 use crate::api::permissions as plan;
 use crate::api::{JiraApi, PermissionScheme, SchemeSummary};
+use crate::cli::cmd::prompt::confirm;
 use crate::cli::cmd::session::{connect, say_calls};
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
@@ -32,6 +33,21 @@ pub enum PermissionSchemeCmd {
     Create(CreateArgs),
     /// Rename a scheme, or change its description; its grants are left alone
     Edit(EditArgs),
+    /// Give the project (or --project) this scheme: who may do what changes at once
+    Assign(OneSchemeArgs),
+    /// Delete a scheme no project uses
+    Delete(OneSchemeArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct OneSchemeArgs {
+    /// The scheme: a name, or its id
+    #[arg(value_name = "SCHEME")]
+    pub scheme: String,
+
+    /// Show the API call without sending it
+    #[arg(long, short = 'n')]
+    pub dry_run: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -92,6 +108,8 @@ pub fn run(g: &GlobalArgs, cmd: &PermissionSchemeCmd, out: Out) -> Result<ExitCo
         PermissionSchemeCmd::Show(args) => show(g, args, out),
         PermissionSchemeCmd::Create(args) => create(g, args, out),
         PermissionSchemeCmd::Edit(args) => edit(g, args, out),
+        PermissionSchemeCmd::Assign(args) => assign(g, args, out),
+        PermissionSchemeCmd::Delete(args) => delete(g, args, out),
     }
 }
 
@@ -455,6 +473,193 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     out.emit(
         "permission-scheme-update",
         &doc(&summary_of(&after), true, std::slice::from_ref(&call)),
+    );
+    Ok(ExitCode::Success)
+}
+
+// ---- assign ----------------------------------------------------------------
+
+/// What became of `permission-scheme.toml` after an assignment.
+const FILE_WRITTEN: &str = "written";
+const FILE_LEFT: &str = "left";
+const FILE_NONE: &str = "none";
+
+fn assign(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
+    let mut s = connect(g, out)?;
+    let client = s.client.as_ref();
+    let project = s.ctx.resolver.require("workspace.project")?;
+    // The workspace's own project is what its config file says, whatever
+    // `--project` or the environment point this one command at.
+    let own = s
+        .ctx
+        .local_config()?
+        .get("workspace.project")
+        .is_some_and(|p| p.eq_ignore_ascii_case(&project));
+    let target = resolve(&all(client)?, &args.scheme)?;
+    let from = crate::api::block_on(client.permission_scheme(&project))
+        .ok()
+        .map(|sch| summary_of(&sch));
+    let doc = |done: bool, file: &str, requests: &[Call]| {
+        json!({
+            "dry_run": args.dry_run,
+            "done": done,
+            "project": project,
+            "from": from.as_ref().map(scheme_doc),
+            "to": scheme_doc(&target),
+            "file": file,
+            "requests": requests,
+        })
+    };
+    if from.as_ref().is_some_and(|f| f.id == target.id) {
+        out.say(format!("{project} already uses \"{}\"", target.name));
+        out.emit("permission-scheme-assign", &doc(false, FILE_NONE, &[]));
+        return Ok(ExitCode::Success);
+    }
+    let engine = crate::sync::Engine::open(&mut s.ctx)?;
+    let sync = own && crate::sync::permissions::enabled(&mut s.ctx)?;
+    // The file is rewritten for the new scheme below; an edit in it for the
+    // old one would be lost, so it has to go out, or be let go, first.
+    if sync && crate::sync::permissions::local(&mut s.ctx, &engine)?.is_some() {
+        return Err(JiredError::conflict(format!(
+            "{} has edits for the scheme being replaced: push them, or discard them with \
+             `jired pull --strategy theirs`, first",
+            crate::doc::permissions::FILE_NAME
+        )));
+    }
+    let call = plan::assign_scheme(client.deployment(), &project, &target.id);
+    let left_or_none = if own { FILE_LEFT } else { FILE_NONE };
+    if args.dry_run {
+        say_calls(std::slice::from_ref(&call), out)?;
+        out.emit(
+            "permission-scheme-assign",
+            &doc(false, left_or_none, std::slice::from_ref(&call)),
+        );
+        return Ok(ExitCode::Success);
+    }
+    let question = format!(
+        "use permission scheme \"{}\" (id {}) for {project}{}? Who may do what in {project} \
+         changes at once.",
+        target.name,
+        target.id,
+        from.as_ref()
+            .map(|f| format!(" instead of \"{}\"", f.name))
+            .unwrap_or_default()
+    );
+    if !confirm(&question, s.ctx.yes, s.ctx.resolver.interactive())? {
+        out.say("cancelled — nothing was changed");
+        out.emit("permission-scheme-assign", &doc(false, left_or_none, &[]));
+        return Ok(ExitCode::Success);
+    }
+    crate::api::block_on(client.assign_permission_scheme(&project, &target.id))?;
+    let after = crate::api::block_on(client.permission_scheme(&project))?;
+    if after.id != target.id {
+        return Err(not_kept(format!(
+            "the server accepted giving {project} the scheme {} but it uses {} (\"{}\")",
+            target.id, after.id, after.name
+        )));
+    }
+    out.say(format!(
+        "{project} now uses permission scheme \"{}\" (id {})",
+        target.name, target.id
+    ));
+
+    // The scheme just read back is the new remote and the new base: the file
+    // is written from it as a pull would write a new one, with no request more
+    // than the catalog that names its permissions.
+    let mut file = left_or_none;
+    if sync {
+        match crate::api::block_on(client.permission_catalog()) {
+            Ok(catalog) => {
+                for side in [
+                    crate::store::state::SchemeSide::Remote,
+                    crate::store::state::SchemeSide::Base,
+                ] {
+                    engine
+                        .state
+                        .set_permission_scheme(&project, side, Some(&after.raw))?;
+                }
+                let (doc, notes) = crate::sync::permissions::to_doc(&after, &catalog, &project);
+                let path = engine
+                    .projector
+                    .root()
+                    .join(crate::doc::permissions::FILE_NAME);
+                crate::workspace::write_atomic(&path, doc.render(&notes))
+                    .map_err(|e| crate::error::io_error("write", &path, e))?;
+                file = FILE_WRITTEN;
+            }
+            Err(e) => out.warn(format!(
+                "cannot list the permissions ({}): run `jired pull` to write the new scheme's file",
+                e.message
+            )),
+        }
+    }
+    out.emit(
+        "permission-scheme-assign",
+        &doc(true, file, std::slice::from_ref(&call)),
+    );
+    Ok(ExitCode::Success)
+}
+
+// ---- delete ----------------------------------------------------------------
+
+fn delete(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
+    let mut s = connect(g, out)?;
+    let client = s.client.as_ref();
+    let target = resolve(&all(client)?, &args.scheme)?;
+    // Other projects' use of a scheme cannot be told from here — no route
+    // lists it — and the server refuses that delete in its own words. This
+    // workspace's own project can be told, and is.
+    if let Some(project) = s.ctx.resolver.get_quiet("workspace.project")? {
+        if crate::api::block_on(client.permission_scheme(&project))
+            .is_ok_and(|sch| sch.id == target.id)
+        {
+            return Err(JiredError::usage(format!(
+                "{project} uses this scheme: assign another first"
+            ))
+            .with_detail("scheme", target.id.clone())
+            .with_hint("jired permission-scheme assign SCHEME"));
+        }
+    }
+    let call = plan::delete_scheme(client.deployment(), &target.id);
+    let doc = |done: bool, requests: &[Call]| {
+        json!({
+            "dry_run": args.dry_run,
+            "done": done,
+            "scheme": scheme_doc(&target),
+            "requests": requests,
+        })
+    };
+    if args.dry_run {
+        say_calls(std::slice::from_ref(&call), out)?;
+        out.emit(
+            "permission-scheme-delete",
+            &doc(false, std::slice::from_ref(&call)),
+        );
+        return Ok(ExitCode::Success);
+    }
+    let question = format!(
+        "delete permission scheme \"{}\" (id {})?",
+        target.name, target.id
+    );
+    if !confirm(&question, s.ctx.yes, s.ctx.resolver.interactive())? {
+        out.say("cancelled — nothing was changed");
+        out.emit("permission-scheme-delete", &doc(false, &[]));
+        return Ok(ExitCode::Success);
+    }
+    crate::api::block_on(client.delete_permission_scheme(&target.id))?;
+    if all(client)?.iter().any(|x| x.id == target.id) {
+        return Err(not_kept(format!(
+            "the server accepted the deletion of permission scheme {} but it is still there",
+            target.id
+        )));
+    }
+    out.say(format!(
+        "deleted permission scheme \"{}\" (id {})",
+        target.name, target.id
+    ));
+    out.emit(
+        "permission-scheme-delete",
+        &doc(true, std::slice::from_ref(&call)),
     );
     Ok(ExitCode::Success)
 }

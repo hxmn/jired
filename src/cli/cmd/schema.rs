@@ -102,8 +102,16 @@ pub const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../../schemas/permission-scheme.json"),
     ),
     (
+        "permission-scheme-assign",
+        include_str!("../../../schemas/permission-scheme-assign.json"),
+    ),
+    (
         "permission-scheme-create",
         include_str!("../../../schemas/permission-scheme-create.json"),
+    ),
+    (
+        "permission-scheme-delete",
+        include_str!("../../../schemas/permission-scheme-delete.json"),
     ),
     (
         "permission-scheme-update",
