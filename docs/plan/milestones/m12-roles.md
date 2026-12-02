@@ -12,8 +12,7 @@ of M10's code.
 
 ## Status
 
-**Built, not released.** M12.1–M12.9, 2026-12-02. It becomes *done* with the
-release commit, when the user asks for one. Not yet run against a live Jira:
+**Done — released in 0.44.0** (M12.1–M12.9, 2026-12-02). Not yet run against a live Jira:
 that a member is added by username is still Atlassian's reference.
 
 ## How to use this document

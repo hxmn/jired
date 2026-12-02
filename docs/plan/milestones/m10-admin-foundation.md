@@ -17,8 +17,8 @@ with a personal access token and then with the password, 2026-12-02, answers
 in [instance-admin.md](../instance-admin.md#answers-so-far). What it could not
 read — the XML export, the screen scheme pages — is behind a WebSudo this
 instance grants only to a browser session. All of M10.2 is open. Of the code
-tasks: **M10.4 is struck; M10.5 and M10.7 wait on nothing and can be built
-now**; M10.6 is specified below from what was seen, and can be built and
+tasks: **M10.4 is struck; M10.5 and M10.7 are built, not released**
+(2026-12-02); M10.6 is specified below from what was seen, and can be built and
 tested against `loopback`, but its success path has not been seen on a live
 server.
 
