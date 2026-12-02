@@ -34,6 +34,7 @@ pub mod release;
 pub mod report;
 pub mod reset;
 pub mod resolve;
+pub mod role;
 pub mod schema;
 pub mod search;
 pub mod session;

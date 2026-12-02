@@ -122,6 +122,19 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     ("releases", include_str!("../../../schemas/releases.json")),
     ("reset", include_str!("../../../schemas/reset.json")),
     ("resolve", include_str!("../../../schemas/resolve.json")),
+    (
+        "role-create",
+        include_str!("../../../schemas/role-create.json"),
+    ),
+    (
+        "role-delete",
+        include_str!("../../../schemas/role-delete.json"),
+    ),
+    (
+        "role-update",
+        include_str!("../../../schemas/role-update.json"),
+    ),
+    ("roles", include_str!("../../../schemas/roles.json")),
     ("schema", include_str!("../../../schemas/schema.json")),
     ("schemas", include_str!("../../../schemas/schemas.json")),
     ("search", include_str!("../../../schemas/search.json")),

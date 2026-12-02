@@ -14877,3 +14877,154 @@ fn jired_will_not_delete_a_group_its_own_account_is_in() {
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert_eq!(doc["done"], true);
 }
+
+// ---------------------------------------------------------------------------
+// Project roles and admin/roles.toml [M12]
+// ---------------------------------------------------------------------------
+
+/// The roles and their members the shared fixtures do not record. Apply it
+/// after `with_permission_scheme` when a test wants both: each copies a
+/// `roles.json`, and this one's four roles are the ones that must stay.
+fn with_project_roles(ws: &Ws) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/project-roles")
+        .join(ws.deployment.dir());
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        std::fs::copy(entry.path(), ws.fixtures.join(entry.file_name())).unwrap();
+    }
+}
+
+fn project_roles_ws() -> Ws {
+    let ws = Ws::of(Deployment::DataCenter);
+    with_project_roles(&ws);
+    ws.init();
+    ws
+}
+
+/// The "server's" roles, as they stand after the commands of a test.
+fn roles_on_server(ws: &Ws) -> Vec<Value> {
+    serde_json::from_str::<Value>(
+        &std::fs::read_to_string(ws.fixtures.join("project-roles.json")).unwrap(),
+    )
+    .unwrap()
+    .as_array()
+    .unwrap()
+    .clone()
+}
+
+#[test]
+fn roles_lists_every_role() {
+    let ws = project_roles_ws();
+    let doc = ws.json(&["roles"]);
+    let names: Vec<&str> = doc["roles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["Administrators", "Developers", "Service Desk Team", "Users"]
+    );
+    assert_eq!(doc["roles"][1]["id"], "10001");
+    validate_against("roles", &doc);
+}
+
+#[test]
+fn role_create_makes_the_role() {
+    let ws = project_roles_ws();
+    let (doc, calls) = journaled(&ws, &["role", "create", "QA"]);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["method"], "POST");
+    assert_eq!(calls[0]["path"], "/rest/api/2/role");
+    assert_eq!(calls[0]["body"], json!({"name": "QA"}));
+    assert_eq!(doc["role"]["name"], "QA");
+    validate_against("role-create", &doc);
+    assert!(roles_on_server(&ws).iter().any(|r| r["name"] == "QA"));
+
+    let dry = ws.json(&[
+        "role",
+        "create",
+        "Triage",
+        "--description",
+        "First look",
+        "-n",
+    ]);
+    assert_eq!(dry["role"], Value::Null);
+    validate_against("role-create", &dry);
+}
+
+#[test]
+fn role_create_refuses_a_name_that_exists() {
+    let ws = project_roles_ws();
+    let (_, calls) = journaled_code(&ws, &["role", "create", "developers"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn role_edit_sends_only_what_changed() {
+    let ws = project_roles_ws();
+    let (doc, calls) = journaled(
+        &ws,
+        &[
+            "role",
+            "edit",
+            "Developers",
+            "--name",
+            "Engineers",
+            "--description",
+            "A project role that represents developers in a project",
+        ],
+    );
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["path"], "/rest/api/2/role/10001");
+    assert_eq!(calls[0]["body"], json!({"name": "Engineers"}));
+    assert_eq!(doc["role"]["name"], "Engineers");
+    validate_against("role-update", &doc);
+
+    let (doc, calls) = journaled(&ws, &["role", "edit", "10001", "--name", "Engineers"]);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["done"], false);
+}
+
+#[test]
+fn role_delete_asks_first() {
+    let ws = project_roles_ws();
+    let (_, calls) = journaled_code(&ws, &["role", "delete", "Service Desk Team"], 7);
+    assert!(calls.is_empty(), "{calls:?}");
+    let (doc, calls) = journaled(&ws, &["role", "delete", "service desk team", "--yes"]);
+    assert_eq!(calls[0]["method"], "DELETE");
+    assert!(
+        calls[0]["path"].as_str().unwrap().ends_with("/role/10003"),
+        "{calls:?}"
+    );
+    validate_against("role-delete", &doc);
+    assert!(!roles_on_server(&ws).iter().any(|r| r["id"] == 10003));
+}
+
+#[test]
+fn role_delete_with_swap_sends_the_other_roles_id() {
+    let ws = project_roles_ws();
+    let (_, calls) = journaled(
+        &ws,
+        &[
+            "role",
+            "delete",
+            "Service Desk Team",
+            "--swap",
+            "Users",
+            "--yes",
+        ],
+    );
+    assert_eq!(calls[0]["path"], "/rest/api/2/role/10003?swap=10000");
+    let (_, calls) = journaled_code(&ws, &["role", "delete", "Users", "--swap", "users"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn an_account_that_may_not_read_roles_is_exit_3() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.init();
+    let err = ws.json_err(&["roles"], 3);
+    assert_eq!(err["kind"], "auth", "{err}");
+}

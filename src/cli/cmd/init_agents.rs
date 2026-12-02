@@ -165,6 +165,7 @@ pub const READ_ONLY: &[ReadOnly] = &[
         &["jired", "fields"],
         "names this instance's fields out of the cached definitions",
     ),
+    ro(&["jired", "roles"], "lists the instance's project roles"),
     ro(
         &["jired", "groups"],
         "lists the server's groups, or those whose name contains a text",
@@ -1597,6 +1598,10 @@ mod tests {
                 "group",
                 "creates or deletes a group, and adds or removes its members, on \
                  the server",
+            ),
+            (
+                "role",
+                "creates, renames or deletes a project role on the server",
             ),
             (
                 "watch",

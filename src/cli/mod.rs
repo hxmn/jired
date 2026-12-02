@@ -300,6 +300,11 @@ pub enum Command {
     Reset(cmd::reset::ResetArgs),
     /// Resolve recorded conflicts
     Resolve(cmd::resolve::ResolveArgs),
+    /// Work with the instance's project roles: create, edit, delete
+    #[command(subcommand)]
+    Role(cmd::role::RoleCmd),
+    /// List the instance's project roles
+    Roles(cmd::role::RolesArgs),
     /// Print JSON Schemas for outputs and the frontmatter format
     Schema(cmd::schema::SchemaArgs),
     /// Run a JQL search
@@ -397,6 +402,7 @@ fn prints_its_answer(command: &Command) -> bool {
         | Command::Projects(_)
         | Command::Releases(_)
         | Command::Report(_)
+        | Command::Roles(_)
         | Command::Schema(_)
         | Command::Search(_)
         | Command::Show(_)
@@ -453,6 +459,8 @@ fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
         Command::Report(a) => cmd::report::run(g, a, out),
         Command::Reset(a) => cmd::reset::run(g, a, out),
         Command::Resolve(a) => cmd::resolve::run(g, a, out),
+        Command::Role(a) => cmd::role::run(g, a, out),
+        Command::Roles(a) => cmd::role::run_list(g, a, out),
         Command::Schema(a) => cmd::schema::run(a, out),
         Command::Search(a) => cmd::search::run(g, a, out),
         Command::Set(a) => cmd::set::run(g, a, out),
