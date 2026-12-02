@@ -14,15 +14,15 @@
 //! [`crate::api::cloud`].
 
 use crate::api::client::{
-    Agile, ApiSpec, Directory, FieldSet, Filters, Issues, Permissions, Projects, Roles, SearchPage,
-    SearchQuery, Server, SpecModule, UserScope, Users,
+    Agile, ApiSpec, Directory, FieldSet, Filters, Issues, Permissions, Projects, Roles, Screens,
+    SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
 };
 use crate::api::datacenter::routes::{self, Module, Route};
 use crate::api::http::HttpClient;
 use crate::api::model::*;
 use crate::api::normalize::{self, FieldMap};
 use crate::api::wire;
-use crate::api::{directory, filter, permissions, roles, Deployment, Markup};
+use crate::api::{directory, filter, permissions, roles, screens, Deployment, Markup};
 use crate::error::{JiredError, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -1676,6 +1676,157 @@ impl Roles for Rest {
         ))
         .await?;
         Ok(())
+    }
+}
+
+impl Rest {
+    /// Every page of a Cloud listing, its entries in order.
+    async fn cloud_pages(&self, route: &Route, query: &[(&str, &str)]) -> Result<Vec<Value>> {
+        let mut out = Vec::new();
+        loop {
+            let start = out.len().to_string();
+            let mut q: Vec<(&str, &str)> = query.to_vec();
+            q.push(("startAt", &start));
+            q.push(("maxResults", "50"));
+            let v = self.get(route, &[], &q).await?;
+            let page = screens::values(&v);
+            let n = page.len();
+            out.extend(page);
+            if n == 0 || screens::is_last(&v) {
+                return Ok(out);
+            }
+        }
+    }
+
+    /// A project's issue types, id → name, for the names a wiring shows.
+    async fn issue_type_names(
+        &self,
+        project: &str,
+    ) -> Result<std::collections::BTreeMap<String, String>> {
+        let mut names = std::collections::BTreeMap::new();
+        let mut start = 0usize;
+        loop {
+            let v = self
+                .get(
+                    &routes::CREATE_META_TYPES,
+                    &[("projectIdOrKey", project)],
+                    &[("startAt", &start.to_string()), ("maxResults", "50")],
+                )
+                .await?;
+            let page = screens::values(&v);
+            let n = page.len();
+            for t in &page {
+                if let (Some(id), Some(name)) = (
+                    t.get("id").and_then(filter::id_of),
+                    t.get("name").and_then(Value::as_str),
+                ) {
+                    names.insert(id, name.to_string());
+                }
+            }
+            if n == 0 || screens::is_last(&v) {
+                return Ok(names);
+            }
+            start += n;
+        }
+    }
+}
+
+#[async_trait]
+impl Screens for Rest {
+    async fn screen_wiring(&self, project: &str) -> Result<ScreenWiring> {
+        use crate::api::datacenter::web::project_screens;
+        if self.deployment == Deployment::DataCenter {
+            let page = self
+                .http
+                .get_page(&project_screens::PATH.replace("{key}", project))
+                .await?;
+            return project_screens::parse(&page.html).map_err(|what| {
+                JiredError::unsupported_server(format!(
+                    "cannot read which screens {project} uses: {what}"
+                ))
+                .with_detail("page", page.url.clone())
+                .with_hint("the project's settings page did not answer as a 10.7.4's does")
+            });
+        }
+        let id = self.project(project).await?.id;
+        let listed = self
+            .cloud_pages(&crate::api::cloud::ITSS_FOR_PROJECT, &[("projectId", &id)])
+            .await?;
+        let scheme =
+            screens::cloud_scheme_from_json(&json!({ "values": listed })).ok_or_else(|| {
+                JiredError::unsupported_server(format!(
+                    "{project}'s screens are not managed by a scheme"
+                ))
+            })?;
+        let mapped = self
+            .cloud_pages(
+                &crate::api::cloud::ITSS_MAPPINGS,
+                &[("issueTypeScreenSchemeId", &scheme.id)],
+            )
+            .await?;
+        let mappings = screens::cloud_mappings_from_json(&json!({ "values": mapped }));
+        let mut ids: Vec<&str> = mappings.iter().map(|(_, s)| s.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        let query: Vec<(&str, &str)> = ids.iter().map(|i| ("id", *i)).collect();
+        let listed = self
+            .cloud_pages(&crate::api::cloud::SCREEN_SCHEMES, &query)
+            .await?;
+        let schemes = screens::cloud_screen_schemes_from_json(&json!({ "values": listed }));
+        let types = self.issue_type_names(project).await?;
+        let uses = screens::cloud_wiring(&mappings, &schemes, &types);
+        let mut screen_ids: Vec<String> = uses
+            .iter()
+            .flat_map(|u| [u.create.clone(), u.edit.clone(), u.view.clone()])
+            .collect();
+        screen_ids.sort();
+        screen_ids.dedup();
+        let query: Vec<(&str, &str)> = screen_ids.iter().map(|i| ("id", i.as_str())).collect();
+        let screen_names = self
+            .cloud_pages(&crate::api::cloud::SCREENS, &query)
+            .await?
+            .iter()
+            .filter_map(|s| {
+                Some((
+                    s.get("id").and_then(filter::id_of)?,
+                    s.get("name")?.as_str()?.to_string(),
+                ))
+            })
+            .collect();
+        Ok(ScreenWiring {
+            scheme,
+            screen_schemes: uses,
+            screen_names,
+        })
+    }
+
+    async fn screen_tabs(&self, screen_id: &str) -> Result<Vec<ScreenTab>> {
+        let v = self
+            .get(&routes::SCREEN_TABS, &[("screenId", screen_id)], &[])
+            .await?;
+        let mut tabs = screens::tabs_from_json(&v);
+        for tab in &mut tabs {
+            let v = self
+                .get(
+                    &routes::SCREEN_TAB_FIELDS,
+                    &[("screenId", screen_id), ("tabId", &tab.id)],
+                    &[],
+                )
+                .await?;
+            tab.fields = screens::fields_from_json(&v);
+        }
+        Ok(tabs)
+    }
+
+    async fn screen_available_fields(&self, screen_id: &str) -> Result<Vec<ScreenField>> {
+        let v = self
+            .get(
+                &routes::SCREEN_AVAILABLE_FIELDS,
+                &[("screenId", screen_id)],
+                &[],
+            )
+            .await?;
+        Ok(screens::fields_from_json(&v))
     }
 }
 

@@ -198,6 +198,43 @@ pub const MY_PERMISSIONS: Route = Route {
     query: &["permissions"],
 };
 
+/// Which issue type screen scheme a project uses: REST on Cloud, where a
+/// Data Center has only its settings page.
+pub const ITSS_FOR_PROJECT: Route = Route {
+    id: "getIssueTypeScreenSchemeProjectAssociations",
+    method: "GET",
+    module: Module::Api,
+    path: "issuetypescreenscheme/project",
+    query: &["startAt", "maxResults", "projectId"],
+};
+
+/// Which screen scheme each issue type of an issue type screen scheme gets.
+pub const ITSS_MAPPINGS: Route = Route {
+    id: "getIssueTypeScreenSchemeMappings",
+    method: "GET",
+    module: Module::Api,
+    path: "issuetypescreenscheme/mapping",
+    query: &["startAt", "maxResults", "issueTypeScreenSchemeId"],
+};
+
+/// Screen schemes by id, each with the screen it gives each operation.
+pub const SCREEN_SCHEMES: Route = Route {
+    id: "getScreenSchemes",
+    method: "GET",
+    module: Module::Api,
+    path: "screenscheme",
+    query: &["startAt", "maxResults", "id"],
+};
+
+/// Screens by id, for their names.
+pub const SCREENS: Route = Route {
+    id: "getScreens",
+    method: "GET",
+    module: Module::Api,
+    path: "screens",
+    query: &["startAt", "maxResults", "id"],
+};
+
 /// Where Atlassian publishes the Cloud OpenAPI document.
 ///
 /// Named here so the error a Cloud user gets can point at it, not fetched: it

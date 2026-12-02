@@ -9,7 +9,7 @@
 //! Set `JIRED_FIXTURES=<dir>` to activate it for any command.
 
 use crate::api::client::{
-    Agile, ApiSpec, Directory, Filters, Issues, Permissions, Projects, Roles, SearchPage,
+    Agile, ApiSpec, Directory, Filters, Issues, Permissions, Projects, Roles, Screens, SearchPage,
     SearchQuery, Server, SpecModule, UserScope, Users,
 };
 use crate::api::model::*;
@@ -2681,6 +2681,62 @@ impl Roles for FixtureClient {
 fn no_such_scheme(id: &str) -> JiredError {
     JiredError::usage(format!("No permission scheme with id {id} (HTTP 404)"))
         .with_detail("status", 404)
+}
+
+impl FixtureClient {
+    /// The screens on record, in jired's own normal form: the snapshot's
+    /// `scheme`, `screen_schemes` and `screens`, and the `available` fields.
+    fn stored_screens(&self) -> Result<Value> {
+        read_json(&self.dir, "screens.json").ok_or_else(|| scheme_refused("screens.json"))
+    }
+
+    fn stored_screen(&self, id: &str) -> Result<Screen> {
+        let v = self.stored_screens()?;
+        v["screens"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|s| s["id"].as_str() == Some(id))
+            .and_then(|s| serde_json::from_value(s.clone()).ok())
+            .ok_or_else(|| {
+                JiredError::usage(format!("No screen with id {id} (HTTP 404)"))
+                    .with_detail("status", 404)
+            })
+    }
+}
+
+#[async_trait]
+impl Screens for FixtureClient {
+    async fn screen_wiring(&self, _project: &str) -> Result<ScreenWiring> {
+        let v = self.stored_screens()?;
+        let bad = || JiredError::usage("screens.json is not in the shape a snapshot has");
+        let screen_names = v["screens"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| {
+                Some((
+                    s["id"].as_str()?.to_string(),
+                    s["name"].as_str()?.to_string(),
+                ))
+            })
+            .collect();
+        Ok(ScreenWiring {
+            scheme: serde_json::from_value(v["scheme"].clone()).map_err(|_| bad())?,
+            screen_schemes: serde_json::from_value(v["screen_schemes"].clone())
+                .map_err(|_| bad())?,
+            screen_names,
+        })
+    }
+
+    async fn screen_tabs(&self, screen_id: &str) -> Result<Vec<ScreenTab>> {
+        Ok(self.stored_screen(screen_id)?.tabs)
+    }
+
+    async fn screen_available_fields(&self, screen_id: &str) -> Result<Vec<ScreenField>> {
+        self.stored_screen(screen_id)?;
+        Ok(serde_json::from_value(self.stored_screens()?["available"].clone()).unwrap_or_default())
+    }
 }
 
 /// What a recording without `directory.json` answers: the account may not

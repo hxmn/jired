@@ -1,0 +1,108 @@
+{
+  "scheme": {
+    "id": "10300",
+    "name": "DC: Issue Type Screen Scheme"
+  },
+  "screen_schemes": [
+    {
+      "id": "10200",
+      "name": "DC: Default Screen Scheme",
+      "default": true,
+      "issue_types": [
+        "Story",
+        "Task"
+      ],
+      "create": "10100",
+      "edit": "10100",
+      "view": "10100"
+    },
+    {
+      "id": "10201",
+      "name": "DC: Bug Screen Scheme",
+      "default": false,
+      "issue_types": [
+        "Bug"
+      ],
+      "create": "10101",
+      "edit": "10100",
+      "view": "10100"
+    }
+  ],
+  "screens": [
+    {
+      "id": "10100",
+      "name": "DC Default Issue Screen",
+      "tabs": [
+        {
+          "id": "10200",
+          "name": "Field Tab",
+          "fields": [
+            {
+              "id": "summary",
+              "name": "Summary"
+            },
+            {
+              "id": "issuetype",
+              "name": "Issue Type"
+            },
+            {
+              "id": "description",
+              "name": "Description"
+            },
+            {
+              "id": "customfield_10100",
+              "name": "Story Points"
+            }
+          ]
+        },
+        {
+          "id": "10201",
+          "name": "Details",
+          "fields": []
+        }
+      ]
+    },
+    {
+      "id": "10101",
+      "name": "DC Bug Create Screen",
+      "tabs": [
+        {
+          "id": "10202",
+          "name": "Bug",
+          "fields": [
+            {
+              "id": "summary",
+              "name": "Summary"
+            },
+            {
+              "id": "description",
+              "name": "Description"
+            },
+            {
+              "id": "environment",
+              "name": "Environment"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "available": [
+    {
+      "id": "labels",
+      "name": "Labels"
+    },
+    {
+      "id": "customfield_10200",
+      "name": "Reviewer"
+    },
+    {
+      "id": "priority",
+      "name": "Priority"
+    },
+    {
+      "id": "duedate",
+      "name": "Due Date"
+    }
+  ]
+}

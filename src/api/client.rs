@@ -475,6 +475,19 @@ pub trait Roles: Send + Sync {
     ) -> Result<()>;
 }
 
+/// Screens: which a project uses, and their tabs and fields.
+#[async_trait]
+pub trait Screens: Send + Sync {
+    /// Which screens the project uses, for which issue types and operations.
+    async fn screen_wiring(&self, project: &str) -> Result<ScreenWiring>;
+
+    /// One screen's tabs in order, each with its fields in order.
+    async fn screen_tabs(&self, screen_id: &str) -> Result<Vec<ScreenTab>>;
+
+    /// The fields that could be added to this screen.
+    async fn screen_available_fields(&self, screen_id: &str) -> Result<Vec<ScreenField>>;
+}
+
 /// The user directory: people and groups, as an administrator sees them.
 #[async_trait]
 pub trait Directory: Send + Sync {
@@ -519,7 +532,7 @@ pub trait Directory: Send + Sync {
 /// double written for a test covers only the part its subject uses; anything
 /// that implements every part is a `JiraApi`, with nothing more to write.
 pub trait JiraApi:
-    Server + Users + Issues + Agile + Projects + Filters + Permissions + Roles + Directory
+    Server + Users + Issues + Agile + Projects + Filters + Permissions + Roles + Screens + Directory
 {
 }
 
@@ -532,6 +545,7 @@ impl<
             + Filters
             + Permissions
             + Roles
+            + Screens
             + Directory
             + ?Sized,
     > JiraApi for T

@@ -449,6 +449,38 @@ route!(
     "group",
 );
 
+// ---- Screens ----------------------------------------------------------------
+//
+// A screen's tabs and the fields on them are public REST on both deployments;
+// which screen a project uses for what is not, on a Data Center, and is read
+// from the project settings page instead (`OUTSIDE_THE_SPEC`).
+
+route!(
+    SCREEN_TABS,
+    "getAllTabs",
+    "GET",
+    Api,
+    "screens/{screenId}/tabs",
+    "projectKey",
+);
+route!(
+    SCREEN_TAB_FIELDS,
+    "getAllFields",
+    "GET",
+    Api,
+    "screens/{screenId}/tabs/{tabId}/fields",
+    "projectKey",
+);
+route!(
+    /// The fields that could be put on the screen: what an addition is
+    /// checked against before anything is sent.
+    SCREEN_AVAILABLE_FIELDS,
+    "getFieldsToAdd",
+    "GET",
+    Api,
+    "screens/{screenId}/availableFields",
+);
+
 // ---- The directory: users and groups ----------------------------------------
 //
 // What an administrator reads and changes about people and groups. A user is
@@ -919,6 +951,9 @@ pub const ALL: &[&Route] = &[
     &DELETE_ROLE,
     &ADD_ROLE_ACTORS,
     &DELETE_ROLE_ACTOR,
+    &SCREEN_TABS,
+    &SCREEN_TAB_FIELDS,
+    &SCREEN_AVAILABLE_FIELDS,
     &GROUP_MEMBERS,
     &CREATE_USER,
     &UPDATE_USER,
@@ -1100,6 +1135,9 @@ mod tests {
             "deleteProjectRole",
             "addActorUsers",
             "deleteActor",
+            "getAllTabs",
+            "getAllFields",
+            "getFieldsToAdd",
             "getUsersFromGroup",
             "createUser",
             "updateUser",
@@ -1150,7 +1188,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 84, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 87, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).

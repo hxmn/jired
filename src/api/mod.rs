@@ -21,13 +21,14 @@ pub mod normalize;
 pub mod permissions;
 pub mod rest;
 pub mod roles;
+pub mod screens;
 pub mod scrub;
 pub mod tls;
 pub mod wire;
 
 pub use client::{
     Agile, ApiSpec, Directory, FieldSet, Filters, Issues, JiraApi, Permissions, Projects, Roles,
-    SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
+    Screens, SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
 };
 pub use http::TlsOptions;
 pub use model::*;

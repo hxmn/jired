@@ -25,7 +25,6 @@ use crate::api::model::{NamedId, ScreenSchemeUse, ScreenWiring};
 use std::collections::BTreeMap;
 
 /// The page, under the instance's base URL.
-#[allow(dead_code)]
 pub(crate) const PATH: &str = "/plugins/servlet/project-config/{key}/screens";
 
 /// One start tag: its name, its text between `<` and `>`, and where it ends.
@@ -113,7 +112,6 @@ fn title(html: &str) -> String {
 }
 
 /// The wiring on the page, or what the page was instead.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn parse(html: &str) -> Result<ScreenWiring, String> {
     let all = tags(html);
     if !all.iter().any(|t| t.id_is("project-config-panel-screens")) {
