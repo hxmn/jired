@@ -2256,6 +2256,106 @@ impl FixtureClient {
             .and_then(|v| v.as_array().cloned())
             .ok_or_else(|| scheme_refused("project-roles.json"))
     }
+
+    /// Put the roles back on disk, and `roles.json` — the project's listing,
+    /// name → URL — in step with them, since the permission scheme reads that.
+    fn save_project_roles(&self, roles: &[Value]) {
+        let listing: serde_json::Map<String, Value> = roles
+            .iter()
+            .filter_map(|r| Some((r["name"].as_str()?.to_string(), r["self"].clone())))
+            .collect();
+        for (name, value) in [
+            ("project-roles.json", Value::Array(roles.to_vec())),
+            ("roles.json", Value::Object(listing)),
+        ] {
+            if let Ok(text) = serde_json::to_string_pretty(&value) {
+                let _ = std::fs::write(self.dir.join(name), text);
+            }
+        }
+    }
+
+    /// Record a planned role call, and the roles to change if it is carried out.
+    fn role_write(&self, call: &crate::api::filter::Call) -> Result<Option<Vec<Value>>> {
+        self.record(call.method, &call.path, call.body.clone())?;
+        if !self.applies(call.method, &call.path) {
+            return Ok(None);
+        }
+        self.stored_project_roles().map(Some)
+    }
+
+    fn role_index(roles: &[Value], id: &str) -> Result<usize> {
+        roles
+            .iter()
+            .position(|r| crate::api::filter::id_of(&r["id"]).as_deref() == Some(id))
+            .ok_or_else(|| {
+                JiredError::usage(format!("No project role with id {id} (HTTP 404)"))
+                    .with_detail("status", 404)
+            })
+    }
+
+    /// Whether an actor in a role's payload is this member.
+    fn is_actor(actor: &Value, member: &RoleMember) -> bool {
+        let user = actor["type"] == "atlassian-user-role-actor";
+        match member.kind {
+            RoleMemberKind::User => {
+                user && (actor["name"].as_str() == Some(member.name.as_str())
+                    || actor
+                        .pointer("/actorUser/accountId")
+                        .and_then(Value::as_str)
+                        == Some(member.name.as_str()))
+            }
+            RoleMemberKind::Group => {
+                !user
+                    && (actor["name"].as_str() == Some(member.name.as_str())
+                        || member.group_id.is_some()
+                            && actor.pointer("/actorGroup/groupId").and_then(Value::as_str)
+                                == member.group_id.as_deref())
+            }
+        }
+    }
+
+    /// An actor in the server's shape for this deployment.
+    fn actor_for(&self, member: &RoleMember) -> Result<Value> {
+        let id: u64 = self.next_id().parse().unwrap_or_default();
+        match member.kind {
+            RoleMemberKind::User => {
+                let user = self
+                    .stored_holder_users()
+                    .into_iter()
+                    .find(|u| u.id == member.name)
+                    .ok_or_else(|| {
+                        bad_request(&format!("User '{}' does not exist.", member.name))
+                    })?;
+                let shown = user.display_name.unwrap_or_else(|| user.id.clone());
+                Ok(match self.deployment {
+                    Deployment::DataCenter => json!({"id": id, "displayName": shown,
+                        "type": "atlassian-user-role-actor", "name": user.id}),
+                    Deployment::Cloud => json!({"id": id, "displayName": shown,
+                        "type": "atlassian-user-role-actor", "actorUser": {"accountId": user.id}}),
+                })
+            }
+            RoleMemberKind::Group => {
+                let group = self
+                    .stored_groups()
+                    .into_iter()
+                    .find(|g| {
+                        g.name.eq_ignore_ascii_case(&member.name)
+                            || (member.group_id.is_some() && g.id == member.group_id)
+                    })
+                    .ok_or_else(|| {
+                        bad_request(&format!("Group '{}' does not exist.", member.name))
+                    })?;
+                Ok(match self.deployment {
+                    Deployment::DataCenter => json!({"id": id, "displayName": group.name,
+                        "type": "atlassian-group-role-actor", "name": group.name}),
+                    Deployment::Cloud => json!({"id": id, "displayName": group.name,
+                        "type": "atlassian-group-role-actor", "name": group.name,
+                        "actorGroup": {"name": group.name, "displayName": group.name,
+                                       "groupId": group.id}}),
+                })
+            }
+        }
+    }
 }
 
 #[async_trait]
@@ -2274,6 +2374,122 @@ impl Roles for FixtureClient {
                 JiredError::usage(format!("No project role with id {role_id} (HTTP 404)"))
                     .with_detail("status", 404)
             })
+    }
+
+    async fn create_role(&self, name: &str, description: Option<&str>) -> Result<()> {
+        let call = crate::api::roles::create_role(self.deployment, name, description);
+        let Some(mut roles) = self.role_write(&call)? else {
+            return Ok(());
+        };
+        if roles.iter().any(|r| {
+            r["name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        }) {
+            return Err(bad_request(&format!(
+                "A project role with name '{name}' already exists."
+            )));
+        }
+        let id = self.next_id();
+        // The new role's URL is shaped as its neighbours' are.
+        let base = roles
+            .first()
+            .and_then(|r| r["self"].as_str())
+            .and_then(|s| s.rsplit_once('/'))
+            .map(|(head, _)| head.to_string())
+            .unwrap_or_default();
+        roles.push(json!({
+            "self": format!("{base}/{id}"),
+            "name": name,
+            "id": id.parse::<u64>().unwrap_or_default(),
+            "description": description,
+            "actors": [],
+        }));
+        self.save_project_roles(&roles);
+        Ok(())
+    }
+
+    async fn update_role(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        description: Option<&str>,
+    ) -> Result<()> {
+        let call = crate::api::roles::update_role(self.deployment, id, name, description);
+        let Some(mut roles) = self.role_write(&call)? else {
+            return Ok(());
+        };
+        let i = Self::role_index(&roles, id)?;
+        if let Some(name) = name {
+            roles[i]["name"] = json!(name);
+        }
+        if let Some(text) = description {
+            roles[i]["description"] = json!(text);
+        }
+        self.save_project_roles(&roles);
+        Ok(())
+    }
+
+    /// The swap moves nothing here: members are per project, and what it hands
+    /// over — a place in schemes — is not something this recording holds.
+    async fn delete_role(&self, id: &str, swap: Option<&str>) -> Result<()> {
+        let call = crate::api::roles::delete_role(self.deployment, id, swap);
+        let Some(mut roles) = self.role_write(&call)? else {
+            return Ok(());
+        };
+        let i = Self::role_index(&roles, id)?;
+        roles.remove(i);
+        self.save_project_roles(&roles);
+        Ok(())
+    }
+
+    async fn add_role_member(
+        &self,
+        project: &str,
+        role_id: &str,
+        member: &RoleMember,
+    ) -> Result<()> {
+        let call = crate::api::roles::add_member(self.deployment, project, role_id, member);
+        let Some(mut roles) = self.role_write(&call)? else {
+            return Ok(());
+        };
+        let i = Self::role_index(&roles, role_id)?;
+        let actor = self.actor_for(member)?;
+        let actors = roles[i]["actors"]
+            .as_array_mut()
+            .ok_or_else(|| JiredError::usage("project-roles.json: a role without actors"))?;
+        if !actors.iter().any(|a| Self::is_actor(a, member)) {
+            actors.push(actor);
+        }
+        self.save_project_roles(&roles);
+        Ok(())
+    }
+
+    async fn remove_role_member(
+        &self,
+        project: &str,
+        role_id: &str,
+        member: &RoleMember,
+    ) -> Result<()> {
+        let call = crate::api::roles::remove_member(self.deployment, project, role_id, member);
+        let Some(mut roles) = self.role_write(&call)? else {
+            return Ok(());
+        };
+        let i = Self::role_index(&roles, role_id)?;
+        let actors = roles[i]["actors"]
+            .as_array_mut()
+            .ok_or_else(|| JiredError::usage("project-roles.json: a role without actors"))?;
+        let before = actors.len();
+        actors.retain(|a| !Self::is_actor(a, member));
+        if actors.len() == before {
+            return Err(JiredError::usage(format!(
+                "{} is not in project role {role_id} (HTTP 404)",
+                member.spelling()
+            ))
+            .with_detail("status", 404));
+        }
+        self.save_project_roles(&roles);
+        Ok(())
     }
 }
 

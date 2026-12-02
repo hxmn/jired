@@ -179,6 +179,15 @@ pub const REMOVE_USER_FROM_GROUP: Route = Route {
     query: &["groupname", "groupId", "accountId"],
 };
 
+/// Taking a member out of a project role: Cloud also names a group by id.
+pub const DELETE_ROLE_ACTOR: Route = Route {
+    id: "deleteActor",
+    method: "DELETE",
+    module: Module::Api,
+    path: "project/{projectIdOrKey}/role/{id}",
+    query: &["user", "group", "groupId"],
+};
+
 /// Where Atlassian publishes the Cloud OpenAPI document.
 ///
 /// Named here so the error a Cloud user gets can point at it, not fetched: it

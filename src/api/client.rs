@@ -411,6 +411,32 @@ pub trait Roles: Send + Sync {
 
     /// One role's members in one project.
     async fn role_members(&self, project: &str, role_id: &str) -> Result<RoleMembers>;
+
+    async fn create_role(&self, name: &str, description: Option<&str>) -> Result<()>;
+
+    /// Only what is `Some` changes.
+    async fn update_role(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        description: Option<&str>,
+    ) -> Result<()>;
+
+    async fn delete_role(&self, id: &str, swap: Option<&str>) -> Result<()>;
+
+    async fn add_role_member(
+        &self,
+        project: &str,
+        role_id: &str,
+        member: &RoleMember,
+    ) -> Result<()>;
+
+    async fn remove_role_member(
+        &self,
+        project: &str,
+        role_id: &str,
+        member: &RoleMember,
+    ) -> Result<()>;
 }
 
 /// The user directory: people and groups, as an administrator sees them.

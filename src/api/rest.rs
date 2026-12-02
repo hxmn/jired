@@ -1517,6 +1517,61 @@ impl Roles for Rest {
             .with_detail("response", v)
         })
     }
+
+    async fn create_role(&self, name: &str, description: Option<&str>) -> Result<()> {
+        self.send(&roles::create_role(self.deployment, name, description))
+            .await?;
+        Ok(())
+    }
+
+    async fn update_role(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        description: Option<&str>,
+    ) -> Result<()> {
+        self.send(&roles::update_role(self.deployment, id, name, description))
+            .await?;
+        Ok(())
+    }
+
+    async fn delete_role(&self, id: &str, swap: Option<&str>) -> Result<()> {
+        self.send(&roles::delete_role(self.deployment, id, swap))
+            .await?;
+        Ok(())
+    }
+
+    async fn add_role_member(
+        &self,
+        project: &str,
+        role_id: &str,
+        member: &RoleMember,
+    ) -> Result<()> {
+        self.send(&roles::add_member(
+            self.deployment,
+            project,
+            role_id,
+            member,
+        ))
+        .await?;
+        Ok(())
+    }
+
+    async fn remove_role_member(
+        &self,
+        project: &str,
+        role_id: &str,
+        member: &RoleMember,
+    ) -> Result<()> {
+        self.send(&roles::remove_member(
+            self.deployment,
+            project,
+            role_id,
+            member,
+        ))
+        .await?;
+        Ok(())
+    }
 }
 
 #[async_trait]

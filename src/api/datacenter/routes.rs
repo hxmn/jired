@@ -342,6 +342,44 @@ route!(
     Api,
     "project/{projectIdOrKey}/role/{id}",
 );
+route!(CREATE_ROLE, "createProjectRole", "POST", Api, "role");
+route!(
+    /// Only the members sent are changed: `fullyUpdateProjectRole`, the `PUT`,
+    /// would clear a description an edit of the name did not mention.
+    UPDATE_ROLE,
+    "partialUpdateProjectRole",
+    "POST",
+    Api,
+    "role/{id}",
+);
+route!(
+    /// `swap` hands the role's place in permission schemes and the like to
+    /// another role, rather than leaving references to nothing.
+    DELETE_ROLE,
+    "deleteProjectRole",
+    "DELETE",
+    Api,
+    "role/{id}",
+    "swap",
+);
+route!(
+    /// Adds the users and groups the body names; those already there stay.
+    ADD_ROLE_ACTORS,
+    "addActorUsers",
+    "POST",
+    Api,
+    "project/{projectIdOrKey}/role/{id}",
+);
+route!(
+    /// One user or one group per call.
+    DELETE_ROLE_ACTOR,
+    "deleteActor",
+    "DELETE",
+    Api,
+    "project/{projectIdOrKey}/role/{id}",
+    "user",
+    "group",
+);
 
 // ---- The directory: users and groups ----------------------------------------
 //
@@ -801,6 +839,11 @@ pub const ALL: &[&Route] = &[
     &DELETE_PERMISSION_GRANT,
     &ALL_ROLES,
     &PROJECT_ROLE_MEMBERS,
+    &CREATE_ROLE,
+    &UPDATE_ROLE,
+    &DELETE_ROLE,
+    &ADD_ROLE_ACTORS,
+    &DELETE_ROLE_ACTOR,
     &GROUP_MEMBERS,
     &CREATE_USER,
     &UPDATE_USER,
@@ -965,6 +1008,11 @@ mod tests {
             "createPermissionGrant",
             "deletePermissionSchemeEntity",
             "getProjectRole",
+            "createProjectRole",
+            "partialUpdateProjectRole",
+            "deleteProjectRole",
+            "addActorUsers",
+            "deleteActor",
             "getUsersFromGroup",
             "createUser",
             "updateUser",
@@ -1015,7 +1063,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 72, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 77, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).
