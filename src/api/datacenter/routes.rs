@@ -150,6 +150,19 @@ macro_rules! route {
 
 route!(SERVER_INFO, "getServerInfo", "GET", Api, "serverInfo");
 route!(MYSELF, "getUser", "GET", Api, "myself");
+route!(
+    /// What the signed-in account may do; with no project or issue named, its
+    /// global permissions — whether it administers Jira.
+    MY_PERMISSIONS,
+    "getPermissions",
+    "GET",
+    Api,
+    "mypermissions",
+    "projectKey",
+    "projectId",
+    "issueKey",
+    "issueId",
+);
 route!(FIELDS, "getFields", "GET", Api, "field");
 route!(
     PROJECTS,
@@ -871,6 +884,7 @@ route!(
 pub const ALL: &[&Route] = &[
     &SERVER_INFO,
     &MYSELF,
+    &MY_PERMISSIONS,
     &FIELDS,
     &PROJECTS,
     &GET_PROJECT,
@@ -1048,6 +1062,7 @@ mod tests {
         for id in [
             "getServerInfo",
             "getUser",
+            "getPermissions",
             "getFields",
             "getAllProjects",
             "getProject",
@@ -1130,7 +1145,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 83, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 84, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).

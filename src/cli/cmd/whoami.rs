@@ -25,6 +25,9 @@ pub struct WhoamiReport {
     pub secret_storage: String,
     /// Where the credential is kept: keychain, local_db, or user_config.
     pub secret_location: String,
+    /// `system`, `jira` or `none`: whether the account administers Jira. Asked
+    /// of the server, so only under `--refresh`; `null` otherwise.
+    pub administers: Option<&'static str>,
 }
 
 pub fn run(g: &GlobalArgs, args: &WhoamiArgs, out: Out) -> Result<ExitCode> {
@@ -32,13 +35,22 @@ pub fn run(g: &GlobalArgs, args: &WhoamiArgs, out: Out) -> Result<ExitCode> {
     let session = crate::store::session::SessionStore::open(&ctx.workspace)?;
     let account = session.require_account()?;
 
-    let (display_name, account_id) = if args.refresh {
+    let (display_name, account_id, administers) = if args.refresh {
         let client = ctx.client_for(&account)?;
         let me = crate::api::block_on(client.myself())?;
         session.record_verification(account.id, &me)?;
-        (me.display_name, Some(me.account_id))
+        let perms = crate::api::block_on(client.my_global_permissions())?;
+        (
+            me.display_name,
+            Some(me.account_id),
+            Some(perms.administers()),
+        )
     } else {
-        (account.display_name.clone(), account.account_id.clone())
+        (
+            account.display_name.clone(),
+            account.account_id.clone(),
+            None,
+        )
     };
 
     let report = WhoamiReport {
@@ -50,6 +62,7 @@ pub fn run(g: &GlobalArgs, args: &WhoamiArgs, out: Out) -> Result<ExitCode> {
         account_id,
         secret_storage: account.secret_storage().to_string(),
         secret_location: account.secret_location().as_str().to_string(),
+        administers,
     };
 
     out.say(format!(
@@ -70,6 +83,16 @@ pub fn run(g: &GlobalArgs, args: &WhoamiArgs, out: Out) -> Result<ExitCode> {
             report.secret_storage
         ),
     ));
+    if let Some(level) = report.administers {
+        out.say(style::out(
+            DIM,
+            match level {
+                "system" => "administers Jira, as a system administrator",
+                "jira" => "administers Jira",
+                _ => "does not administer Jira",
+            },
+        ));
+    }
     out.emit("whoami", &report);
     Ok(ExitCode::Success)
 }

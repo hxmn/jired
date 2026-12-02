@@ -133,12 +133,20 @@ pub trait Server: Send + Sync {
     async fn api_spec(&self, module: &SpecModule) -> Result<Option<ApiSpec>>;
 
     async fn fields(&self) -> Result<Vec<FieldMeta>>;
+
+    /// What the server's web pages make of the stored credential, and of an
+    /// admin page when `admin`. `None` where there are none to ask: Cloud, or
+    /// a recording that does not say.
+    async fn web_access(&self, admin: bool) -> Result<Option<WebAccess>>;
 }
 
 /// Who is signed in, and finding people to name.
 #[async_trait]
 pub trait Users: Send + Sync {
     async fn myself(&self) -> Result<Myself>;
+
+    /// Whether the account administers Jira.
+    async fn my_global_permissions(&self) -> Result<GlobalPermissions>;
 
     /// Users matching `query`, restricted to those `scope` permits.
     async fn search_users(&self, query: &str, scope: UserScope<'_>) -> Result<Vec<UserRef>>;

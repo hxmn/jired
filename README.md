@@ -594,7 +594,7 @@ the filename you were just editing instead of retyping the key.
 | `clean` | remove files whose issues left the workspace scope; `--dry-run`, `--force` for ones with unpushed edits |
 | `open [ISSUE]` | open it in a browser, or `--print` the URL; without an issue, pick one from the list |
 | `watch [--all]` | which issues you are a watcher of, as a screen of tick boxes over the recently changed ones — `a` ticks the lot, `⏎` sends; `--all` watches every issue in the workspace without a screen, `--limit` takes a count or a span the way `log` does — see [Watching](#watching) |
-| `whoami` | which account, which server, and where the credential is kept |
+| `whoami` | which account, which server, and where the credential is kept; `--refresh` asks the server, and says whether the account administers Jira |
 | `fetch-spec [-o DIR]` | write the server's own description of its REST API into a directory, one file per module, named for the server and its version — see [The server's own API reference](#the-servers-own-api-reference) |
 | `projects` / `boards [--for-project KEY]` / `sprints [--board B]` | what you can address; `--board` takes a name or an id, and is needed only when the project's boards would answer differently; `boards` says which project each board is filed under |
 | `sprint create [NAME]` / `sprint start\|edit\|close SPRINT` / `sprint add ISSUES… --sprint S` / `sprint remove ISSUES…` | make a sprint, run it, and move issues in and out of one; `close --move-incomplete-to S` carries the unfinished ones over — see [Sprints](#sprints) |
@@ -1566,7 +1566,13 @@ credentials, filenames that predate a naming convention, issue files whose secti
 predate one (subtasks still under `## Checklist` move to `## Children`), custom
 fields that disagree with `ignored_custom_fields`, database rows pointing at the
 wrong file, the `.gitignore` block, the generated agent docs and the agent
-permission files — and repairs what it can. `--regroup` also rebuilds the grouping folders when nothing else needs
+permission files — and repairs what it can. It also asks the server whether the
+account administers Jira and, on Data Center, what the credential reaches of
+the web pages: whether the server keeps a web session for it (without one, the
+Move wizard behind a sub-task's parent and every admin form are out of reach)
+and, for an administrator, whether the admin screens open, ask for secure
+administrator access, or send it to sign in. That is reported, never repaired,
+and never counted as a problem. `--regroup` also rebuilds the grouping folders when nothing else needs
 fixing. Run it after upgrading jired, and after changing what is ignored.
 
 ## Documentation

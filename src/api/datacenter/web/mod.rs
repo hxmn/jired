@@ -214,6 +214,29 @@ pub(crate) fn strip_tags(html: &str) -> String {
     unescape(text.split_whitespace().collect::<Vec<_>>().join(" ").trim())
 }
 
+/// Where a request for a web page was sent instead, when it was sent to sign
+/// in: Jira answers a web action it will not serve this credential with the
+/// login or the session-timeout page, as HTTP 200.
+pub(crate) fn signed_out(landed: &str) -> bool {
+    let landed = landed.to_ascii_lowercase();
+    ["sessiontimeout", "login.jsp", "/login?", "os_destination"]
+        .iter()
+        .any(|marker| landed.contains(marker))
+}
+
+/// What an admin page did with the request: answered, asked for secure
+/// administrator access, or sent it to sign in.
+pub(crate) fn admin_page(page: &crate::api::http::WebPage) -> crate::api::model::AdminPage {
+    use crate::api::model::AdminPage;
+    if page.html.contains("WebSudoAuthenticate") {
+        AdminPage::WebSudo
+    } else if signed_out(&page.url) {
+        AdminPage::Bounced
+    } else {
+        AdminPage::Open
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,6 +348,33 @@ mod tests {
         </form>"#;
         let form = Form::find(html, "MoveSubTask").unwrap();
         assert_eq!(form.fields, vec![("sendMail".into(), "true".into())]);
+    }
+
+    #[test]
+    fn an_admin_page_is_told_from_the_prompt_and_the_login_page() {
+        use crate::api::http::WebPage;
+        use crate::api::model::AdminPage;
+        let page = |url: &str, html: &str| WebPage {
+            url: url.into(),
+            html: html.into(),
+            new_session: false,
+        };
+        let at = "https://jira.corp.example/secure/admin/ViewFieldScreens.jspa";
+        assert_eq!(admin_page(&page(at, "<h2>Screens</h2>")), AdminPage::Open);
+        assert_eq!(
+            admin_page(&page(
+                at,
+                r#"<form action="/secure/admin/WebSudoAuthenticate.jspa">"#
+            )),
+            AdminPage::WebSudo
+        );
+        assert_eq!(
+            admin_page(&page(
+                "https://jira.corp.example/login.jsp?os_destination=x",
+                ""
+            )),
+            AdminPage::Bounced
+        );
     }
 
     #[test]

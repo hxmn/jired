@@ -192,6 +192,7 @@ fn collect(ctx: &mut Context, args: &DoctorArgs) -> Result<Vec<Check>> {
         check_attachments(ctx, args)?,
         check_gitignore(ctx, args)?,
         check_agents(ctx, args)?,
+        check_administration(ctx)?,
     ];
     if args.regroup || renamed {
         checks.push(check_groups(ctx, args)?);
@@ -480,6 +481,70 @@ fn check_credentials(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
             ),
         )),
     }
+}
+
+/// Whether the account administers Jira, and what its credential can reach of
+/// the admin screens. It reports and repairs nothing, and it is never a
+/// problem: an account that administers nothing is most accounts, and a
+/// server that cannot be asked right now is no fault of the workspace.
+fn check_administration(ctx: &mut Context) -> Result<Check> {
+    use crate::api::{AdminPage, AuthKind, Deployment};
+    const NAME: &str = "administration";
+    let session = SessionStore::open(&ctx.workspace)?;
+    let Some(account) = session.account()? else {
+        return Ok(ok(NAME, "no account to ask about"));
+    };
+    let client = match ctx.client_for(&account) {
+        Ok(client) => client,
+        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {}", e.message))),
+    };
+    let perms = match crate::api::block_on(client.my_global_permissions()) {
+        Ok(perms) => perms,
+        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {}", e.message))),
+    };
+    let admin = perms.administers() != "none";
+    let mut said = vec![match perms.administers() {
+        "system" => "administers Jira, as a system administrator".to_string(),
+        "jira" => "administers Jira".to_string(),
+        _ => "this account does not administer Jira".to_string(),
+    }];
+    if account.deployment == Deployment::DataCenter {
+        let pat = account.auth_kind == AuthKind::Pat;
+        // Two page requests, and an admin page for an administrator: what
+        // says whether the Move wizard and the admin forms can work at all.
+        if admin || !pat {
+            match crate::api::block_on(client.web_access(admin)) {
+                Ok(Some(web)) => {
+                    if !web.keeps_session {
+                        said.push(
+                            "the server keeps no web session for this credential, so the \
+                             Move wizard behind a sub-task's parent and every admin form \
+                             are out of its reach"
+                                .to_string(),
+                        );
+                    }
+                    match web.admin_page {
+                        Some(AdminPage::Open) => said.push("the admin screens open".into()),
+                        Some(AdminPage::WebSudo) => said
+                            .push("the admin screens ask for secure administrator access".into()),
+                        Some(AdminPage::Bounced) => {
+                            said.push("the admin screens send it to sign in".into())
+                        }
+                        None => {}
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => said.push(format!("cannot open a web page: {}", e.message)),
+            }
+        } else if pat {
+            said.push(
+                "a personal access token reaches the REST API, not the web pages the \
+                 Move wizard is made of"
+                    .to_string(),
+            );
+        }
+    }
+    Ok(ok(NAME, said.join("; ")))
 }
 
 /// Every issue file carries the name the current conventions give it.

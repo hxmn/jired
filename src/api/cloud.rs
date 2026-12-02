@@ -188,6 +188,16 @@ pub const DELETE_ROLE_ACTOR: Route = Route {
     query: &["user", "group", "groupId"],
 };
 
+/// What the account may do. Cloud wants the permissions asked about named,
+/// where Data Center answers with every one.
+pub const MY_PERMISSIONS: Route = Route {
+    id: "getMyPermissions",
+    method: "GET",
+    module: Module::Api,
+    path: "mypermissions",
+    query: &["permissions"],
+};
+
 /// Where Atlassian publishes the Cloud OpenAPI document.
 ///
 /// Named here so the error a Cloud user gets can point at it, not fetched: it

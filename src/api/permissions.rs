@@ -48,6 +48,20 @@ pub fn scheme_from_json(v: &Value) -> Option<PermissionScheme> {
     })
 }
 
+/// The account's global permissions, out of `mypermissions`: each permission
+/// keyed by name with a `havePermission`.
+pub fn global_permissions_from_json(v: &Value) -> crate::api::model::GlobalPermissions {
+    let has = |key: &str| {
+        v.pointer(&format!("/permissions/{key}/havePermission"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    crate::api::model::GlobalPermissions {
+        administer: has("ADMINISTER"),
+        system_admin: has("SYSTEM_ADMIN"),
+    }
+}
+
 /// Every scheme of `GET permissionscheme`, which both deployments wrap in a
 /// `permissionSchemes` member; sorted by name, ignoring case, then id.
 pub fn scheme_list_from_json(v: &Value) -> Vec<SchemeSummary> {
@@ -497,6 +511,20 @@ mod tests {
         );
         let cloud = user_from_json(&json!({"accountId": "5b10a2ilya"})).unwrap();
         assert_eq!((cloud.id.as_str(), cloud.key), ("5b10a2ilya", None));
+    }
+
+    #[test]
+    fn global_permissions_read_have_permission() {
+        let v = json!({"permissions": {
+            "ADMINISTER": {"id": "0", "key": "ADMINISTER", "havePermission": true},
+            "SYSTEM_ADMIN": {"id": "44", "key": "SYSTEM_ADMIN", "havePermission": false}}});
+        let p = global_permissions_from_json(&v);
+        assert!(p.administer && !p.system_admin);
+        assert_eq!(p.administers(), "jira");
+        assert_eq!(
+            global_permissions_from_json(&json!({})).administers(),
+            "none"
+        );
     }
 
     #[test]

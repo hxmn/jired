@@ -1344,6 +1344,17 @@ asks before deleting. Rebuilding the grouping folders is `jired doctor --regroup
 removed.
 
 ### `jired doctor [--dry-run] [--regroup] [connection flags]`
+Its `administration` check reports and repairs nothing and is always `ok`:
+whether the account administers Jira (`mypermissions`), and on Data Center
+what the credential reaches of the web pages — two requests for
+`/secure/ViewProfile.jspa`, the second in the session the first was given (a
+new `JSESSIONID` on it means the server keeps no session for this credential,
+so the Move wizard and every admin form are out of reach), and for an
+administrator `/secure/admin/ViewFieldScreens.jspa`: open, a secure
+administrator (WebSudo) prompt, or a login page. A personal access token that
+administers nothing is told it reaches the REST API and not the web pages; a
+server that cannot be asked is said so.
+
 Checks a workspace over and repairs what it can: `.jired/` layout and permissions,
 missing config defaults, settings that changed name (`checklist.done_transition` →
 `children.done_transition`), credentials that are unreadable or no longer where
@@ -1400,7 +1411,10 @@ stubs and attachment files already there and names `doctor` and
 
 ### `jired whoami [--refresh]` · `jired projects` · `jired boards [--for-project KEY]` · `jired sprints [--board B] [--all]`
 Flat commands, not a `list` group. Table / JSON. `whoami --refresh` asks the
-server instead of reporting the cached identity; `boards --for-project` is spelled
+server instead of reporting the cached identity, and `GET …/mypermissions`
+(Cloud: `?permissions=ADMINISTER,SYSTEM_ADMIN`) for whether the account
+administers Jira: JSON `administers` is `"system"`, `"jira"` or `"none"`, and
+`null` without `--refresh`; `boards --for-project` is spelled
 that way because a `--project` here would shadow the global flag. The listings had
 a `--refresh` that did nothing and it is gone; they always ask the server.
 

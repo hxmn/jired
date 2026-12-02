@@ -30,7 +30,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "layout, config, credentials, sections, custom-fields, filenames, state, attachments, gitignore, agents, groups"
+            "description": "layout, config, credentials, sections, custom-fields, filenames, state, attachments, gitignore, agents, administration, groups"
           },
           "status": {
             "type": "string",

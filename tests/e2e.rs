@@ -15261,7 +15261,7 @@ fn doctor_and_clean_leave_the_admin_folder_alone() {
     for args in [&["doctor"][..], &["clean"][..]] {
         let out = ws.cmd(args).arg("--json").output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
-        assert!(!text.contains("admin"), "{args:?}: {text}");
+        assert!(!text.contains("admin/"), "{args:?}: {text}");
         assert!(!text.contains("roles.toml"), "{args:?}: {text}");
     }
     assert_eq!(ws.read(ROLES_FILE), ROLES_EXAMPLE);
@@ -15977,4 +15977,71 @@ fn a_delete_the_server_refuses_is_passed_on() {
     let err = ws.json_err(&["permission-scheme", "delete", "Support", "--yes"], 1);
     assert!(err["message"].as_str().unwrap().contains("in use"), "{err}");
     assert_eq!(scheme_names(&ws).len(), 3);
+}
+
+// ---------------------------------------------------------------------------
+// What the account may administer [M10.7]
+// ---------------------------------------------------------------------------
+
+fn administration_check(doc: &Value) -> Value {
+    doc["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "administration")
+        .cloned()
+        .unwrap_or_else(|| panic!("no administration check: {doc:#}"))
+}
+
+#[test]
+fn an_account_that_administers_nothing_sees_one_quiet_line() {
+    for deployment in [Deployment::DataCenter, Deployment::Cloud] {
+        let ws = Ws::of(deployment);
+        ws.init();
+        let doc = ws.json(&["doctor", "--dry-run"]);
+        let check = administration_check(&doc);
+        assert_eq!(check["status"], "ok", "{doc:#}");
+        assert!(
+            check["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("this account does not administer Jira"),
+            "{check}"
+        );
+        validate_against("doctor", &doc);
+        let who = ws.json(&["whoami", "--refresh"]);
+        assert_eq!(who["administers"], "none", "{who:#}");
+        validate_against("whoami", &who);
+        assert_eq!(ws.json(&["whoami"])["administers"], Value::Null);
+    }
+}
+
+#[test]
+fn an_administrator_is_told_what_the_credential_reaches() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.write_fixture(
+        "mypermissions.json",
+        json!({"permissions": {
+            "ADMINISTER": {"key": "ADMINISTER", "havePermission": true},
+            "SYSTEM_ADMIN": {"key": "SYSTEM_ADMIN", "havePermission": true}}}),
+    );
+    ws.write_fixture(
+        "web-access.json",
+        json!({"keeps_session": false, "admin_page": "websudo"}),
+    );
+    ws.init();
+    let check = administration_check(&ws.json(&["doctor", "--dry-run"]));
+    assert_eq!(check["status"], "ok", "{check}");
+    let detail = check["detail"].as_str().unwrap();
+    assert!(detail.contains("system administrator"), "{detail}");
+    assert!(detail.contains("keeps no web session"), "{detail}");
+    assert!(detail.contains("secure administrator access"), "{detail}");
+    assert_eq!(ws.json(&["whoami", "--refresh"])["administers"], "system");
+
+    let out = ws.cmd(&["whoami", "--refresh"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("administers Jira, as a system administrator"),
+        "{text}"
+    );
 }

@@ -77,6 +77,9 @@ impl RateLimiter {
 pub struct WebPage {
     pub url: String,
     pub html: String,
+    /// Whether the answer handed out a new session cookie: what tells a server
+    /// that keeps no session for a credential from one that does.
+    pub new_session: bool,
 }
 
 /// A response taken verbatim, in whatever format the server chose to send it.
@@ -448,9 +451,20 @@ impl HttpClient {
         if !status.is_success() {
             return Err(self.status_error(status, &method, path, resp).await);
         }
+        let new_session = resp
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .any(|v| {
+                v.trim_start()
+                    .to_ascii_uppercase()
+                    .starts_with("JSESSIONID=")
+            });
         Ok(WebPage {
             url,
             html: resp.text().await.unwrap_or_default(),
+            new_session,
         })
     }
 

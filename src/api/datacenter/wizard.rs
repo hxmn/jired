@@ -108,11 +108,7 @@ pub async fn move_subtask_parent(
 /// redirects an unauthenticated web request to its session-timeout page and
 /// answers 200, so the status line says nothing and the URL says everything.
 fn not_the_wizard(key: &str, landed: &str) -> JiredError {
-    let signed_out = ["sessiontimeout", "login.jsp", "/login?", "os_destination"]
-        .iter()
-        .any(|marker| landed.to_ascii_lowercase().contains(marker));
-
-    if signed_out {
+    if crate::api::datacenter::web::signed_out(landed) {
         return JiredError::auth(format!(
             "{key}: the credential does not authenticate Jira's web pages — the \
              Move wizard answered with {landed}"

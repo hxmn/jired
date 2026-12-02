@@ -56,7 +56,18 @@
     "warnings": {
       "description": "Things worth knowing that did not stop the command",
       "type": "array",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      }
+    },
+    "administers": {
+      "enum": [
+        "system",
+        "jira",
+        "none",
+        null
+      ],
+      "description": "Whether the account administers Jira: system (System administrators), jira (Administer Jira) or none. Asked of the server, so only under --refresh; null otherwise"
     }
   }
 }

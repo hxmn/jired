@@ -750,6 +750,25 @@ fn read_json(dir: &Path, name: &str) -> Option<Value> {
 
 #[async_trait]
 impl Server for FixtureClient {
+    /// What `web-access.json` says — `{"keeps_session", "admin_page":
+    /// "open"|"websudo"|"bounced"}` — or nothing, which is what a recording of
+    /// REST calls knows about web pages.
+    async fn web_access(&self, admin: bool) -> Result<Option<WebAccess>> {
+        let Some(v) = read_json(&self.dir, "web-access.json") else {
+            return Ok(None);
+        };
+        let admin_page = match (admin, v["admin_page"].as_str()) {
+            (true, Some("open")) => Some(AdminPage::Open),
+            (true, Some("websudo")) => Some(AdminPage::WebSudo),
+            (true, Some("bounced")) => Some(AdminPage::Bounced),
+            _ => None,
+        };
+        Ok(Some(WebAccess {
+            keeps_session: v["keeps_session"].as_bool().unwrap_or(true),
+            admin_page,
+        }))
+    }
+
     fn deployment(&self) -> Deployment {
         self.deployment
     }
@@ -811,6 +830,14 @@ impl Server for FixtureClient {
 
 #[async_trait]
 impl Users for FixtureClient {
+    /// What `mypermissions.json` says; neither permission when it is not
+    /// recorded, which is what most accounts hold.
+    async fn my_global_permissions(&self) -> Result<GlobalPermissions> {
+        Ok(read_json(&self.dir, "mypermissions.json")
+            .map(|v| crate::api::permissions::global_permissions_from_json(&v))
+            .unwrap_or_default())
+    }
+
     async fn myself(&self) -> Result<Myself> {
         let v = read_json(&self.dir, "myself.json").ok_or_else(|| {
             JiredError::auth("fixture has no myself.json").with_hint(FIXTURE_HINT)

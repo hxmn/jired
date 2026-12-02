@@ -339,6 +339,33 @@ impl Server for Rest {
         }))
     }
 
+    /// Two requests for a cheap page, the second in the session the first
+    /// was given — if it is handed a new one, the server keeps none for this
+    /// credential — and, for an administrator, one admin page.
+    async fn web_access(&self, admin: bool) -> Result<Option<WebAccess>> {
+        if self.deployment == Deployment::Cloud {
+            return Ok(None);
+        }
+        const PROFILE: &str = "/secure/ViewProfile.jspa";
+        self.http.get_page(PROFILE).await?;
+        let second = self.http.get_page(PROFILE).await?;
+        let keeps_session =
+            !second.new_session && !crate::api::datacenter::web::signed_out(&second.url);
+        let admin_page = match admin {
+            true => Some(crate::api::datacenter::web::admin_page(
+                &self
+                    .http
+                    .get_page("/secure/admin/ViewFieldScreens.jspa")
+                    .await?,
+            )),
+            false => None,
+        };
+        Ok(Some(WebAccess {
+            keeps_session,
+            admin_page,
+        }))
+    }
+
     async fn fields(&self) -> Result<Vec<FieldMeta>> {
         let v = self.get(&routes::FIELDS, &[], &[]).await?;
         Ok(v.as_array()
@@ -376,6 +403,19 @@ impl Server for Rest {
 
 #[async_trait]
 impl Users for Rest {
+    async fn my_global_permissions(&self) -> Result<GlobalPermissions> {
+        let url = match self.deployment {
+            Deployment::DataCenter => self.url(&routes::MY_PERMISSIONS, &[], &[]),
+            Deployment::Cloud => self.url(
+                &crate::api::cloud::MY_PERMISSIONS,
+                &[],
+                &[("permissions", "ADMINISTER,SYSTEM_ADMIN")],
+            ),
+        };
+        let v = self.http.get_json(&url).await?;
+        Ok(permissions::global_permissions_from_json(&v))
+    }
+
     async fn myself(&self) -> Result<Myself> {
         let v = self.get(&routes::MYSELF, &[], &[]).await?;
         let account_id = ["accountId", "name", "key"]
@@ -2231,5 +2271,35 @@ mod tests {
             "four 300ms reads took {:?}",
             started.elapsed()
         );
+    }
+
+    /// A server that hands every page request a new session keeps none for
+    /// the credential: the probed 10.7.4 did so for a token and a password.
+    #[tokio::test]
+    async fn a_server_that_sets_a_new_session_every_time_keeps_none() {
+        for (fresh, keeps) in [(true, false), (false, true)] {
+            let (url, _) = loopback::serve(move |r| {
+                let mut headers = vec!["Content-Type: text/html".to_string()];
+                if fresh {
+                    headers.push("Set-Cookie: JSESSIONID=abc; Path=/; HttpOnly".into());
+                }
+                let html = if r.path.contains("/secure/admin/") {
+                    r#"<form action="/secure/admin/WebSudoAuthenticate.jspa"></form>"#
+                } else {
+                    "<html>profile</html>"
+                };
+                Reply::With(200, headers, html.into())
+            });
+            let rest = Rest::new(loopback::client(&url, Deployment::DataCenter));
+            let web = rest.web_access(true).await.unwrap().unwrap();
+            assert_eq!(web.keeps_session, keeps, "fresh session each time: {fresh}");
+            assert_eq!(web.admin_page, Some(AdminPage::WebSudo));
+            assert_eq!(
+                rest.web_access(false).await.unwrap().unwrap().admin_page,
+                None
+            );
+        }
+        let cloud = Rest::new(loopback::client("http://127.0.0.1:9", Deployment::Cloud));
+        assert_eq!(cloud.web_access(true).await.unwrap(), None);
     }
 }

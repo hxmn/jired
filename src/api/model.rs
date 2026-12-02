@@ -578,6 +578,47 @@ pub struct GroupRef {
     pub id: Option<String>,
 }
 
+/// The two global permissions that make an account an administrator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GlobalPermissions {
+    /// *Administer Jira*.
+    pub administer: bool,
+    /// *System administrators*: the one that can import a workflow's XML.
+    pub system_admin: bool,
+}
+
+impl GlobalPermissions {
+    /// `system`, `jira` or `none`, as `whoami --json` says it.
+    pub fn administers(self) -> &'static str {
+        match (self.system_admin, self.administer) {
+            (true, _) => "system",
+            (false, true) => "jira",
+            _ => "none",
+        }
+    }
+}
+
+/// What the server's web pages make of the stored credential.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WebAccess {
+    /// Whether a second page request is still in the session the first one
+    /// was given. A server that answers each with a new session holds no
+    /// state for this credential: no wizard and no admin form can work.
+    pub keeps_session: bool,
+    /// What an admin page did, when one was asked for.
+    pub admin_page: Option<AdminPage>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdminPage {
+    /// It answered with itself.
+    Open,
+    /// It asked for secure administrator access (WebSudo).
+    WebSudo,
+    /// It sent the request to a login or session-timeout page.
+    Bounced,
+}
+
 /// One user as the directory holds them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DirectoryUser {
