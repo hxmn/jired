@@ -14,6 +14,7 @@ pub mod render;
 pub mod reset;
 pub mod roles;
 pub mod screen;
+pub mod screen_files;
 pub mod status;
 
 use crate::api::{JiraApi, Markup};
