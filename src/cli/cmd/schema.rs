@@ -62,6 +62,18 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     ),
     ("filters", include_str!("../../../schemas/filters.json")),
     ("group", include_str!("../../../schemas/group.json")),
+    (
+        "group-create",
+        include_str!("../../../schemas/group-create.json"),
+    ),
+    (
+        "group-delete",
+        include_str!("../../../schemas/group-delete.json"),
+    ),
+    (
+        "group-update",
+        include_str!("../../../schemas/group-update.json"),
+    ),
     ("groups", include_str!("../../../schemas/groups.json")),
     (
         "fetch-spec",

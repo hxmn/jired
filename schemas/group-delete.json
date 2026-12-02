@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/group-delete/1",
+  "title": "jired group delete result",
+  "description": "A group deleted, or the call that would delete it",
+  "type": "object",
+  "required": [
+    "schema",
+    "dry_run",
+    "done",
+    "group",
+    "members",
+    "swap",
+    "requests"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/group-delete/1"
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "done": {
+      "type": "boolean",
+      "description": "False on a dry run, when the confirmation was declined, and when there was nothing to change"
+    },
+    "group": {
+      "$ref": "#/$defs/group"
+    },
+    "members": {
+      "type": "integer"
+    },
+    "swap": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/group"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The group that takes the deleted one's place"
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/call"
+      },
+      "description": "The calls sent, or that a dry run would send"
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "group": {
+      "type": "object",
+      "required": [
+        "name",
+        "id"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Cloud's group id; null on Data Center"
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "required": [
+        "method",
+        "path",
+        "body"
+      ],
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "`{accountId}` stands for the account an invitation has not made yet"
+        },
+        "body": {
+          "description": "null for the calls that carry none"
+        }
+      }
+    }
+  }
+}

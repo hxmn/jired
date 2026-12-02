@@ -1572,6 +1572,11 @@ mod tests {
                 "creates, changes, deactivates or removes a user on the server",
             ),
             (
+                "group",
+                "creates or deletes a group, and adds or removes its members, on \
+                 the server",
+            ),
+            (
                 "watch",
                 "adds this account to an issue's watchers on the server, or \
                  takes it off",

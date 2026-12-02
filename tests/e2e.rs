@@ -14717,3 +14717,163 @@ fn group_show_asks_by_group_id() {
     assert_eq!(doc["total"], 2);
     validate_against("group", &doc);
 }
+
+fn members_of(ws: &Ws, group: &str) -> Value {
+    directory_on_server(ws)["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["name"] == group)
+        .map(|g| g["members"].clone())
+        .unwrap_or(Value::Null)
+}
+
+#[test]
+fn group_create_makes_the_group() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (doc, calls) = journaled(&ws, &["group", "create", "release-team"]);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["method"], "POST");
+    assert_eq!(calls[0]["path"], "/rest/api/2/group");
+    assert_eq!(calls[0]["body"], json!({"name": "release-team"}));
+    assert_eq!(doc["group"]["name"], "release-team");
+    validate_against("group-create", &doc);
+    assert_eq!(members_of(&ws, "release-team"), json!([]));
+}
+
+#[test]
+fn group_create_refuses_a_name_that_exists() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (_, calls) = journaled_code(&ws, &["group", "create", "QA"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn group_delete_asks_and_names_the_member_count() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (_, calls) = journaled_code(&ws, &["group", "delete", "qa"], 7);
+    assert!(calls.is_empty(), "{calls:?}");
+
+    let (doc, calls) = journaled(&ws, &["group", "delete", "qa", "-n"]);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["requests"][0]["path"], "/rest/api/2/group?groupname=qa");
+    assert_eq!(doc["members"], 0);
+    validate_against("group-delete", &doc);
+    let out = ws.cmd(&["group", "delete", "qa", "-n"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("DELETE /rest/api/2/group?groupname=qa"),
+        "{text}"
+    );
+
+    let (doc, _) = journaled(&ws, &["group", "delete", "qa", "--yes"]);
+    assert_eq!(doc["done"], true);
+    assert_eq!(members_of(&ws, "qa"), Value::Null);
+}
+
+#[test]
+fn group_delete_with_swap_moves_the_members() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (doc, calls) = journaled(&ws, &["group", "delete", "dc-ops", "--swap", "qa", "--yes"]);
+    assert_eq!(
+        calls[0]["path"],
+        "/rest/api/2/group?groupname=dc-ops&swapGroup=qa"
+    );
+    assert_eq!(doc["swap"]["name"], "qa");
+    assert_eq!(members_of(&ws, "qa"), json!(["jane", "ilya"]));
+
+    let (_, calls) = journaled_code(&ws, &["group", "delete", "qa", "--swap", "QA", "--yes"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn group_add_skips_who_is_already_in() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (doc, calls) = journaled(&ws, &["group", "add", "dc-ops", "jane", "omar"]);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["path"], "/rest/api/2/group/user?groupname=dc-ops");
+    assert_eq!(calls[0]["body"], json!({"name": "omar"}));
+    assert_eq!(doc["skipped"][0]["user"]["id"], "jane");
+    assert_eq!(doc["skipped"][0]["reason"], "already a member");
+    validate_against("group-update", &doc);
+    assert_eq!(members_of(&ws, "dc-ops"), json!(["jane", "ilya", "omar"]));
+
+    let (doc, calls) = journaled(&ws, &["group", "add", "dc-ops", "jane"]);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(doc["done"], false);
+}
+
+#[test]
+fn group_add_refuses_a_user_that_does_not_exist_before_anything_is_sent() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (_, calls) = journaled_code(&ws, &["group", "add", "qa", "jane", "nobody"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(members_of(&ws, "qa"), json!([]));
+}
+
+#[test]
+fn group_remove_takes_a_member_out() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (doc, calls) = journaled(&ws, &["group", "remove", "dc-ops", "jane", "omar"]);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["method"], "DELETE");
+    assert_eq!(
+        calls[0]["path"],
+        "/rest/api/2/group/user?groupname=dc-ops&username=jane"
+    );
+    assert_eq!(doc["skipped"][0]["reason"], "not a member");
+    assert_eq!(members_of(&ws, "dc-ops"), json!(["ilya"]));
+}
+
+#[test]
+fn jired_will_not_take_its_own_account_out_of_a_group() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (_, calls) = journaled_code(&ws, &["group", "remove", "dc-ops", "jane", "ilya"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(members_of(&ws, "dc-ops"), json!(["jane", "ilya"]));
+}
+
+#[test]
+fn a_cloud_group_is_addressed_by_its_id() {
+    let ws = directory_ws(Deployment::Cloud);
+    let (_, calls) = journaled(&ws, &["group", "add", "qa", "5b1af9jane"]);
+    assert_eq!(
+        calls[0]["path"],
+        "/rest/api/3/group/user?groupId=a1c3e5f7-0b2d-4f6a-8c9e-1d3f5a7b9c0e"
+    );
+    assert_eq!(calls[0]["body"], json!({"accountId": "5b1af9jane"}));
+}
+
+#[test]
+fn a_failed_add_says_how_many_were_sent() {
+    let ws = directory_ws(Deployment::DataCenter);
+    ws.write_fixture(
+        "faults.json",
+        json!({"POST /rest/api/2/group/user?groupname=qa":
+               {"kind": "network", "message": "connection reset", "after": 1}}),
+    );
+    let err = ws.json_err(&["group", "add", "qa", "jane", "omar"], 4);
+    assert_eq!(err["details"]["sent"], 1, "{err}");
+    assert!(err["hint"].as_str().unwrap().contains("1 of 2"), "{err}");
+    assert_eq!(members_of(&ws, "qa"), json!(["jane"]));
+}
+
+#[test]
+fn jired_will_not_delete_a_group_its_own_account_is_in() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let (_, calls) = journaled_code(&ws, &["group", "delete", "jira-administrators", "--yes"], 2);
+    assert!(calls.is_empty(), "{calls:?}");
+    let (doc, calls) = journaled(
+        &ws,
+        &[
+            "group",
+            "delete",
+            "jira-administrators",
+            "--swap",
+            "dc-ops",
+            "--yes",
+        ],
+    );
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(doc["done"], true);
+}
