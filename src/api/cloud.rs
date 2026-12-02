@@ -145,6 +145,40 @@ pub const GROUP_MEMBERS: Route = Route {
     ],
 };
 
+/// The directory's writes, where Cloud names a user by account id and a group
+/// by id as well as by name.
+pub const REMOVE_USER: Route = Route {
+    id: "removeUser",
+    method: "DELETE",
+    module: Module::Api,
+    path: "user",
+    query: &["accountId"],
+};
+
+pub const REMOVE_GROUP: Route = Route {
+    id: "removeGroup",
+    method: "DELETE",
+    module: Module::Api,
+    path: "group",
+    query: &["groupname", "groupId", "swapGroup", "swapGroupId"],
+};
+
+pub const ADD_USER_TO_GROUP: Route = Route {
+    id: "addUserToGroup",
+    method: "POST",
+    module: Module::Api,
+    path: "group/user",
+    query: &["groupname", "groupId"],
+};
+
+pub const REMOVE_USER_FROM_GROUP: Route = Route {
+    id: "removeUserFromGroup",
+    method: "DELETE",
+    module: Module::Api,
+    path: "group/user",
+    query: &["groupname", "groupId", "accountId"],
+};
+
 /// Where Atlassian publishes the Cloud OpenAPI document.
 ///
 /// Named here so the error a Cloud user gets can point at it, not fetched: it

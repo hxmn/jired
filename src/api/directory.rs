@@ -8,8 +8,12 @@
 //! name; Cloud names a user by account id and prefers a group's id, because
 //! group names are not unique there.
 
-use crate::api::model::{DirectoryUser, GroupPage};
-use serde_json::Value;
+use crate::api::cloud;
+use crate::api::datacenter::routes;
+use crate::api::filter::Call;
+use crate::api::model::{DirectoryUser, GroupPage, GroupRef, NewUser, UserUpdate};
+use crate::api::Deployment;
+use serde_json::{json, Map, Value};
 
 /// What a single user is read with. Without it the answer says nothing of the
 /// user's groups or product access, which is half of what `user show` is for.
@@ -64,6 +68,168 @@ pub fn group_page_from_json(v: &Value) -> GroupPage {
         .map(|n| n as usize)
         .unwrap_or(members.len());
     GroupPage { members, total }
+}
+
+// ---- The calls that change the directory ----------------------------------
+//
+// Planned here, as data, so that `--dry-run` prints the very request a write
+// then sends. Three of the bodies come from Atlassian's reference rather than a
+// recording — `createUser`'s members, `updateUser`'s `active`, and
+// `addUserToGroup`'s `name` — and every command reads back what it wrote, which
+// is what would catch one of them being wrong.
+
+/// What a dry run writes for the account id an invitation has not been given.
+pub const NEW_ACCOUNT: &str = "{accountId}";
+
+/// Making a user: an account on Data Center, an invitation on Cloud.
+pub fn create_user(d: Deployment, user: &NewUser) -> Call {
+    let route = &routes::CREATE_USER;
+    let body = match d {
+        Deployment::DataCenter => json!({
+            "name": user.username,
+            "displayName": user.display_name,
+            "emailAddress": user.email,
+            "notification": user.notify,
+        }),
+        // Product access is asked for by name: without it the invitation makes
+        // a site member who cannot open Jira.
+        Deployment::Cloud => json!({
+            "emailAddress": user.email,
+            "products": ["jira-software"],
+        }),
+    };
+    Call {
+        method: route.method,
+        path: route.url(d.api_prefix(), &[], &[]),
+        body,
+    }
+}
+
+/// Changing a Data Center user. Only what is set is sent, so a change to the
+/// display name cannot reset an e-mail address read a minute earlier.
+pub fn update_user(d: Deployment, id: &str, update: &UserUpdate) -> Call {
+    let mut body = Map::new();
+    if let Some(v) = &update.username {
+        body.insert("name".into(), json!(v));
+    }
+    if let Some(v) = &update.display_name {
+        body.insert("displayName".into(), json!(v));
+    }
+    if let Some(v) = &update.email {
+        body.insert("emailAddress".into(), json!(v));
+    }
+    if let Some(v) = update.active {
+        body.insert("active".into(), json!(v));
+    }
+    let route = &routes::UPDATE_USER;
+    Call {
+        method: route.method,
+        path: route.url(d.api_prefix(), &[], &[("username", id)]),
+        body: Value::Object(body),
+    }
+}
+
+pub fn remove_user(d: Deployment, id: &str) -> Call {
+    let path = match d {
+        Deployment::DataCenter => routes::REMOVE_USER.url(d.api_prefix(), &[], &[("username", id)]),
+        Deployment::Cloud => cloud::REMOVE_USER.url(d.api_prefix(), &[], &[("accountId", id)]),
+    };
+    Call {
+        method: "DELETE",
+        path,
+        body: Value::Null,
+    }
+}
+
+pub fn create_group(d: Deployment, name: &str) -> Call {
+    let route = &routes::CREATE_GROUP;
+    Call {
+        method: route.method,
+        path: route.url(d.api_prefix(), &[], &[]),
+        body: json!({ "name": name }),
+    }
+}
+
+/// How Cloud names a group in a query: by id when it is known, since names can
+/// repeat there, and by name only when it is not.
+fn cloud_group<'a>(
+    g: &'a GroupRef,
+    by_id: &'static str,
+    by_name: &'static str,
+) -> (&'static str, &'a str) {
+    match &g.id {
+        Some(id) => (by_id, id.as_str()),
+        None => (by_name, g.name.as_str()),
+    }
+}
+
+pub fn remove_group(d: Deployment, group: &GroupRef, swap: Option<&GroupRef>) -> Call {
+    let path = match d {
+        Deployment::DataCenter => {
+            let mut query = vec![("groupname", group.name.as_str())];
+            if let Some(s) = swap {
+                query.push(("swapGroup", s.name.as_str()));
+            }
+            routes::REMOVE_GROUP.url(d.api_prefix(), &[], &query)
+        }
+        Deployment::Cloud => {
+            let mut query = vec![cloud_group(group, "groupId", "groupname")];
+            if let Some(s) = swap {
+                query.push(cloud_group(s, "swapGroupId", "swapGroup"));
+            }
+            cloud::REMOVE_GROUP.url(d.api_prefix(), &[], &query)
+        }
+    };
+    Call {
+        method: "DELETE",
+        path,
+        body: Value::Null,
+    }
+}
+
+pub fn add_member(d: Deployment, group: &GroupRef, user_id: &str) -> Call {
+    let (path, body) = match d {
+        Deployment::DataCenter => (
+            routes::ADD_USER_TO_GROUP.url(d.api_prefix(), &[], &[("groupname", &group.name)]),
+            json!({ "name": user_id }),
+        ),
+        Deployment::Cloud => (
+            cloud::ADD_USER_TO_GROUP.url(
+                d.api_prefix(),
+                &[],
+                &[cloud_group(group, "groupId", "groupname")],
+            ),
+            json!({ "accountId": user_id }),
+        ),
+    };
+    Call {
+        method: "POST",
+        path,
+        body,
+    }
+}
+
+pub fn remove_member(d: Deployment, group: &GroupRef, user_id: &str) -> Call {
+    let path = match d {
+        Deployment::DataCenter => routes::REMOVE_USER_FROM_GROUP.url(
+            d.api_prefix(),
+            &[],
+            &[("groupname", &group.name), ("username", user_id)],
+        ),
+        Deployment::Cloud => cloud::REMOVE_USER_FROM_GROUP.url(
+            d.api_prefix(),
+            &[],
+            &[
+                cloud_group(group, "groupId", "groupname"),
+                ("accountId", user_id),
+            ],
+        ),
+    };
+    Call {
+        method: "DELETE",
+        path,
+        body: Value::Null,
+    }
 }
 
 #[cfg(test)]
@@ -130,5 +296,148 @@ mod tests {
         assert_eq!(users_from_json(&v).len(), 2);
         let page = group_page_from_json(&json!({"values": [{"name": "jane"}]}));
         assert_eq!(page.total, 1);
+    }
+
+    fn dc_group(name: &str) -> GroupRef {
+        GroupRef {
+            name: name.into(),
+            id: None,
+        }
+    }
+
+    fn cloud_group_ref(name: &str, id: &str) -> GroupRef {
+        GroupRef {
+            name: name.into(),
+            id: Some(id.into()),
+        }
+    }
+
+    #[test]
+    fn creating_a_user_is_an_account_on_data_center_and_an_invitation_on_cloud() {
+        let user = NewUser {
+            username: Some("nina".into()),
+            display_name: "Nina P".into(),
+            email: "nina@corp.example".into(),
+            notify: false,
+        };
+        let dc = create_user(Deployment::DataCenter, &user);
+        assert_eq!((dc.method, dc.path.as_str()), ("POST", "/rest/api/2/user"));
+        assert_eq!(
+            dc.body,
+            json!({"name": "nina", "displayName": "Nina P",
+                   "emailAddress": "nina@corp.example", "notification": false})
+        );
+        let cloud = create_user(Deployment::Cloud, &user);
+        assert_eq!(cloud.path, "/rest/api/3/user");
+        assert_eq!(
+            cloud.body,
+            json!({"emailAddress": "nina@corp.example", "products": ["jira-software"]})
+        );
+    }
+
+    #[test]
+    fn an_update_sends_only_what_is_set() {
+        let one = UserUpdate {
+            display_name: Some("Jane Doe".into()),
+            ..Default::default()
+        };
+        let call = update_user(Deployment::DataCenter, "jane", &one);
+        assert_eq!(
+            (call.method, call.path.as_str()),
+            ("PUT", "/rest/api/2/user?username=jane")
+        );
+        assert_eq!(call.body, json!({"displayName": "Jane Doe"}));
+        let off = UserUpdate {
+            active: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(
+            update_user(Deployment::DataCenter, "jane", &off).body,
+            json!({"active": false})
+        );
+    }
+
+    #[test]
+    fn removing_a_user_names_them_as_the_deployment_does() {
+        assert_eq!(
+            remove_user(Deployment::DataCenter, "jane").path,
+            "/rest/api/2/user?username=jane"
+        );
+        assert_eq!(
+            remove_user(Deployment::Cloud, "5b1af9jane").path,
+            "/rest/api/3/user?accountId=5b1af9jane"
+        );
+    }
+
+    #[test]
+    fn groups_are_named_by_name_on_data_center_and_by_id_on_cloud() {
+        let call = create_group(Deployment::DataCenter, "release-team");
+        assert_eq!(
+            (call.method, call.path.as_str()),
+            ("POST", "/rest/api/2/group")
+        );
+        assert_eq!(call.body, json!({"name": "release-team"}));
+
+        let qa = dc_group("qa");
+        let ops = dc_group("dc-ops");
+        assert_eq!(
+            remove_group(Deployment::DataCenter, &qa, Some(&ops)).path,
+            "/rest/api/2/group?groupname=qa&swapGroup=dc-ops"
+        );
+        let cqa = cloud_group_ref("qa", "g-qa");
+        let cops = cloud_group_ref("dc-ops", "g-ops");
+        assert_eq!(
+            remove_group(Deployment::Cloud, &cqa, Some(&cops)).path,
+            "/rest/api/3/group?groupId=g-qa&swapGroupId=g-ops"
+        );
+        // Without an id, Cloud is asked by name.
+        assert_eq!(
+            remove_group(Deployment::Cloud, &qa, None).path,
+            "/rest/api/3/group?groupname=qa"
+        );
+    }
+
+    #[test]
+    fn membership_calls_name_the_group_and_the_user() {
+        let add = add_member(Deployment::DataCenter, &dc_group("dc-ops"), "omar");
+        assert_eq!(
+            (add.method, add.path.as_str()),
+            ("POST", "/rest/api/2/group/user?groupname=dc-ops")
+        );
+        assert_eq!(add.body, json!({"name": "omar"}));
+        let cadd = add_member(
+            Deployment::Cloud,
+            &cloud_group_ref("dc-ops", "g-ops"),
+            "5b2c41omar",
+        );
+        assert_eq!(cadd.path, "/rest/api/3/group/user?groupId=g-ops");
+        assert_eq!(cadd.body, json!({"accountId": "5b2c41omar"}));
+
+        let rm = remove_member(Deployment::DataCenter, &dc_group("dc-ops"), "jane");
+        assert_eq!(
+            (rm.method, rm.path.as_str()),
+            (
+                "DELETE",
+                "/rest/api/2/group/user?groupname=dc-ops&username=jane"
+            )
+        );
+        assert_eq!(rm.body, Value::Null);
+        assert_eq!(
+            remove_member(
+                Deployment::Cloud,
+                &cloud_group_ref("dc-ops", "g-ops"),
+                "5b1af9jane"
+            )
+            .path,
+            "/rest/api/3/group/user?groupId=g-ops&accountId=5b1af9jane"
+        );
+    }
+
+    #[test]
+    fn a_group_name_with_a_space_is_escaped() {
+        assert_eq!(
+            add_member(Deployment::DataCenter, &dc_group("release team"), "jane").path,
+            "/rest/api/2/group/user?groupname=release%20team"
+        );
     }
 }

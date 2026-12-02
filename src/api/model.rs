@@ -543,6 +543,33 @@ pub struct DirectoryUser {
     pub application_roles: Vec<String>,
 }
 
+/// A user to be made. On Cloud this is an invitation, which carries the e-mail
+/// address and nothing else: the person names themselves when they accept.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewUser {
+    /// Data Center only.
+    pub username: Option<String>,
+    pub display_name: String,
+    pub email: String,
+    /// Ask Jira to send its own "set your password" mail.
+    pub notify: bool,
+}
+
+/// A change to a user: only what is `Some` is sent.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct UserUpdate {
+    pub username: Option<String>,
+    pub display_name: Option<String>,
+    pub email: Option<String>,
+    pub active: Option<bool>,
+}
+
+impl UserUpdate {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 /// One page of a group's members, and how many there are in all.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroupPage {

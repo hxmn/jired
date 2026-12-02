@@ -423,6 +423,23 @@ pub trait Directory: Send + Sync {
         start: usize,
         limit: usize,
     ) -> Result<GroupPage>;
+
+    /// On Cloud, an invitation to the site.
+    async fn create_user(&self, user: &NewUser) -> Result<()>;
+
+    /// Data Center only: Cloud accounts are changed through the organization.
+    async fn update_user(&self, id: &str, update: &UserUpdate) -> Result<()>;
+
+    /// On Cloud, from the site: the Atlassian account stays.
+    async fn remove_user(&self, id: &str) -> Result<()>;
+
+    async fn create_group(&self, name: &str) -> Result<()>;
+
+    async fn remove_group(&self, group: &GroupRef, swap: Option<&GroupRef>) -> Result<()>;
+
+    async fn add_group_member(&self, group: &GroupRef, user_id: &str) -> Result<()>;
+
+    async fn remove_group_member(&self, group: &GroupRef, user_id: &str) -> Result<()>;
 }
 
 /// All of Jira, as the engine holds it.

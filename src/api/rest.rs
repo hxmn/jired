@@ -1586,6 +1586,48 @@ impl Directory for Rest {
         let v = self.http.get_json(&url).await?;
         Ok(directory::group_page_from_json(&v))
     }
+
+    async fn create_user(&self, user: &NewUser) -> Result<()> {
+        self.send(&directory::create_user(self.deployment, user))
+            .await?;
+        Ok(())
+    }
+
+    async fn update_user(&self, id: &str, update: &UserUpdate) -> Result<()> {
+        self.send(&directory::update_user(self.deployment, id, update))
+            .await?;
+        Ok(())
+    }
+
+    async fn remove_user(&self, id: &str) -> Result<()> {
+        self.send(&directory::remove_user(self.deployment, id))
+            .await?;
+        Ok(())
+    }
+
+    async fn create_group(&self, name: &str) -> Result<()> {
+        self.send(&directory::create_group(self.deployment, name))
+            .await?;
+        Ok(())
+    }
+
+    async fn remove_group(&self, group: &GroupRef, swap: Option<&GroupRef>) -> Result<()> {
+        self.send(&directory::remove_group(self.deployment, group, swap))
+            .await?;
+        Ok(())
+    }
+
+    async fn add_group_member(&self, group: &GroupRef, user_id: &str) -> Result<()> {
+        self.send(&directory::add_member(self.deployment, group, user_id))
+            .await?;
+        Ok(())
+    }
+
+    async fn remove_group_member(&self, group: &GroupRef, user_id: &str) -> Result<()> {
+        self.send(&directory::remove_member(self.deployment, group, user_id))
+            .await?;
+        Ok(())
+    }
 }
 
 /// Which of the two `DELETE …/watchers` declarations to send, and what it calls

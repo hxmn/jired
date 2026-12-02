@@ -2263,6 +2263,44 @@ impl FixtureClient {
         read_json(&self.dir, "directory.json").ok_or_else(directory_refused)
     }
 
+    /// Put the directory back on disk, so the next `jired` in the same test
+    /// reads what this one wrote.
+    fn save_directory(&self, dir: &Value) {
+        if let Ok(text) = serde_json::to_string_pretty(dir) {
+            let _ = std::fs::write(self.dir.join("directory.json"), text);
+        }
+    }
+
+    /// Record a planned call and say whether to carry it out: `Ok(None)` when
+    /// the recording ignores it, the directory when it does not.
+    fn directory_write(&self, call: &crate::api::filter::Call) -> Result<Option<Value>> {
+        self.record(call.method, &call.path, call.body.clone())?;
+        if !self.applies(call.method, &call.path) {
+            return Ok(None);
+        }
+        self.stored_directory().map(Some)
+    }
+
+    /// Where a group is in `directory.json`: by id on Cloud when there is one,
+    /// by name otherwise.
+    fn group_index(&self, dir: &Value, group: &GroupRef) -> Option<usize> {
+        dir["groups"].as_array()?.iter().position(|g| {
+            match (self.deployment, group.id.as_deref()) {
+                (Deployment::Cloud, Some(id)) => g["id"].as_str() == Some(id),
+                _ => g["name"]
+                    .as_str()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&group.name)),
+            }
+        })
+    }
+
+    fn user_index(dir: &Value, id: &str) -> Option<usize> {
+        dir["users"]
+            .as_array()?
+            .iter()
+            .position(|u| u["id"].as_str() == Some(id))
+    }
+
     /// A user of `directory.json` as the server would describe them; their
     /// groups only when `with_groups`, as only a lookup of one user says.
     fn directory_user(dir: &Value, u: &Value, with_groups: bool) -> Option<DirectoryUser> {
@@ -2361,10 +2399,7 @@ impl Directory for FixtureClient {
             }
         });
         let Some(found) = found else {
-            return Err(
-                JiredError::usage(format!("no group named `{}`", group.name))
-                    .with_detail("status", 404),
-            );
+            return Err(no_such_group(&group.name));
         };
         let members: Vec<DirectoryUser> = found["members"]
             .as_array()
@@ -2384,6 +2419,223 @@ impl Directory for FixtureClient {
             members: members.into_iter().skip(start).take(limit).collect(),
         })
     }
+
+    async fn create_user(&self, user: &NewUser) -> Result<()> {
+        let call = crate::api::directory::create_user(self.deployment, user);
+        let Some(mut dir) = self.directory_write(&call)? else {
+            return Ok(());
+        };
+        let users = dir["users"].as_array().cloned().unwrap_or_default();
+        let entry = match self.deployment {
+            Deployment::DataCenter => {
+                let name = user.username.clone().unwrap_or_default();
+                if users
+                    .iter()
+                    .any(|u| u["id"].as_str() == Some(name.as_str()))
+                {
+                    return Err(bad_request("A user with that username already exists."));
+                }
+                json!({
+                    "id": name,
+                    "key": format!("JIRAUSER{}", self.next_id()),
+                    "display_name": user.display_name,
+                    "email": user.email,
+                    "active": true,
+                    "application_roles": [],
+                })
+            }
+            // An invitation: the site makes the account, and the person names
+            // themselves later, so the display name is the address's local part.
+            Deployment::Cloud => {
+                if users
+                    .iter()
+                    .any(|u| u["email"].as_str() == Some(user.email.as_str()))
+                {
+                    return Err(bad_request(
+                        "A user with that email address already exists.",
+                    ));
+                }
+                let local = user.email.split('@').next().unwrap_or_default();
+                json!({
+                    "id": format!("5b{}{local}", self.next_id()),
+                    "key": null,
+                    "display_name": local,
+                    "email": user.email,
+                    "active": true,
+                    "application_roles": ["Jira Software"],
+                })
+            }
+        };
+        match dir["users"].as_array_mut() {
+            Some(list) => list.push(entry),
+            None => dir["users"] = json!([entry]),
+        }
+        self.save_directory(&dir);
+        Ok(())
+    }
+
+    async fn update_user(&self, id: &str, update: &UserUpdate) -> Result<()> {
+        let call = crate::api::directory::update_user(self.deployment, id, update);
+        let Some(mut dir) = self.directory_write(&call)? else {
+            return Ok(());
+        };
+        let Some(i) = Self::user_index(&dir, id) else {
+            return Err(no_such_user(id));
+        };
+        let user = &mut dir["users"][i];
+        if let Some(v) = &update.display_name {
+            user["display_name"] = json!(v);
+        }
+        if let Some(v) = &update.email {
+            user["email"] = json!(v);
+        }
+        if let Some(v) = update.active {
+            user["active"] = json!(v);
+        }
+        if let Some(new) = &update.username {
+            user["id"] = json!(new);
+            // A rename moves every membership with it, as it does on a server.
+            for g in dir["groups"].as_array_mut().into_iter().flatten() {
+                for m in g["members"].as_array_mut().into_iter().flatten() {
+                    if m.as_str() == Some(id) {
+                        *m = json!(new);
+                    }
+                }
+            }
+        }
+        self.save_directory(&dir);
+        Ok(())
+    }
+
+    async fn remove_user(&self, id: &str) -> Result<()> {
+        let call = crate::api::directory::remove_user(self.deployment, id);
+        let Some(mut dir) = self.directory_write(&call)? else {
+            return Ok(());
+        };
+        let Some(i) = Self::user_index(&dir, id) else {
+            return Err(no_such_user(id));
+        };
+        dir["users"].as_array_mut().expect("indexed").remove(i);
+        for g in dir["groups"].as_array_mut().into_iter().flatten() {
+            if let Some(m) = g["members"].as_array_mut() {
+                m.retain(|m| m.as_str() != Some(id));
+            }
+        }
+        self.save_directory(&dir);
+        Ok(())
+    }
+
+    async fn create_group(&self, name: &str) -> Result<()> {
+        let call = crate::api::directory::create_group(self.deployment, name);
+        let Some(mut dir) = self.directory_write(&call)? else {
+            return Ok(());
+        };
+        if self
+            .stored_groups()
+            .iter()
+            .any(|g| g.name.eq_ignore_ascii_case(name))
+        {
+            return Err(bad_request("Group already exists."));
+        }
+        let id = match self.deployment {
+            Deployment::DataCenter => Value::Null,
+            Deployment::Cloud => json!(format!("00000000-0000-4000-8000-{:012}", self.next_id())),
+        };
+        let entry = json!({ "name": name, "id": id, "members": [] });
+        match dir["groups"].as_array_mut() {
+            Some(list) => list.push(entry),
+            None => dir["groups"] = json!([entry]),
+        }
+        self.save_directory(&dir);
+        Ok(())
+    }
+
+    async fn remove_group(&self, group: &GroupRef, swap: Option<&GroupRef>) -> Result<()> {
+        let call = crate::api::directory::remove_group(self.deployment, group, swap);
+        let Some(mut dir) = self.directory_write(&call)? else {
+            return Ok(());
+        };
+        let Some(i) = self.group_index(&dir, group) else {
+            return Err(no_such_group(&group.name));
+        };
+        let removed = dir["groups"].as_array_mut().expect("indexed").remove(i);
+        if let Some(swap) = swap {
+            let Some(j) = self.group_index(&dir, swap) else {
+                return Err(no_such_group(&swap.name));
+            };
+            let members = dir["groups"][j]["members"]
+                .as_array_mut()
+                .expect("a group has members");
+            for m in removed["members"].as_array().into_iter().flatten() {
+                if !members.contains(m) {
+                    members.push(m.clone());
+                }
+            }
+        }
+        self.save_directory(&dir);
+        Ok(())
+    }
+
+    async fn add_group_member(&self, group: &GroupRef, user_id: &str) -> Result<()> {
+        let call = crate::api::directory::add_member(self.deployment, group, user_id);
+        let Some(mut dir) = self.directory_write(&call)? else {
+            return Ok(());
+        };
+        let Some(i) = self.group_index(&dir, group) else {
+            return Err(bad_request(&format!(
+                "Group {} does not exist.",
+                group.name
+            )));
+        };
+        if Self::user_index(&dir, user_id).is_none() {
+            return Err(bad_request(&format!("User {user_id} does not exist.")));
+        }
+        let members = dir["groups"][i]["members"]
+            .as_array_mut()
+            .expect("a group has members");
+        if members.iter().any(|m| m.as_str() == Some(user_id)) {
+            return Err(bad_request(&format!(
+                "Cannot add user. User is already a member of {}",
+                group.name
+            )));
+        }
+        members.push(json!(user_id));
+        self.save_directory(&dir);
+        Ok(())
+    }
+
+    async fn remove_group_member(&self, group: &GroupRef, user_id: &str) -> Result<()> {
+        let call = crate::api::directory::remove_member(self.deployment, group, user_id);
+        let Some(mut dir) = self.directory_write(&call)? else {
+            return Ok(());
+        };
+        let Some(i) = self.group_index(&dir, group) else {
+            return Err(no_such_group(&group.name));
+        };
+        let members = dir["groups"][i]["members"]
+            .as_array_mut()
+            .expect("a group has members");
+        let before = members.len();
+        members.retain(|m| m.as_str() != Some(user_id));
+        if members.len() == before {
+            return Err(bad_request(&format!(
+                "User {user_id} is not a member of {}",
+                group.name
+            )));
+        }
+        self.save_directory(&dir);
+        Ok(())
+    }
+}
+
+fn no_such_user(id: &str) -> JiredError {
+    JiredError::usage(format!("The user named '{id}' does not exist (HTTP 404)"))
+        .with_detail("status", 404)
+}
+
+fn no_such_group(name: &str) -> JiredError {
+    JiredError::usage(format!("Specified group does not exist: {name} (HTTP 404)"))
+        .with_detail("status", 404)
 }
 
 #[cfg(test)]

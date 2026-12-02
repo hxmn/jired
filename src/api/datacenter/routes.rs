@@ -338,6 +338,64 @@ route!(
     "startAt",
     "maxResults",
 );
+route!(
+    /// Made without a password: `notification` asks Jira to mail the person
+    /// a link to set one, which is the only way jired hands out access.
+    CREATE_USER,
+    "createUser",
+    "POST",
+    Api,
+    "user"
+);
+route!(
+    /// Only the members sent are changed; `active` is how an account is
+    /// deactivated, there being no route of its own for it.
+    UPDATE_USER,
+    "updateUser",
+    "PUT",
+    Api,
+    "user",
+    "username",
+    "key",
+);
+route!(
+    REMOVE_USER,
+    "removeUser",
+    "DELETE",
+    Api,
+    "user",
+    "username",
+    "key"
+);
+route!(CREATE_GROUP, "createGroup", "POST", Api, "group");
+route!(
+    /// `swapGroup` hands the deleted group's place in schemes and comment
+    /// visibility to another, rather than leaving references to nothing.
+    REMOVE_GROUP,
+    "removeGroup",
+    "DELETE",
+    Api,
+    "group",
+    "groupname",
+    "swapGroup",
+);
+route!(
+    ADD_USER_TO_GROUP,
+    "addUserToGroup",
+    "POST",
+    Api,
+    "group/user",
+    "groupname",
+);
+route!(
+    REMOVE_USER_FROM_GROUP,
+    "removeUserFromGroup",
+    "DELETE",
+    Api,
+    "group/user",
+    "groupname",
+    "username",
+);
 
 route!(
     /// Search is a POST because a JQL naming a few dozen issue keys does not fit in
@@ -718,6 +776,13 @@ pub const ALL: &[&Route] = &[
     &CREATE_PERMISSION_GRANT,
     &DELETE_PERMISSION_GRANT,
     &GROUP_MEMBERS,
+    &CREATE_USER,
+    &UPDATE_USER,
+    &REMOVE_USER,
+    &CREATE_GROUP,
+    &REMOVE_GROUP,
+    &ADD_USER_TO_GROUP,
+    &REMOVE_USER_FROM_GROUP,
     &SEARCH,
     &GET_ISSUE,
     &EDIT_ISSUE,
@@ -874,6 +939,13 @@ mod tests {
             "createPermissionGrant",
             "deletePermissionSchemeEntity",
             "getUsersFromGroup",
+            "createUser",
+            "updateUser",
+            "removeUser",
+            "createGroup",
+            "removeGroup",
+            "addUserToGroup",
+            "removeUserFromGroup",
             "searchUsingSearchRequest",
             "getIssue",
             "editIssue",
@@ -916,7 +988,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 63, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 70, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).
