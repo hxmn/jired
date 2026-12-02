@@ -13,10 +13,11 @@
 use crate::api::roles::role_members_from_json;
 use crate::api::{JiraApi, RoleMembers};
 use crate::context::Context;
+use crate::doc::holders::split_holder;
 use crate::doc::roles::{Notes, RolesDoc, FILE_NAME};
 use crate::error::Result;
 use crate::store::state::SchemeSide;
-use crate::sync::permissions::SchemeFetch;
+use crate::sync::permissions::{Problems, SchemeFetch};
 use crate::sync::pull::Strategy;
 use crate::sync::{holders, Engine};
 use futures::StreamExt;
@@ -307,6 +308,118 @@ pub fn pull(
     Ok(Some(result))
 }
 
+/// The checks that need nothing but the file and the synced copy: what
+/// `status` reports and what `push` refuses on before it asks the server
+/// anything.
+pub fn validate(working: &RolesDoc, base: &RolesDoc) -> Problems {
+    let mut p = Problems::default();
+    for (role, members) in &working.roles {
+        if !base.roles.contains_key(role) {
+            p.errors.push(format!(
+                "`{role}` is not a role this project has: jired does not create roles from \
+                 the file — `jired role create {role}` makes one, and a pull then lists it"
+            ));
+            continue;
+        }
+        for member in members {
+            match split_holder(member) {
+                ("user" | "group", Some(name)) if !name.trim().is_empty() => {}
+                ("user" | "group", _) => p.errors.push(format!(
+                    "`{role}`: `{member}` names nobody — write `{}:NAME`",
+                    split_holder(member).0
+                )),
+                (other, _) => p.errors.push(format!(
+                    "`{role}`: `{other}` is not a kind of member — a role is held by \
+                     `user:NAME` or `group:NAME`"
+                )),
+            }
+        }
+    }
+    for (role, members) in &base.roles {
+        match working.roles.get(role) {
+            // Read as "take every member away", a deleted line would be the
+            // largest change the file can make, from the smallest edit.
+            None if !members.is_empty() => p.errors.push(format!(
+                "`{role}` is missing from the file: write `{} = []` to leave it to nobody",
+                crate::doc::holders::bare_or_quoted(role)
+            )),
+            Some(now) if now.is_empty() && !members.is_empty() => p
+                .warnings
+                .push(format!("`{role}` would be held by nobody in this project")),
+            _ => {}
+        }
+    }
+    p
+}
+
+/// The role file's state, for `status`.
+#[derive(Debug, Clone, Serialize)]
+pub struct RolesStatus {
+    pub file: String,
+    /// `dirty`: edits to push. `unsynced`: no synced copy to tell edits by.
+    /// `invalid`: the file cannot be read or cannot be pushed as it is.
+    pub state: &'static str,
+    pub added: Vec<MemberChange>,
+    pub removed: Vec<MemberChange>,
+    pub problems: Vec<String>,
+}
+
+/// The role file's local edits, or `None` when there are none to speak of.
+pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<RolesStatus>> {
+    if !enabled(ctx)? {
+        return Ok(None);
+    }
+    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+        return Ok(None);
+    };
+    let path = engine.projector.root().join(FILE_NAME);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(crate::error::io_error("read", &path, e)),
+    };
+    let status = |state, (added, removed), problems| RolesStatus {
+        file: FILE_NAME.to_string(),
+        state,
+        added,
+        removed,
+        problems,
+    };
+    let working = match RolesDoc::parse(&text) {
+        Ok(doc) => doc,
+        Err(e) => {
+            return Ok(Some(status(
+                "invalid",
+                (Vec::new(), Vec::new()),
+                vec![e.message.clone()],
+            )))
+        }
+    };
+    let Some(base) = stored(engine, &project, SchemeSide::Base)? else {
+        let remote = stored(engine, &project, SchemeSide::Remote)?;
+        if remote.is_some_and(|r| to_doc(&r, &project).0.memberships() == working.memberships()) {
+            return Ok(None);
+        }
+        return Ok(Some(status(
+            "unsynced",
+            (Vec::new(), Vec::new()),
+            vec!["no synced copy to compare against — run `jired pull`".to_string()],
+        )));
+    };
+    let base = to_doc(&base, &project).0;
+    let delta = diff(&base, &working);
+    let errors = validate(&working, &base).errors;
+    if delta.0.is_empty() && delta.1.is_empty() && errors.is_empty() {
+        return Ok(None);
+    }
+    let state = if errors.is_empty() {
+        "dirty"
+    } else {
+        "invalid"
+    };
+    Ok(Some(status(state, delta, errors)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,6 +435,81 @@ mod tests {
             members,
             raw: Value::Null,
         }
+    }
+
+    fn doc(roles: &[(&str, &[&str])]) -> RolesDoc {
+        RolesDoc {
+            roles: roles
+                .iter()
+                .map(|(r, ms)| (r.to_string(), ms.iter().map(|m| m.to_string()).collect()))
+                .collect(),
+        }
+    }
+
+    fn base() -> RolesDoc {
+        doc(&[
+            ("Developers", &["group:dc-ops", "user:jane"]),
+            ("Users", &[]),
+        ])
+    }
+
+    fn only_problem(working: RolesDoc) -> Problems {
+        validate(&working, &base())
+    }
+
+    #[test]
+    fn the_synced_roles_have_no_problems() {
+        assert_eq!(validate(&base(), &base()), Problems::default());
+    }
+
+    #[test]
+    fn a_role_the_project_does_not_have_is_an_error_naming_role_create() {
+        let p = only_problem(doc(&[
+            ("Developers", &["group:dc-ops", "user:jane"]),
+            ("Users", &[]),
+            ("QA", &["user:jane"]),
+        ]));
+        assert_eq!(p.errors.len(), 1, "{p:?}");
+        assert!(p.errors[0].contains("jired role create QA"), "{p:?}");
+    }
+
+    #[test]
+    fn a_deleted_role_line_is_an_error_not_remove_everyone() {
+        let p = only_problem(doc(&[("Users", &[])]));
+        assert_eq!(p.errors.len(), 1, "{p:?}");
+        assert!(p.errors[0].contains("`Developers = []`"), "{p:?}");
+        // An empty role may go: it says nothing either way.
+        assert!(
+            only_problem(doc(&[("Developers", &["group:dc-ops", "user:jane"])]))
+                .errors
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_member_of_another_kind_or_without_a_name_is_an_error() {
+        let p = only_problem(doc(&[
+            (
+                "Developers",
+                &["group:dc-ops", "user:jane", "projectRole:Users"],
+            ),
+            ("Users", &["user:"]),
+        ]));
+        assert_eq!(p.errors.len(), 2, "{p:?}");
+        assert!(
+            p.errors
+                .iter()
+                .any(|e| e.contains("`projectRole` is not a kind")),
+            "{p:?}"
+        );
+        assert!(p.errors.iter().any(|e| e.contains("names nobody")), "{p:?}");
+    }
+
+    #[test]
+    fn emptying_a_role_is_a_warning() {
+        let p = only_problem(doc(&[("Developers", &[]), ("Users", &[])]));
+        assert!(p.errors.is_empty(), "{p:?}");
+        assert_eq!(p.warnings.len(), 1, "{p:?}");
     }
 
     #[test]

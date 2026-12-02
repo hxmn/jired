@@ -42,6 +42,7 @@ impl StatusReport {
         render_new_issues(out, &self.new_issues, width);
         render_dirty(out, &self.dirty, width);
         render_scheme(out, self.permission_scheme.as_ref());
+        render_roles(out, self.project_roles.as_ref());
         render_staged(out, &self.staged_transitions, width);
         if !self.behind.is_empty() {
             out.say(format!(
@@ -132,6 +133,7 @@ impl WorkspaceState {
         render_new_issues(out, &self.new_issues, width);
         render_dirty(out, &self.dirty, width);
         render_scheme(out, self.permission_scheme.as_ref());
+        render_roles(out, self.project_roles.as_ref());
         render_staged(out, &self.staged_transitions, width);
         render_conflicts(out, &self.conflicts, width);
         render_pending(out, &self.pending_ops, width);
@@ -219,6 +221,46 @@ fn render_scheme(out: Out, scheme: Option<&crate::sync::permissions::SchemeStatu
     }
     out.hint(match s.state {
         "dirty" => "use \"jired push permission-scheme.toml --dry-run\" to see the calls",
+        "unsynced" => "use \"jired pull\" to sync it",
+        _ => "fix the file, or delete it and \"jired pull\" to write it again",
+    });
+}
+
+fn render_roles(out: Out, roles: Option<&crate::sync::roles::RolesStatus>) {
+    use crate::style::{self, BOLD, GREEN, RED, YELLOW};
+    let Some(r) = roles else {
+        return;
+    };
+    let headline = match r.state {
+        "unsynced" => format!("{} has no synced copy:", r.file),
+        "invalid" => format!("{} cannot be pushed as it stands:", r.file),
+        _ => format!("{} has local edits:", r.file),
+    };
+    out.say(format!("\n{}", style::out(BOLD, headline)));
+    let width = r
+        .added
+        .iter()
+        .chain(&r.removed)
+        .map(|c| c.role.len())
+        .max()
+        .unwrap_or(0);
+    for c in &r.added {
+        out.say(style::out(
+            GREEN,
+            format!("  + {:<width$}  {}", c.role, c.member),
+        ));
+    }
+    for c in &r.removed {
+        out.say(style::out(
+            RED,
+            format!("  - {:<width$}  {}", c.role, c.member),
+        ));
+    }
+    for p in &r.problems {
+        out.say(style::out(YELLOW, format!("  ! {p}")));
+    }
+    out.hint(match r.state {
+        "dirty" => "use \"jired push admin/roles.toml --dry-run\" to see the calls",
         "unsynced" => "use \"jired pull\" to sync it",
         _ => "fix the file, or delete it and \"jired pull\" to write it again",
     });

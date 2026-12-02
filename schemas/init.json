@@ -358,6 +358,72 @@
               }
             }
           }
+        },
+        "project_roles": {
+          "type": "object",
+          "description": "admin/roles.toml, when it holds something to push or cannot be pushed as it stands. Absent when it is level with its synced copy, there is no file, or admin.sync does not name roles",
+          "required": [
+            "file",
+            "state",
+            "added",
+            "removed",
+            "problems"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "dirty",
+                "unsynced",
+                "invalid"
+              ]
+            },
+            "added": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "member"
+                ],
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "member": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "member"
+                ],
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "member": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },

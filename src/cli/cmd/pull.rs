@@ -92,15 +92,20 @@ pub fn run(g: &GlobalArgs, args: &PullArgs, out: Out) -> Result<ExitCode> {
         // The scheme file is overwritten under `theirs` as an issue's is, and
         // named the same way; it is a file, not an issue, so the question
         // says which it is asking about.
-        let scheme = status.permission_scheme.map(|s| s.file);
-        if !dirty.is_empty() || scheme.is_some() {
-            for name in dirty.iter().chain(&scheme) {
+        let files: Vec<String> = status
+            .permission_scheme
+            .map(|s| s.file)
+            .into_iter()
+            .chain(status.project_roles.map(|r| r.file))
+            .collect();
+        if !dirty.is_empty() || !files.is_empty() {
+            for name in dirty.iter().chain(&files) {
                 out.say(format!("  {name} has local edits that will be discarded"));
             }
-            let what = match (dirty.len(), &scheme) {
-                (0, Some(file)) => file.clone(),
-                (n, None) => format!("{n} issue(s)"),
-                (n, Some(file)) => format!("{n} issue(s) and {file}"),
+            let what = match (dirty.len(), files.join(" and ")) {
+                (0, files) => files,
+                (n, files) if files.is_empty() => format!("{n} issue(s)"),
+                (n, files) => format!("{n} issue(s) and {files}"),
             };
             if !crate::cli::cmd::prompt::confirm(
                 &format!("overwrite {what} with the server's copy?"),

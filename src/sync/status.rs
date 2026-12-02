@@ -28,6 +28,9 @@ pub struct StatusReport {
     /// issues, and `reset`, `diff` and a discarding pull walk it as such.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_scheme: Option<crate::sync::permissions::SchemeStatus>,
+    /// `admin/roles.toml`'s edits, apart from `dirty` for the same reason.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_roles: Option<crate::sync::roles::RolesStatus>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -119,6 +122,7 @@ impl StatusReport {
             && self.pending_ops.is_empty()
             && self.staged_transitions.is_empty()
             && self.permission_scheme.is_none()
+            && self.project_roles.is_none()
     }
 }
 
@@ -139,6 +143,8 @@ pub struct WorkspaceState {
     pub pending_ops: Vec<crate::store::state::PendingOp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_scheme: Option<crate::sync::permissions::SchemeStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_roles: Option<crate::sync::roles::RolesStatus>,
 }
 
 impl WorkspaceState {
@@ -153,6 +159,7 @@ impl WorkspaceState {
             conflicts: report.conflicts,
             pending_ops: report.pending_ops,
             permission_scheme: report.permission_scheme,
+            project_roles: report.project_roles,
         })
     }
 }
@@ -367,6 +374,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
     }
 
     let permission_scheme = crate::sync::permissions::local(ctx, &engine)?;
+    let project_roles = crate::sync::roles::local(ctx, &engine)?;
     let last_fetch = engine.state.last_fetch_at()?;
     let workspace = WorkspaceStatus {
         root: ctx.workspace.root().display().to_string(),
@@ -394,6 +402,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         warnings,
         unchanged,
         permission_scheme,
+        project_roles,
     })
 }
 
@@ -445,6 +454,7 @@ mod tests {
             warnings: vec![],
             unchanged: vec![],
             permission_scheme: None,
+            project_roles: None,
         };
         // Being behind the server is not "unclean": a pull fixes it and there
         // is nothing of the user's to lose.

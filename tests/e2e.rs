@@ -15276,3 +15276,53 @@ fn config_add_refuses_an_admin_file_jired_does_not_know() {
         "{err}"
     );
 }
+
+#[test]
+fn status_lists_the_roles_local_edits() {
+    let ws = roles_ws();
+    ws.json(&["pull"]);
+    let status = ws.json(&["status"]);
+    assert!(status.get("project_roles").is_none(), "{status:#}");
+
+    let edited = ws
+        .read(ROLES_FILE)
+        .replace("    \"user:jane\",  # Jane D\n", "")
+        .replace("Users = []", "Users = [\"group:qa\"]");
+    ws.write(ROLES_FILE, &edited);
+    let status = ws.json(&["status"]);
+    let roles = &status["project_roles"];
+    assert_eq!(roles["state"], "dirty", "{status:#}");
+    assert_eq!(
+        roles["added"],
+        json!([{"role": "Users", "member": "group:qa"}])
+    );
+    assert_eq!(
+        roles["removed"],
+        json!([{"role": "Developers", "member": "user:jane"}])
+    );
+    assert!(status["dirty"].as_array().unwrap().is_empty(), "{status:#}");
+    validate_against("status", &status);
+
+    let out = ws.cmd(&["status"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("admin/roles.toml has local edits:"), "{text}");
+    assert!(text.contains("+ Users       group:qa"), "{text}");
+}
+
+#[test]
+fn status_names_a_role_that_does_not_exist() {
+    let ws = roles_ws();
+    ws.json(&["pull"]);
+    let edited = format!("{}\nQA = [\"user:jane\"]\n", ws.read(ROLES_FILE));
+    ws.write(ROLES_FILE, &edited);
+    let status = ws.json(&["status"]);
+    let roles = &status["project_roles"];
+    assert_eq!(roles["state"], "invalid", "{status:#}");
+    assert!(
+        roles["problems"][0]
+            .as_str()
+            .unwrap()
+            .contains("jired role create QA"),
+        "{status:#}"
+    );
+}
