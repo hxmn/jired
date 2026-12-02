@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/group/1",
+  "title": "jired group show result",
+  "description": "A group and a page of its members",
+  "type": "object",
+  "required": [
+    "schema",
+    "group",
+    "members",
+    "total"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/group/1"
+    },
+    "group": {
+      "$ref": "#/$defs/group"
+    },
+    "members": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/user"
+      }
+    },
+    "total": {
+      "type": "integer",
+      "description": "How many members the group has, all pages together"
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "user": {
+      "type": "object",
+      "required": [
+        "id",
+        "key",
+        "display_name",
+        "email",
+        "active",
+        "mention",
+        "groups",
+        "application_roles"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "A username on Data Center, an account id on Cloud"
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Data Center's user key; null on Cloud"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "mention": {
+          "type": "string",
+          "description": "`@[Name](id)`, as an issue file spells the user"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Filled by `user show` only"
+        },
+        "application_roles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Product access; filled by `user show` only"
+        }
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": [
+        "name",
+        "id"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Cloud's group id; null on Data Center"
+        }
+      }
+    }
+  }
+}

@@ -14627,3 +14627,93 @@ fn user_edit_on_cloud_is_exit_10_before_any_request() {
         "{err}"
     );
 }
+
+#[test]
+fn groups_lists_every_group_sorted() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let doc = ws.json(&["groups"]);
+    let names: Vec<&str> = doc["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["dc-ops", "jira-administrators", "qa"]);
+    assert_eq!(doc["query"], Value::Null);
+    validate_against("groups", &doc);
+}
+
+#[test]
+fn groups_filters_by_text() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let doc = ws.json(&["groups", "ADMIN"]);
+    assert_eq!(
+        doc["groups"],
+        json!([{"name": "jira-administrators", "id": null}])
+    );
+    assert_eq!(doc["query"], "ADMIN");
+}
+
+#[test]
+fn group_show_lists_members_inactive_ones_marked() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let mut dir = directory_on_server(&ws);
+    dir["groups"][0]["members"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("omar"));
+    ws.write_fixture("directory.json", dir);
+
+    let doc = ws.json(&["group", "show", "DC-OPS"]);
+    assert_eq!(doc["group"]["name"], "dc-ops");
+    assert_eq!(doc["total"], 3);
+    let ids: Vec<&str> = doc["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["jane", "ilya", "omar"]);
+    validate_against("group", &doc);
+
+    let out = ws.cmd(&["group", "show", "dc-ops"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("3 members"), "{text}");
+    assert!(text.contains("inactive"), "{text}");
+}
+
+#[test]
+fn group_show_says_how_many_more_there_are() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let doc = ws.json(&["group", "show", "dc-ops", "--limit", "1"]);
+    assert_eq!(doc["members"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["total"], 2);
+    let out = ws
+        .cmd(&["group", "show", "dc-ops", "--limit", "1"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("and 1 more"), "{text}");
+}
+
+#[test]
+fn group_show_of_no_such_group_is_exit_2() {
+    let ws = directory_ws(Deployment::DataCenter);
+    let err = ws.json_err(&["group", "show", "nobody"], 2);
+    assert!(
+        err["hint"]
+            .as_str()
+            .unwrap()
+            .contains("jired groups nobody"),
+        "{err}"
+    );
+}
+
+#[test]
+fn group_show_asks_by_group_id() {
+    let ws = directory_ws(Deployment::Cloud);
+    let doc = ws.json(&["group", "show", "dc-ops"]);
+    assert_eq!(doc["group"]["id"], "276f955c-63d7-42c8-9520-92d01dca0625");
+    assert_eq!(doc["total"], 2);
+    validate_against("group", &doc);
+}

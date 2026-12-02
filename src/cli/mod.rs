@@ -257,6 +257,11 @@ pub enum Command {
     Filter(cmd::filter::FilterCmd),
     /// List saved filters you own or have starred
     Filters(cmd::filter::FiltersArgs),
+    /// Work with groups on the server: show, create, delete, add and remove members
+    #[command(subcommand)]
+    Group(cmd::group::GroupCmd),
+    /// List the server's groups
+    Groups(cmd::group::GroupsArgs),
     /// Authenticate, pick a project, and set up the workspace
     #[command(after_help = cmd::init::AFTER_HELP)]
     Init(cmd::init::InitArgs),
@@ -386,6 +391,7 @@ fn prints_its_answer(command: &Command) -> bool {
         | Command::Diff(_)
         | Command::Fields(_)
         | Command::Filters(_)
+        | Command::Groups(_)
         | Command::List(_)
         | Command::Log(_)
         | Command::Projects(_)
@@ -400,6 +406,7 @@ fn prints_its_answer(command: &Command) -> bool {
         | Command::Version(_)
         | Command::Whoami(_) => true,
         Command::InitAgents(a) => a.print,
+        Command::Group(a) => a.prints_its_answer(),
         Command::User(a) => a.prints_its_answer(),
         _ => false,
     }
@@ -427,6 +434,8 @@ fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
         Command::Fields(a) => cmd::fields::run(g, a, out),
         Command::Filter(a) => cmd::filter::run(g, a, out),
         Command::Filters(a) => cmd::filter::run_list(g, a, out),
+        Command::Group(a) => cmd::group::run(g, a, out),
+        Command::Groups(a) => cmd::group::run_list(g, a, out),
         Command::Init(a) => cmd::init::run(g, a, out),
         Command::InitAgents(a) => cmd::init_agents::run(g, a, out),
         Command::Label(a) => cmd::label::run(g, a, out),

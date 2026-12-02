@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/groups/1",
+  "title": "jired groups result",
+  "description": "The groups whose name matches",
+  "type": "object",
+  "required": [
+    "schema",
+    "query",
+    "groups"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/groups/1"
+    },
+    "query": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/group"
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "group": {
+      "type": "object",
+      "required": [
+        "name",
+        "id"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Cloud's group id; null on Data Center"
+        }
+      }
+    }
+  }
+}

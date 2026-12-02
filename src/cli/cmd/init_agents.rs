@@ -166,6 +166,14 @@ pub const READ_ONLY: &[ReadOnly] = &[
         "names this instance's fields out of the cached definitions",
     ),
     ro(
+        &["jired", "groups"],
+        "lists the server's groups, or those whose name contains a text",
+    ),
+    ro(
+        &["jired", "group", "show"],
+        "prints one group of the server's directory and its members",
+    ),
+    ro(
         &["jired", "user", "show"],
         "prints one user as the server's directory holds them: groups, access, status",
     ),
