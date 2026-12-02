@@ -43,6 +43,7 @@ impl StatusReport {
         render_dirty(out, &self.dirty, width);
         render_scheme(out, self.permission_scheme.as_ref());
         render_roles(out, self.project_roles.as_ref());
+        render_screens(out, &self.project_screens);
         render_staged(out, &self.staged_transitions, width);
         if !self.behind.is_empty() {
             out.say(format!(
@@ -134,6 +135,7 @@ impl WorkspaceState {
         render_dirty(out, &self.dirty, width);
         render_scheme(out, self.permission_scheme.as_ref());
         render_roles(out, self.project_roles.as_ref());
+        render_screens(out, &self.project_screens);
         render_staged(out, &self.staged_transitions, width);
         render_conflicts(out, &self.conflicts, width);
         render_pending(out, &self.pending_ops, width);
@@ -264,6 +266,29 @@ fn render_roles(out: Out, roles: Option<&crate::sync::roles::RolesStatus>) {
         "unsynced" => "use \"jired pull\" to sync it",
         _ => "fix the file, or delete it and \"jired pull\" to write it again",
     });
+}
+
+fn render_screens(out: Out, screens: &[crate::sync::screen_files::ScreenStatus]) {
+    use crate::style::{self, BOLD, CYAN, YELLOW};
+    for s in screens {
+        let headline = match s.state {
+            "unsynced" => format!("{} has no synced copy:", s.file),
+            "invalid" => format!("{} cannot be pushed as it stands:", s.file),
+            _ => format!("{} has local edits:", s.file),
+        };
+        out.say(format!("\n{}", style::out(BOLD, headline)));
+        for c in &s.changes {
+            out.say(style::out(CYAN, format!("  {c}")));
+        }
+        for p in &s.problems {
+            out.say(style::out(YELLOW, format!("  ! {p}")));
+        }
+        out.hint(match s.state {
+            "dirty" => "use \"jired push --dry-run\" with the file named to see the calls",
+            "unsynced" => "use \"jired pull\" to sync it",
+            _ => "fix the file, or delete it and \"jired pull\" to write it again",
+        });
+    }
 }
 
 fn render_staged(out: Out, staged: &[StagedTransition], width: usize) {

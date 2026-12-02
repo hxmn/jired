@@ -120,8 +120,8 @@ fn kept(cur: &[String], want: &[String]) -> Vec<bool> {
 
 /// The calls that turn `current` into `wanted`, in an order every one of them
 /// is legal in: new tabs, renames, fields leaving a tab, fields arriving,
-/// order within each tab, tab order, and tabs deleted last — so that a field
-/// moved off a tab has left it before the tab goes.
+/// order within each tab, tabs deleted — once every field moved off them has
+/// left — and tab order last, among the tabs that remain.
 pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
     let mut ops = Vec::new();
     let mut sim: Vec<SimTab> = current
@@ -239,29 +239,23 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
             });
         }
     }
-    // 6. Tab order: the file's, with the tabs about to go after it.
-    let order: Vec<TabRef> = wanted
-        .tabs
-        .iter()
-        .map(key_of)
-        .chain(deleted.iter().map(|id| TabRef::Id(id.clone())))
-        .collect();
-    for (i, want) in order.iter().enumerate() {
-        if sim.get(i).map(|s| &s.key) == Some(want) {
+    // 6. Tabs deleted: every field the file wants elsewhere has left them by
+    // now, and a tab that is going needs no place in the order.
+    for id in &deleted {
+        ops.push(ScreenOp::DeleteTab { tab: id.clone() });
+        sim.retain(|s| s.key != TabRef::Id(id.clone()));
+    }
+    // 7. Tab order: the file's.
+    for (i, t) in wanted.tabs.iter().enumerate() {
+        let want = key_of(t);
+        if sim.get(i).map(|s| &s.key) == Some(&want) {
             continue;
         }
-        if let Some(from) = sim.iter().position(|s| &s.key == want) {
+        if let Some(from) = sim.iter().position(|s| s.key == want) {
             let tab = sim.remove(from);
             sim.insert(i, tab);
-            ops.push(ScreenOp::MoveTab {
-                tab: want.clone(),
-                pos: i,
-            });
+            ops.push(ScreenOp::MoveTab { tab: want, pos: i });
         }
-    }
-    // 7. Tabs deleted, last.
-    for id in deleted {
-        ops.push(ScreenOp::DeleteTab { tab: id });
     }
     ops
 }
@@ -795,6 +789,541 @@ fn r_text(r: &model::Screen, names: &BTreeMap<String, String>) -> String {
     doc_of(r).render(names)
 }
 
+// ---- status and push ---------------------------------------------------------
+
+/// What a screen's file says that would stop a push, before anything is asked
+/// of the server, and what is worth saying that would not.
+pub fn validate(
+    working: &ScreenDoc,
+    file_id: &str,
+    base: &model::Screen,
+) -> crate::sync::permissions::Problems {
+    let mut p = crate::sync::permissions::Problems::default();
+    if working.id != file_id {
+        p.errors.push(format!(
+            "`[screen] id` is {}, but the file's name says {file_id}",
+            working.id
+        ));
+    }
+    if working.name != base.name {
+        p.errors.push(format!(
+            "renaming a screen is not done here yet: rename \"{}\" in Jira, and pull",
+            base.name
+        ));
+    }
+    let mut ids: Vec<&str> = Vec::new();
+    let mut names: Vec<&str> = Vec::new();
+    let mut fields: Vec<&str> = Vec::new();
+    for t in &working.tabs {
+        if let Some(id) = &t.id {
+            if !base.tabs.iter().any(|b| &b.id == id) {
+                p.errors.push(format!(
+                    "tab {id} is not a tab of this screen: a new tab has a name and no id"
+                ));
+            }
+            if ids.contains(&id.as_str()) {
+                p.errors.push(format!("tab {id} is listed twice"));
+            }
+            ids.push(id);
+        }
+        if names.contains(&t.name.as_str()) {
+            p.errors.push(format!("two tabs are called \"{}\"", t.name));
+        }
+        names.push(&t.name);
+        for f in &t.fields {
+            if fields.contains(&f.as_str()) {
+                p.errors.push(format!(
+                    "`{f}` is listed twice: a field is on a screen once, on one tab"
+                ));
+            }
+            fields.push(f);
+        }
+    }
+    for b in &base.tabs {
+        if !ids.contains(&b.id.as_str()) {
+            p.warnings.push(format!(
+                "tab \"{}\" is not in the file: it will be deleted, with any field on it \
+                 the file does not put elsewhere",
+                b.name
+            ));
+        }
+    }
+    p
+}
+
+/// A tab's name, for what a call is said to do.
+fn tab_name(screen: &model::Screen, tab: &TabRef) -> String {
+    match tab {
+        TabRef::New(name) => name.clone(),
+        TabRef::Id(id) => screen
+            .tabs
+            .iter()
+            .find(|t| &t.id == id)
+            .map_or_else(|| id.clone(), |t| t.name.clone()),
+    }
+}
+
+/// The op's kind, as a push report names it.
+pub fn kind(op: &ScreenOp) -> &'static str {
+    match op {
+        ScreenOp::AddTab { .. } => "add_screen_tab",
+        ScreenOp::RenameTab { .. } => "rename_screen_tab",
+        ScreenOp::RemoveField { .. } => "remove_screen_field",
+        ScreenOp::AddField { .. } => "add_screen_field",
+        ScreenOp::MoveField { .. } => "move_screen_field",
+        ScreenOp::MoveTab { .. } => "move_screen_tab",
+        ScreenOp::DeleteTab { .. } => "delete_screen_tab",
+    }
+}
+
+/// What the op does, as a person reads it.
+pub fn summary(op: &ScreenOp, screen: &model::Screen) -> String {
+    let id = |t: &str| TabRef::Id(t.to_string());
+    match op {
+        ScreenOp::AddTab { name } => format!("new tab {name}"),
+        ScreenOp::RenameTab { tab, name } => format!("{} → {name}", tab_name(screen, &id(tab))),
+        ScreenOp::RemoveField { tab, field } => {
+            format!("{field} off {}", tab_name(screen, &id(tab)))
+        }
+        ScreenOp::AddField { tab, field } => format!("{field} on {}", tab_name(screen, tab)),
+        ScreenOp::MoveField { field, place, .. } => match place {
+            FieldPlace::First => format!("{field} first"),
+            FieldPlace::After(other) => format!("{field} after {other}"),
+        },
+        ScreenOp::MoveTab { tab, pos } => {
+            format!("{} to position {}", tab_name(screen, tab), pos + 1)
+        }
+        ScreenOp::DeleteTab { tab } => format!("delete tab {}", tab_name(screen, &id(tab))),
+    }
+}
+
+/// A screen file's state, for `status`.
+#[derive(Debug, Clone, Serialize)]
+pub struct ScreenStatus {
+    pub file: String,
+    /// `dirty`: edits to push. `unsynced`: no synced copy to tell edits by.
+    /// `invalid`: the file cannot be read or cannot be pushed as it is.
+    pub state: &'static str,
+    /// What a push would do, one line per call.
+    pub changes: Vec<String>,
+    pub problems: Vec<String>,
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// Every screen file with something to push or in the way of pushing.
+pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Vec<ScreenStatus>> {
+    if !enabled(ctx)? {
+        return Ok(Vec::new());
+    }
+    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+        return Ok(Vec::new());
+    };
+    let root = engine.projector.root().to_path_buf();
+    let base = stored(engine, &project, SchemeSide::Base)?;
+    let remote = stored(engine, &project, SchemeSide::Remote)?;
+    let mut out = Vec::new();
+    for (id, path) in files(&root)? {
+        let file = relative(&root, &path);
+        let status = |state, changes, problems| ScreenStatus {
+            file: file.clone(),
+            state,
+            changes,
+            problems,
+        };
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| crate::error::io_error("read", &path, e))?;
+        let w = match ScreenDoc::parse(&text, &file) {
+            Ok(w) => w,
+            Err(e) => {
+                out.push(status("invalid", Vec::new(), vec![e.message.clone()]));
+                continue;
+            }
+        };
+        let b = base
+            .as_ref()
+            .and_then(|b| b.screens.iter().find(|s| s.id == id));
+        let Some(b) = b else {
+            let level = remote
+                .as_ref()
+                .and_then(|r| r.screens.iter().find(|s| s.id == id))
+                .is_some_and(|r| same(r, &w));
+            if !level {
+                out.push(status(
+                    "unsynced",
+                    Vec::new(),
+                    vec!["no synced copy to compare against — run `jired pull`".into()],
+                ));
+            }
+            continue;
+        };
+        let problems = validate(&w, &id, b);
+        let ops = if problems.errors.is_empty() {
+            plan(b, &w)
+        } else {
+            Vec::new()
+        };
+        if ops.is_empty() && problems.errors.is_empty() {
+            continue;
+        }
+        let state = if problems.errors.is_empty() {
+            "dirty"
+        } else {
+            "invalid"
+        };
+        let changes = ops.iter().map(|op| summary(op, b)).collect();
+        out.push(status(state, changes, problems.errors));
+    }
+    Ok(out)
+}
+
+/// The call an op sends, with the ids the server has given so far. A tab this
+/// push creates and has not yet: its id shows as `{new:NAME}`, put in after
+/// the path is built, since a path's arguments are escaped.
+fn call_for(
+    op: &ScreenOp,
+    d: crate::api::Deployment,
+    screen: &str,
+    created: &BTreeMap<String, String>,
+) -> crate::api::filter::Call {
+    use crate::api::screens as wire;
+    const STAND_IN: &str = "NEWTAB";
+    let mut new_name: Option<String> = None;
+    let mut tab = |r: &TabRef| -> String {
+        match r {
+            TabRef::Id(id) => id.clone(),
+            TabRef::New(name) => match created.get(name) {
+                Some(id) => id.clone(),
+                None => {
+                    new_name = Some(name.clone());
+                    STAND_IN.to_string()
+                }
+            },
+        }
+    };
+    let mut call = match op {
+        ScreenOp::AddTab { name } => wire::add_tab(d, screen, name),
+        ScreenOp::RenameTab { tab: t, name } => wire::rename_tab(d, screen, t, name),
+        ScreenOp::RemoveField { tab: t, field } => wire::remove_field(d, screen, t, field),
+        ScreenOp::AddField { tab: t, field } => wire::add_field(d, screen, &tab(t), field),
+        ScreenOp::MoveField {
+            tab: t,
+            field,
+            place,
+        } => wire::move_field(d, screen, &tab(t), field, place),
+        ScreenOp::MoveTab { tab: t, pos } => wire::move_tab(d, screen, &tab(t), *pos),
+        ScreenOp::DeleteTab { tab: t } => wire::delete_tab(d, screen, t),
+    };
+    if let Some(name) = new_name {
+        call.path = call.path.replace(
+            &format!("/tabs/{STAND_IN}"),
+            &format!("/tabs/{{new:{name}}}"),
+        );
+    }
+    call
+}
+
+/// Send one op, with the ids the server has given so far; an added tab's id is
+/// remembered for the ops after it.
+async fn send(
+    client: &dyn JiraApi,
+    op: &ScreenOp,
+    screen: &str,
+    created: &mut BTreeMap<String, String>,
+) -> Result<()> {
+    let tab = |r: &TabRef, created: &BTreeMap<String, String>| match r {
+        TabRef::Id(id) => id.clone(),
+        TabRef::New(name) => created.get(name).cloned().unwrap_or_default(),
+    };
+    match op {
+        ScreenOp::AddTab { name } => {
+            let made = client.add_screen_tab(screen, name).await?;
+            created.insert(name.clone(), made.id);
+        }
+        ScreenOp::RenameTab { tab: t, name } => client.rename_screen_tab(screen, t, name).await?,
+        ScreenOp::RemoveField { tab: t, field } => {
+            client.remove_screen_field(screen, t, field).await?
+        }
+        ScreenOp::AddField { tab: t, field } => {
+            client
+                .add_screen_field(screen, &tab(t, created), field)
+                .await?
+        }
+        ScreenOp::MoveField {
+            tab: t,
+            field,
+            place,
+        } => {
+            client
+                .move_screen_field(screen, &tab(t, created), field, place)
+                .await?
+        }
+        ScreenOp::MoveTab { tab: t, pos } => {
+            client
+                .move_screen_tab(screen, &tab(t, created), *pos)
+                .await?
+        }
+        ScreenOp::DeleteTab { tab: t } => client.delete_screen_tab(screen, t).await?,
+    }
+    Ok(())
+}
+
+/// Send what each screen file changes.
+///
+/// One result per screen with something to send, in the order of the files'
+/// names. Every refusal is a result rather than an `Err`, so that a screen
+/// that cannot be pushed costs the report of nothing else.
+pub fn push(
+    ctx: &mut Context,
+    engine: &Engine,
+    client: &dyn JiraApi,
+    args: &crate::sync::push::PushOptions,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<crate::sync::push::IssueResult>> {
+    use crate::error::JiredError;
+    use crate::sync::push::{IssueResult, OpOutcome, OpReport};
+    if !enabled(ctx)? {
+        return Ok(Vec::new());
+    }
+    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+        return Ok(Vec::new());
+    };
+    let root = engine.projector.root().to_path_buf();
+    let Some(mut base) = stored(engine, &project, SchemeSide::Base)? else {
+        return Ok(Vec::new());
+    };
+    let mut remote = stored(engine, &project, SchemeSide::Remote)?;
+    let d = engine.account.deployment;
+    let mut results = Vec::new();
+    for (id, path) in files(&root)? {
+        if !args.screen_files.is_empty() && !args.screen_files.contains(&id) {
+            continue;
+        }
+        let file = relative(&root, &path);
+        let refuse = |e: JiredError| IssueResult::failed(&file, &e);
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| crate::error::io_error("read", &path, e))?;
+        let w = match ScreenDoc::parse(&text, &file) {
+            Ok(w) => w,
+            Err(e) => {
+                results.push(refuse(e));
+                continue;
+            }
+        };
+        let Some(b) = base.screens.iter().find(|s| s.id == id).cloned() else {
+            results.push(refuse(
+                JiredError::conflict(format!("{file} has no synced copy to compare against"))
+                    .with_hint("run `jired pull` first"),
+            ));
+            continue;
+        };
+        let problems = validate(&w, &id, &b);
+        warnings.extend(problems.warnings.iter().map(|p| format!("{file}: {p}")));
+        if !problems.errors.is_empty() {
+            results.push(refuse(
+                JiredError::usage(format!("{file}: {}", problems.errors.join("; ")))
+                    .with_detail("file", file.clone())
+                    .with_hint("fix the file and push again; nothing was sent"),
+            ));
+            continue;
+        }
+        if plan(&b, &w).is_empty() {
+            continue;
+        }
+
+        let live = match crate::api::block_on(client.screen_tabs(&id)) {
+            Ok(tabs) => model::Screen {
+                id: id.clone(),
+                name: b.name.clone(),
+                tabs,
+            },
+            Err(e) => {
+                results.push(refuse(e));
+                continue;
+            }
+        };
+        if !same_screen(&live, &b) && !args.force && !args.refresh_stale {
+            results.push(refuse(
+                JiredError::conflict(format!(
+                    "{file}: the screen changed on the server since the last pull"
+                ))
+                .with_detail("file", file.clone())
+                .with_hint(
+                    "`jired pull` brings it in (`--strategy ours` keeps your file), or \
+                     `jired push --force` makes the server match the file",
+                ),
+            ));
+            continue;
+        }
+        // Against what the server holds now: under `--force` the file is the
+        // wanted state, whatever the server did since.
+        let ops = plan(&live, &w);
+        if ops.is_empty() {
+            continue;
+        }
+        // A field put on the screen — not one moved between its tabs — must be
+        // one the screen can take.
+        let on_screen: Vec<&str> = live
+            .tabs
+            .iter()
+            .flat_map(|t| t.fields.iter().map(|f| f.id.as_str()))
+            .collect();
+        let arriving: Vec<&String> = w
+            .tabs
+            .iter()
+            .flat_map(|t| t.fields.iter())
+            .filter(|f| !on_screen.contains(&f.as_str()))
+            .collect();
+        let mut names = field_names(&[&live]);
+        if !arriving.is_empty() {
+            let available = match crate::api::block_on(client.screen_available_fields(&id)) {
+                Ok(a) => a,
+                Err(e) => {
+                    results.push(refuse(e));
+                    continue;
+                }
+            };
+            let missing: Vec<&str> = arriving
+                .iter()
+                .filter(|f| !available.iter().any(|a| a.id == ***f))
+                .map(|f| f.as_str())
+                .collect();
+            if !missing.is_empty() {
+                results.push(refuse(
+                    JiredError::usage(format!(
+                        "{file}: not a field this screen can take: {}",
+                        missing.join(", ")
+                    ))
+                    .with_detail("file", file.clone())
+                    .with_hint("`jired fields` lists the instance's fields; nothing was sent"),
+                ));
+                continue;
+            }
+            names.extend(available.into_iter().filter_map(|a| Some((a.id, a.name?))));
+        }
+
+        let mut created: BTreeMap<String, String> = BTreeMap::new();
+        let report = |op: &ScreenOp, created: &BTreeMap<String, String>, status, error| {
+            let call = call_for(op, d, &id, created);
+            OpReport {
+                kind: kind(op),
+                status,
+                summary: Some(summary(op, &live)),
+                request: Some(serde_json::json!({
+                    "method": call.method, "path": call.path, "body": call.body,
+                })),
+                error,
+            }
+        };
+        if args.dry_run {
+            let planned = ops
+                .iter()
+                .map(|op| report(op, &created, OpOutcome::Planned, None))
+                .collect();
+            results.push(IssueResult::ok(&file, planned));
+            continue;
+        }
+        let mut reports = Vec::new();
+        let mut first_error: Option<JiredError> = None;
+        for op in &ops {
+            if first_error.is_some() {
+                reports.push(report(op, &created, OpOutcome::Skipped, None));
+                continue;
+            }
+            match crate::api::block_on(send(client, op, &id, &mut created)) {
+                Ok(()) => reports.push(report(op, &created, OpOutcome::Done, None)),
+                Err(e) => {
+                    reports.push(report(
+                        op,
+                        &created,
+                        OpOutcome::Failed,
+                        Some(e.message.clone()),
+                    ));
+                    first_error = Some(e);
+                }
+            }
+        }
+
+        // A 2xx is not taken on trust: what the screen holds afterwards is.
+        let after = match crate::api::block_on(client.screen_tabs(&id)) {
+            Ok(tabs) => model::Screen {
+                id: id.clone(),
+                name: b.name.clone(),
+                tabs,
+            },
+            Err(e) => {
+                let mut r = IssueResult::failed(
+                    &file,
+                    &e.with_hint("the changes may have gone out; run `jired pull`"),
+                );
+                r.ops = reports;
+                results.push(r);
+                continue;
+            }
+        };
+        // The file keeps what it asked for, with the ids of the tabs that were
+        // made: after a partial push the next one plans only the rest.
+        let mut settled = w.clone();
+        for t in settled.tabs.iter_mut().filter(|t| t.id.is_none()) {
+            t.id = created.get(&t.name).cloned();
+        }
+        if first_error.is_none() && !same(&after, &settled) {
+            first_error = Some(
+                JiredError::unsupported_server(format!(
+                    "{file}: the server accepted every call and the screen is not as the file \
+                     asks"
+                ))
+                .with_hint("the change is still in the file; make it in Jira's own screen"),
+            );
+            if let Some(last) = reports
+                .iter_mut()
+                .rev()
+                .find(|r| r.status == OpOutcome::Done)
+            {
+                last.status = OpOutcome::Failed;
+                last.error = Some("the server accepted it and the screen does not show it".into());
+            }
+        }
+        names.extend(field_names(&[&after]));
+        crate::workspace::write_atomic(&path, settled.render(&names))
+            .map_err(|e| crate::error::io_error("write", &path, e))?;
+        for set in std::iter::once(&mut base).chain(remote.as_mut()) {
+            match set.screens.iter_mut().find(|s| s.id == id) {
+                Some(s) => *s = after.clone(),
+                None => set.screens.push(after.clone()),
+            }
+        }
+        results.push(match first_error {
+            None => IssueResult::ok(&file, reports),
+            Some(e) => {
+                let mut r = IssueResult::failed(&file, &e);
+                r.ops = reports;
+                r
+            }
+        });
+    }
+    if !args.dry_run {
+        engine.state.set_project_screens(
+            &project,
+            SchemeSide::Base,
+            Some(&serde_json::to_value(&base)?),
+        )?;
+        if let Some(remote) = &remote {
+            engine.state.set_project_screens(
+                &project,
+                SchemeSide::Remote,
+                Some(&serde_json::to_value(remote)?),
+            )?;
+        }
+    }
+    Ok(results)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -962,7 +1491,13 @@ mod tests {
             (Some("10"), "Main", &["a", "b"]),
         ]);
         let ops = checked(&cur, &want);
-        assert_eq!(ops.last(), Some(&ScreenOp::DeleteTab { tab: "11".into() }));
+        let delete = ops
+            .iter()
+            .position(|o| *o == ScreenOp::DeleteTab { tab: "11".into() });
+        let arrival = ops
+            .iter()
+            .position(|o| matches!(o, ScreenOp::AddField { field, .. } if field == "b"));
+        assert!(delete > arrival, "{ops:?}");
         assert!(ops.contains(&ScreenOp::RenameTab {
             tab: "12".into(),
             name: "First".into()

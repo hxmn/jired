@@ -97,6 +97,7 @@ pub fn run(g: &GlobalArgs, args: &PullArgs, out: Out) -> Result<ExitCode> {
             .map(|s| s.file)
             .into_iter()
             .chain(status.project_roles.map(|r| r.file))
+            .chain(status.project_screens.into_iter().map(|s| s.file))
             .collect();
         if !dirty.is_empty() || !files.is_empty() {
             for name in dirty.iter().chain(&files) {

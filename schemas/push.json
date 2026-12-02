@@ -371,6 +371,102 @@
           "description": "What to do about `error`; absent when the issue succeeded"
         }
       }
+    },
+    "project_screens": {
+      "type": "array",
+      "description": "What became of each screen file that had something to send; absent when none did, or the screens were not part of the push",
+      "items": {
+        "description": "One screen file's push, in the shape of an item of results: key is the file's name",
+        "type": "object",
+        "required": [
+          "key",
+          "ok",
+          "ops"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "new_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Real key assigned to a locally created NEW-* issue. Set on a failed result too when the create went through and a follow-up did not: the issue exists under this key"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "status"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "add_screen_tab",
+                    "rename_screen_tab",
+                    "remove_screen_field",
+                    "add_screen_field",
+                    "move_screen_field",
+                    "move_screen_tab",
+                    "delete_screen_tab"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "planned",
+                    "done",
+                    "failed",
+                    "skipped"
+                  ]
+                },
+                "summary": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "request": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "description": "Method, path and body preview. Present for every op in --dry-run, and on a real push for one that failed, so what was sent can be read alongside the error"
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "hint": {
+            "type": "string",
+            "description": "What to do about `error`; absent when the issue succeeded"
+          }
+        }
+      }
     }
   }
 }

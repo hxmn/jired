@@ -31,6 +31,10 @@ pub struct StatusReport {
     /// `admin/roles.toml`'s edits, apart from `dirty` for the same reason.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_roles: Option<crate::sync::roles::RolesStatus>,
+    /// The screen files under `admin/screens/` with something to push or in
+    /// the way of pushing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub project_screens: Vec<crate::sync::screen_files::ScreenStatus>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -123,6 +127,7 @@ impl StatusReport {
             && self.staged_transitions.is_empty()
             && self.permission_scheme.is_none()
             && self.project_roles.is_none()
+            && self.project_screens.is_empty()
     }
 }
 
@@ -145,6 +150,8 @@ pub struct WorkspaceState {
     pub permission_scheme: Option<crate::sync::permissions::SchemeStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_roles: Option<crate::sync::roles::RolesStatus>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub project_screens: Vec<crate::sync::screen_files::ScreenStatus>,
 }
 
 impl WorkspaceState {
@@ -160,6 +167,7 @@ impl WorkspaceState {
             pending_ops: report.pending_ops,
             permission_scheme: report.permission_scheme,
             project_roles: report.project_roles,
+            project_screens: report.project_screens,
         })
     }
 }
@@ -375,6 +383,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
 
     let permission_scheme = crate::sync::permissions::local(ctx, &engine)?;
     let project_roles = crate::sync::roles::local(ctx, &engine)?;
+    let project_screens = crate::sync::screen_files::local(ctx, &engine)?;
     let last_fetch = engine.state.last_fetch_at()?;
     let workspace = WorkspaceStatus {
         root: ctx.workspace.root().display().to_string(),
@@ -403,6 +412,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         unchanged,
         permission_scheme,
         project_roles,
+        project_screens,
     })
 }
 
@@ -455,6 +465,7 @@ mod tests {
             unchanged: vec![],
             permission_scheme: None,
             project_roles: None,
+            project_screens: Vec::new(),
         };
         // Being behind the server is not "unclean": a pull fixes it and there
         // is nothing of the user's to lose.

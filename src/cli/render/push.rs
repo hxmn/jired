@@ -144,6 +144,13 @@ impl PushReport {
                 "permission scheme not updated"
             });
         }
+        for screen in &self.project_screens {
+            out.say(if screen.ok {
+                format!("{} updated", screen.key)
+            } else {
+                format!("{} not updated", screen.key)
+            });
+        }
         if let Some(roles) = &self.project_roles {
             out.say(if roles.ok {
                 "role members updated"

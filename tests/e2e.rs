@@ -16385,3 +16385,381 @@ fn the_screens_are_written_on_cloud_too() {
     assert!(ws.read(SCREEN_SCHEME_FILE).starts_with("# Screens of PROJ"));
     assert_eq!(ws.read(DEFAULT_SCREEN_FILE), SCREEN_FILE_EXAMPLE);
 }
+
+fn edited_screen(ws: &Ws, file: &str, edit: impl Fn(String) -> String) {
+    ws.json(&["pull"]);
+    let text = edit(ws.read(file));
+    ws.write(file, &text);
+}
+
+fn screen_calls(calls: &[Value]) -> Vec<&Value> {
+    calls
+        .iter()
+        .filter(|c| c["path"].as_str().unwrap().contains("/screens/"))
+        .collect()
+}
+
+/// Labels goes on the Field Tab, after Summary.
+fn add_labels_after_summary(t: String) -> String {
+    t.replace(
+        "    \"summary\",  # Summary\n",
+        "    \"summary\",  # Summary\n    \"labels\",\n",
+    )
+}
+
+#[test]
+fn status_lists_a_screens_local_edits() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
+    let status = ws.json(&["status"]);
+    let s = &status["project_screens"][0];
+    assert_eq!(s["file"], DEFAULT_SCREEN_FILE, "{status:#}");
+    assert_eq!(s["state"], "dirty");
+    assert_eq!(
+        s["changes"],
+        json!(["labels on Field Tab", "labels after summary"])
+    );
+    validate_against("status", &status);
+    let out = ws.cmd(&["status"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("has local edits:"), "{text}");
+}
+
+#[test]
+fn push_dry_run_shows_the_screen_calls_and_sends_nothing() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
+    let (report, calls) = journaled(&ws, &["push", "--dry-run"]);
+    assert!(calls.is_empty(), "{calls:?}");
+    let ops = report["project_screens"][0]["ops"].as_array().unwrap();
+    assert_eq!(ops.len(), 2, "{report:#}");
+    assert_eq!(ops[0]["kind"], "add_screen_field");
+    assert_eq!(ops[0]["status"], "planned");
+    validate_against("push", &report);
+}
+
+#[test]
+fn push_adds_a_field_where_the_file_puts_it() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
+    let (report, calls) = journaled(&ws, &["push"]);
+    assert_eq!(report["project_screens"][0]["ok"], true, "{report:#}");
+    let sent = screen_calls(&calls);
+    assert_eq!(sent.len(), 2, "{calls:?}");
+    assert_eq!(sent[0]["method"], "POST");
+    assert_eq!(
+        sent[0]["path"],
+        "/rest/api/2/screens/10100/tabs/10200/fields"
+    );
+    assert_eq!(sent[0]["body"], json!({"fieldId": "labels"}));
+    assert_eq!(
+        sent[1]["path"],
+        "/rest/api/2/screens/10100/tabs/10200/fields/labels/move"
+    );
+    assert_eq!(sent[1]["body"], json!({"after": "summary"}));
+    validate_against("push", &report);
+    assert!(ws
+        .read(DEFAULT_SCREEN_FILE)
+        .contains("    \"labels\",  # Labels\n"));
+    assert!(ws.json(&["status"]).get("project_screens").is_none());
+}
+
+#[test]
+fn push_moves_a_field_with_one_call() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, |t| {
+        t.replace("    \"description\",  # Description\n", "")
+            .replace(
+                "fields = [\n    \"summary\"",
+                "fields = [\n    \"description\",\n    \"summary\"",
+            )
+    });
+    let (_, calls) = journaled(&ws, &["push"]);
+    let sent = screen_calls(&calls);
+    assert_eq!(sent.len(), 1, "{calls:?}");
+    assert_eq!(sent[0]["body"], json!({"position": "First"}));
+    assert!(ws.json(&["status"]).get("project_screens").is_none());
+}
+
+#[test]
+fn push_moves_a_field_to_another_tab() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, |t| {
+        t.replace("    \"customfield_10100\",  # Story Points\n", "")
+            .replace(
+                "name = \"Details\"\nfields = []",
+                "name = \"Details\"\nfields = [\"customfield_10100\"]",
+            )
+    });
+    let (_, calls) = journaled(&ws, &["push"]);
+    let sent = screen_calls(&calls);
+    assert_eq!(sent.len(), 2, "{calls:?}");
+    assert_eq!(sent[0]["method"], "DELETE");
+    assert_eq!(
+        sent[0]["path"],
+        "/rest/api/2/screens/10100/tabs/10200/fields/customfield_10100"
+    );
+    assert_eq!(
+        sent[1]["path"],
+        "/rest/api/2/screens/10100/tabs/10201/fields"
+    );
+    assert!(ws.json(&["status"]).get("project_screens").is_none());
+}
+
+#[test]
+fn push_creates_a_tab_and_fills_it() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, |t| {
+        format!("{t}\n[[tab]]\nname = \"Review\"\nfields = [\"customfield_10200\"]\n")
+    });
+    let report = ws.json(&["push", "--dry-run"]);
+    let ops = report["project_screens"][0]["ops"].as_array().unwrap();
+    assert_eq!(
+        ops[1]["request"]["path"], "/rest/api/2/screens/10100/tabs/{new:Review}/fields",
+        "{report:#}"
+    );
+    let (report, calls) = journaled(&ws, &["push"]);
+    assert_eq!(report["project_screens"][0]["ok"], true, "{report:#}");
+    assert_eq!(screen_calls(&calls)[0]["body"], json!({"name": "Review"}));
+    let text = ws.read(DEFAULT_SCREEN_FILE);
+    assert!(
+        text.contains("[[tab]]\nid = \"") && text.contains("name = \"Review\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"customfield_10200\",  # Reviewer"),
+        "{text}"
+    );
+    assert!(ws.json(&["status"]).get("project_screens").is_none());
+}
+
+#[test]
+fn push_renames_reorders_and_deletes_tabs() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, |t| {
+        let details = "\n[[tab]]\nid = \"10201\"\nname = \"Details\"\nfields = []\n";
+        let t = t.replace(details, "");
+        t.replace(
+            "\n[[tab]]\nid = \"10200\"",
+            "\n[[tab]]\nid = \"10201\"\nname = \"Extra\"\nfields = []\n\n[[tab]]\nid = \"10200\"",
+        )
+    });
+    let (_, calls) = journaled(&ws, &["push"]);
+    let sent = screen_calls(&calls);
+    assert_eq!(sent.len(), 2, "{calls:?}");
+    assert_eq!(sent[0]["method"], "PUT");
+    assert_eq!(sent[0]["body"], json!({"name": "Extra"}));
+    assert_eq!(
+        sent[1]["path"],
+        "/rest/api/2/screens/10100/tabs/10201/move/0"
+    );
+
+    let text = ws.read(DEFAULT_SCREEN_FILE);
+    let gone = text.replace(
+        "\n[[tab]]\nid = \"10201\"\nname = \"Extra\"\nfields = []\n",
+        "",
+    );
+    ws.write(DEFAULT_SCREEN_FILE, &gone);
+    let (_, calls) = journaled(&ws, &["push"]);
+    let sent = screen_calls(&calls);
+    assert_eq!(
+        sent.len(),
+        1,
+        "a deleted tab needs no move first: {calls:?}"
+    );
+    assert_eq!(sent[0]["method"], "DELETE");
+    assert_eq!(sent[0]["path"], "/rest/api/2/screens/10100/tabs/10201");
+    assert!(ws.json(&["status"]).get("project_screens").is_none());
+}
+
+#[test]
+fn a_field_listed_twice_is_refused() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, |t| {
+        t.replace(
+            "name = \"Details\"\nfields = []",
+            "name = \"Details\"\nfields = [\"summary\"]",
+        )
+    });
+    let (_, calls) = journaled_code(&ws, &["push"], 2);
+    assert!(screen_calls(&calls).is_empty(), "{calls:?}");
+}
+
+#[test]
+fn a_field_the_screen_cannot_take_is_refused() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, |t| {
+        t.replace(
+            "name = \"Details\"\nfields = []",
+            "name = \"Details\"\nfields = [\"resolution\"]",
+        )
+    });
+    let (report, calls) = journaled_code(&ws, &["push"], 2);
+    assert!(screen_calls(&calls).is_empty(), "{calls:?}");
+    assert!(
+        report["project_screens"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("resolution"),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_renamed_screen_is_refused_and_says_where_to_rename_it() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, |t| {
+        t.replace(
+            "name = \"DC Default Issue Screen\"",
+            "name = \"Main Screen\"",
+        )
+    });
+    let (report, _) = journaled_code(&ws, &["push"], 2);
+    assert!(
+        report["project_screens"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("rename"),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_screen_the_server_changed_is_refused_as_stale() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
+    mutate_screens(&ws, |v| {
+        let fields = v["screens"][0]["tabs"][0]["fields"].as_array_mut().unwrap();
+        fields.retain(|f| f["id"] != "issuetype");
+        v["available"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": "issuetype", "name": "Issue Type"}));
+    });
+    let (report, calls) = journaled_code(&ws, &["push"], 5);
+    assert!(screen_calls(&calls).is_empty(), "{calls:?}");
+    assert_eq!(report["project_screens"][0]["error_kind"], "conflict");
+
+    let (report, _) = journaled(&ws, &["push", "--force"]);
+    assert_eq!(report["project_screens"][0]["ok"], true, "{report:#}");
+    let server: Value =
+        serde_json::from_str(&std::fs::read_to_string(ws.fixtures.join("screens.json")).unwrap())
+            .unwrap();
+    let ids: Vec<&str> = server["screens"][0]["tabs"][0]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "summary",
+            "labels",
+            "issuetype",
+            "description",
+            "customfield_10100"
+        ]
+    );
+}
+
+#[test]
+fn an_order_the_server_does_not_keep_is_exit_10() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
+    ws.write_fixture(
+        "ignored.json",
+        json!(["POST /rest/api/2/screens/10100/tabs/10200/fields/labels/move"]),
+    );
+    let (report, _) = journaled_code(&ws, &["push"], 10);
+    assert_eq!(
+        report["project_screens"][0]["error_kind"], "unsupported_server",
+        "{report:#}"
+    );
+    assert_eq!(ws.json(&["status"])["project_screens"][0]["state"], "dirty");
+}
+
+#[test]
+fn a_failed_call_skips_the_rest_and_leaves_the_file_dirty() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
+    ws.write_fixture(
+        "faults.json",
+        json!({"POST /rest/api/2/screens/10100/tabs/10200/fields":
+               {"kind": "generic", "message": "boom"}}),
+    );
+    let (report, _) = journaled_code(&ws, &["push"], 1);
+    let ops = report["project_screens"][0]["ops"].as_array().unwrap();
+    assert_eq!(ops[0]["status"], "failed", "{report:#}");
+    assert_eq!(ops[1]["status"], "skipped", "{report:#}");
+    assert!(ws.read(DEFAULT_SCREEN_FILE).contains("\"labels\""));
+    assert_eq!(ws.json(&["status"])["project_screens"][0]["state"], "dirty");
+
+    std::fs::remove_file(ws.fixtures.join("faults.json")).unwrap();
+    let (report, _) = journaled(&ws, &["push"]);
+    assert_eq!(report["project_screens"][0]["ok"], true, "{report:#}");
+}
+
+#[test]
+fn naming_a_screen_file_pushes_only_that_screen() {
+    let ws = Ws::of(Deployment::DataCenter);
+    with_screens(&ws);
+    with_project_roles(&ws);
+    ws.init();
+    ws.json(&["config", "add", "admin.sync", "screens"]);
+    ws.json(&["config", "add", "admin.sync", "roles"]);
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
+    let bug = ws
+        .read(BUG_SCREEN_FILE)
+        .replace("    \"environment\",  # Environment\n", "");
+    ws.write(BUG_SCREEN_FILE, &bug);
+    let roles = ws
+        .read(ROLES_FILE)
+        .replace("Users = []", "Users = [\"group:qa\"]");
+    ws.write(ROLES_FILE, &roles);
+    let issue = ws
+        .read(ws.issue_file())
+        .replace("See DC-78 for the rollback plan.", "See DC-78 first.");
+    ws.write(ws.issue_file(), &issue);
+
+    let (report, calls) = journaled(&ws, &["push", DEFAULT_SCREEN_FILE]);
+    assert!(
+        report["results"].as_array().unwrap().is_empty(),
+        "{report:#}"
+    );
+    assert!(report.get("project_roles").is_none(), "{report:#}");
+    assert_eq!(report["project_screens"].as_array().unwrap().len(), 1);
+    assert!(
+        calls
+            .iter()
+            .all(|c| c["path"].as_str().unwrap().contains("/screens/10100/")),
+        "{calls:?}"
+    );
+    let status = ws.json(&["status"]);
+    assert_eq!(
+        status["project_screens"][0]["file"], BUG_SCREEN_FILE,
+        "{status:#}"
+    );
+    assert_eq!(status["project_roles"]["state"], "dirty");
+    assert_eq!(status["dirty"][0]["key"], "DC-77");
+}
+
+#[test]
+fn naming_the_scheme_file_is_refused_as_read_only() {
+    let ws = screens_ws();
+    ws.json(&["pull"]);
+    let err = ws.json_err(&["push", SCREEN_SCHEME_FILE], 2);
+    assert!(
+        err["message"].as_str().unwrap().contains("read-only"),
+        "{err}"
+    );
+}
+
+#[test]
+fn another_commands_push_never_sends_a_screen() {
+    let ws = screens_ws();
+    edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
+    let (_, calls) = journaled(&ws, &["comment", "DC-77", "-m", "on it", "--push"]);
+    assert!(!calls.is_empty());
+    assert!(screen_calls(&calls).is_empty(), "{calls:?}");
+}

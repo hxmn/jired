@@ -58,6 +58,10 @@ pub struct PushReport {
     /// reason apart from `results`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_roles: Option<IssueResult>,
+    /// What became of each screen file under `admin/screens/` that had
+    /// something to send, in the same shape.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub project_screens: Vec<IssueResult>,
 }
 
 /// One field the server does not hold the way the file asked for it.
@@ -148,6 +152,7 @@ impl PushReport {
             verify: None,
             permission_scheme: None,
             project_roles: None,
+            project_screens: Vec::new(),
         }
     }
 
@@ -157,6 +162,7 @@ impl PushReport {
             .iter()
             .chain(&self.permission_scheme)
             .chain(&self.project_roles)
+            .chain(&self.project_screens)
     }
 
     /// Whether anything at all was planned or sent.
@@ -358,6 +364,10 @@ fn push_files(
         report.project_roles =
             crate::sync::roles::push(ctx, engine, client, args, &mut report.warnings)?;
     }
+    if args.screens != FilePush::Skip {
+        report.project_screens =
+            crate::sync::screen_files::push(ctx, engine, client, args, &mut report.warnings)?;
+    }
     Ok(())
 }
 
@@ -375,12 +385,15 @@ pub struct PushOptions {
     pub verify: bool,
     pub scheme: FilePush,
     pub roles: FilePush,
+    pub screens: FilePush,
+    /// The screens whose files were named, by id; empty is every screen file.
+    pub screen_files: Vec<String>,
 }
 
 pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
     let engine = Engine::open(ctx)?;
     let client = engine.client(ctx)?;
-    if args.scheme == FilePush::Only || args.roles == FilePush::Only {
+    if [args.scheme, args.roles, args.screens].contains(&FilePush::Only) {
         let mut report = PushReport::empty(args.dry_run);
         push_files(ctx, &engine, client.as_ref(), args, &mut report)?;
         report.summarize();
@@ -1972,6 +1985,7 @@ fn retry_stale(ctx: &mut Context, report: &mut PushReport, args: &PushOptions) -
         refresh_stale: false,
         scheme: FilePush::Skip,
         roles: FilePush::Skip,
+        screens: FilePush::Skip,
         ..args.clone()
     };
     let second = run(ctx, &retry)?;
@@ -4944,6 +4958,7 @@ mod tests {
             verify: None,
             permission_scheme: None,
             project_roles: None,
+            project_screens: Vec::new(),
         };
         assert_eq!(ok.exit_code(), ExitCode::Success);
 
@@ -4957,6 +4972,7 @@ mod tests {
             verify: None,
             permission_scheme: None,
             project_roles: None,
+            project_screens: Vec::new(),
         };
         assert_eq!(stale.exit_code(), ExitCode::Conflict);
 
@@ -4970,6 +4986,7 @@ mod tests {
             verify: None,
             permission_scheme: None,
             project_roles: None,
+            project_screens: Vec::new(),
         };
         assert_eq!(failed.exit_code(), ExitCode::Generic);
 
@@ -4985,6 +5002,7 @@ mod tests {
             verify: None,
             permission_scheme: None,
             project_roles: None,
+            project_screens: Vec::new(),
         };
         assert_eq!(auth.exit_code(), ExitCode::Auth);
 
@@ -5002,6 +5020,7 @@ mod tests {
             verify: None,
             permission_scheme: None,
             project_roles: None,
+            project_screens: Vec::new(),
         };
         assert_eq!(mixed.exit_code(), ExitCode::Generic);
 

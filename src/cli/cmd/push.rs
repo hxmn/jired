@@ -76,11 +76,19 @@ impl PushArgs {
             .iter()
             .any(|a| crate::doc::permissions::names_file(a));
         let roles_named = self.issues.iter().any(|a| crate::doc::roles::names_file(a));
+        let screen_files: Vec<String> = self
+            .issues
+            .iter()
+            .filter_map(|a| crate::doc::screens::screen_id_of(a))
+            .collect();
+        let screens_named = !screen_files.is_empty();
         let issues: Vec<String> = self
             .issues
             .iter()
             .filter(|a| {
-                !crate::doc::permissions::names_file(a) && !crate::doc::roles::names_file(a)
+                !crate::doc::permissions::names_file(a)
+                    && !crate::doc::roles::names_file(a)
+                    && crate::doc::screens::screen_id_of(a).is_none()
             })
             .cloned()
             .collect();
@@ -88,18 +96,20 @@ impl PushArgs {
         // something narrows it to what was named, and a file not named is
         // left alone. `--resume` is about issues an earlier push left
         // unfinished, which a file never is.
-        let nothing_named = !scheme_named && !roles_named && issues.is_empty();
+        let nothing_named = !scheme_named && !roles_named && !screens_named && issues.is_empty();
         let mode = |named: bool| match (named, nothing_named, issues.is_empty()) {
             (false, true, _) if !self.resume => FilePush::Include,
             (false, _, _) => FilePush::Skip,
             (true, _, true) => FilePush::Only,
             (true, _, false) => FilePush::Include,
         };
-        let (scheme, roles) = (mode(scheme_named), mode(roles_named));
+        let (scheme, roles, screens) = (mode(scheme_named), mode(roles_named), mode(screens_named));
         crate::sync::push::PushOptions {
             issues,
             scheme,
             roles,
+            screens,
+            screen_files,
             dry_run: self.dry_run,
             force: self.force,
             allow_lossy: self.allow_lossy,
@@ -113,6 +123,18 @@ impl PushArgs {
 }
 
 pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
+    // The wiring of screens is changed in Jira: naming it is a mistake to say,
+    // not a file to skip.
+    if let Some(named) = args
+        .issues
+        .iter()
+        .find(|a| crate::doc::screens::names_scheme_file(a))
+    {
+        return Err(crate::error::JiredError::usage(format!(
+            "{named} is read-only: which screen an issue type uses is changed in Jira"
+        ))
+        .with_hint("push the screens' own files, beside it"));
+    }
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
 
@@ -148,6 +170,12 @@ pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
         }
         if plan.project_roles.is_some() {
             parts.push("the role members".to_string());
+        }
+        if !plan.project_screens.is_empty() {
+            parts.push(format!(
+                "{} screen(s) (a screen can serve other projects)",
+                plan.project_screens.len()
+            ));
         }
         let across = match parts.len() {
             0 | 1 => parts.concat(),

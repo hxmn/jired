@@ -421,6 +421,44 @@
           }
         }
       }
+    },
+    "project_screens": {
+      "type": "array",
+      "description": "The screen files under admin/screens/ with something to push or in the way of pushing; absent when there are none",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "state",
+          "changes",
+          "problems"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "dirty",
+              "unsynced",
+              "invalid"
+            ]
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What a push would do, one line per call"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   }
 }
