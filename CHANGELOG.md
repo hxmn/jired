@@ -8,6 +8,28 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.45.1] — 2026-12-02
+
+### Fixed
+
+- **An issue whose description was written on Windows can be pushed.** On
+  Data Center such a description keeps `\r\n` line endings, and a table that
+  comes into the file as a read-only region (an empty cell is enough) was
+  always reported as edited, even in a file just pulled. `status` said
+  `lossy_touched: true`, and `push` stopped the issue with exit 6, whatever
+  the change was; `reset` and `pull --force` did not help. A workspace that
+  is already in this state can push without pulling again.
+- **`set` and the other staging commands stage only the change they make.**
+  A file keeps the formatting of the jired version that wrote it until the
+  issue changes in Jira. Once a command edited such a file, every difference
+  from today's formatting counted as an edit too, and would have been
+  pushed: a checklist item shown as `\[02.11\]`, or an image with parameters
+  shown as `!image-1.png\|thumbnail!`, which would have reached Jira as
+  text. `set`, `label`, `assign`, `parent`, `link`, `transition`,
+  `comment`, `logwork`, `edit` and the rest now first rewrite a file that
+  has no local edits in today's formatting, as `jired reset` would. A file
+  you edit by hand keeps its formatting; run `jired reset` on it first.
+
 ## [0.45.0] — 2026-12-02
 
 ### Added
