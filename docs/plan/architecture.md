@@ -114,6 +114,11 @@ CREATE TABLE workspace (key TEXT PRIMARY KEY, value TEXT);   -- project_key, las
 -- and, when admin.sync names roles, every project role with its members:
 --   project_roles_remote:<PROJECT>      JSON array of the role payloads, as last fetched
 --   project_roles_base:<PROJECT>        as admin/roles.toml was last synced with
+-- and, when admin.sync names screens, the wiring and every screen it reaches:
+--   project_screens_remote:<PROJECT>    jired's own normal form, as last fetched
+--   project_screens_base:<PROJECT>      as admin/screens/ was last synced with, per screen
+-- (the wiring is read on Data Center from the project settings page, the one
+-- read jired makes that is not REST)
 
 CREATE TABLE issue (
   key TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE,

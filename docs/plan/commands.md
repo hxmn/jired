@@ -667,6 +667,34 @@ Cloud `{"groupId":[…]}` for a group whose id is known) for each added pair, th
 each removed one. Read back: a member not there, or still there, is exit 10.
 JSON: `project_roles`, beside `permission_scheme`, in the same shape.
 
+### `admin/screens/` — screens as files
+With `admin.sync` naming `screens`, a fetch of the whole project reads which
+screens it uses — on Data Center from the project settings page,
+`/plugins/servlet/project-config/{KEY}/screens`, which no REST route replaces;
+on Cloud from `issuetypescreenscheme/project`, `…/mapping`, `screenscheme` and
+`screens` — and each screen's `screens/{id}/tabs` and `…/tabs/{tab}/fields`.
+JSON `project_screens` in `fetch`, as for the scheme. A pull writes
+`admin/screens/scheme.toml` (read-only: rewritten whenever it differs, with a
+warning when it was edited) and one `<id> <name>.toml` per screen, each
+`{"file","outcome"}` in `project_screens.screens` (`created`, `updated`,
+`renamed`, `deleted`, `unsynced`). A screen is not merged: one both sides
+changed is `unsynced` under `abort`, the server's under `theirs`, the file's
+under `ours` and `merge`. One the project stopped using loses its file unless
+the file has edits.
+`status` reports `project_screens`: per file, `state`, `changes` (one line per
+call a push would make) and `problems`. Offline refusals, exit 2: a table or key
+the format does not have, `[screen] id` not the file's, a renamed screen, a tab
+id the screen does not have, two tabs of one name, a field listed twice, no tab.
+A push — whole project, or naming screen files; naming `scheme.toml` is exit 2 —
+reads each screen live (stale is exit 5 unless `--force`/`--refresh-stale`,
+which plan against the live screen), checks every field put on the screen
+against `screens/{id}/availableFields` (exit 2), then sends `POST …/tabs`,
+`PUT …/tabs/{tab}`, `DELETE …/tabs/{tab}/fields/{field}`, `POST …/tabs/{tab}/fields`,
+`POST …/fields/{field}/move` (`{"position":"First"}` or `{"after":F}`), `DELETE
+…/tabs/{tab}` and `POST …/tabs/{tab}/move/{pos}`, in that order of kinds; the
+first failure skips the rest. Read back: a screen not as the file asks is exit
+10. JSON: `project_screens`, an array of results shaped as `results`' items.
+
 ### `jired permission-schemes` · `jired permission-scheme show [SCHEME]`
 `permission-schemes` is `GET …/permissionscheme` without `expand` — with it a
 live instance answered megabytes for fifty schemes — and marks the one the

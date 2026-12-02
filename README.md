@@ -122,7 +122,8 @@ usernames, two REST APIs: the files and the commands are the same.
 - [Commands](#commands) — [History](#history) · [Watching](#watching) ·
   [The issue picker](#the-issue-picker) · [Sprints](#sprints) ·
   [Versions](#versions) · [Saved filters](#saved-filters) ·
-  [Permission scheme](#permission-scheme) · [Roles](#roles) · [Users and groups](#users-and-groups) ·
+  [Permission scheme](#permission-scheme) · [Roles](#roles) · [Screens](#screens) ·
+  [Users and groups](#users-and-groups) ·
   [Sub-tasks](#sub-tasks) · [Grouping folders](#grouping-folders) ·
   [Templates](#templates) ·
   [The server's own API reference](#the-servers-own-api-reference) ·
@@ -1094,6 +1095,66 @@ it in or `--force` sends yours on top. Only the whole-project `jired push` and
 Changing who holds a role needs *Administer Projects*; making, renaming and
 deleting roles needs Jira administration. An account that may not read the
 roles pulls as before, without the file.
+
+### Screens
+
+With `jired config add admin.sync screens`, a pull of the whole project writes
+the project's screens under `admin/screens/`:
+
+```
+admin/screens/
+├── scheme.toml                           which screen each issue type uses — read-only
+├── 10100 DC Default Issue Screen.toml    one file per screen the project uses
+└── 10101 DC Bug Create Screen.toml
+```
+
+```toml
+[screen]
+id = "10100"
+name = "DC Default Issue Screen"
+
+[[tab]]
+id = "10200"
+name = "Field Tab"
+fields = [
+    "summary",  # Summary
+    "description",  # Description
+    "customfield_10100",  # Story Points
+]
+
+[[tab]]
+id = "10201"
+name = "Details"
+fields = []
+```
+
+Move a line to move a field, delete one to take it off the screen, add a field
+id (`jired fields` lists them) to put it on. Move a `[[tab]]` block to move the
+tab, change its `name` to rename it, delete it to delete the tab, and add one
+with a name and no id to make a new tab.
+
+```sh
+jired status                                 # the calls each edited screen needs
+jired push --dry-run                         # the exact calls
+jired push "admin/screens/10100 DC Default Issue Screen.toml"   # that screen alone
+```
+
+A push sends the fewest calls that turn the screen on the server into the file
+— a field moved down five places is one call — in an order every call is legal
+in, and reads the screen back: an order the server did not keep is exit 10. A
+field that is not one the screen can take, a field listed twice, or a renamed
+screen is refused with nothing sent. A screen changed on the server since the
+pull is stale (exit 5); a screen cannot be merged line by line, so `jired pull`
+leaves one both sides changed alone until `--strategy theirs` or `ours` says
+whose it is, and `jired push --force` makes the server match the file.
+
+`scheme.toml` says which screen each issue type gets for create, edit and view.
+It is written, never read: that wiring is changed in Jira, and an edit to the
+file is overwritten with a warning. Creating, renaming and deleting screens is
+not done here yet. A screen can serve other projects, and they see every
+change. Changing a screen needs Jira administration; on Data Center the
+credential must also open the project's settings page, which is where the
+wiring is read.
 
 ### Users and groups
 

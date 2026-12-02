@@ -24,7 +24,7 @@ has not been built, build it first, as its own commit, from
 
 ## Status
 
-**Part one: planned — not started. Part two: blocked on the probe** (P-40,
+**Part one: built, not released** (M14.1–M14.8, 2026-12-02). **Part two: blocked on the probe** (P-40,
 P-42's write side; [admin-probe.md](../admin-probe.md) Phases D and F).
 
 ## How to use this document
@@ -326,13 +326,13 @@ screen's base and remote entries.
    earliest). Those stay. Every other field is moved, **in `want` order**:
    `move_field` to `First` if it is `want[0]`, else `After(want[i-1])`. This
    is the fewest moves, and each move's anchor is already in its final place.
-6. **Tab order**: the simulated order is `C`'s tabs, then the new ones in
-   the order created. The wanted order is the file's, with the tabs about to
-   be deleted after them (they are still there until step 7). For `i` in
-   `0..n`, if the tab at position `i` is not the wanted one,
-   `move_tab(wanted[i], i)` and update the simulated order.
-7. **Tabs to delete**: `delete_tab` for each tab of `C` the file lacks. Last,
-   so a field moved off it has already left.
+6. **Tabs to delete**: `delete_tab` for each tab of `C` the file lacks. After
+   steps 3 and 4, so a field moved off it has already left — and before tab
+   order, so a tab that is going costs no move. (Built this way: the first
+   draft deleted last, which spent a move on a tab about to go.)
+7. **Tab order**: the simulated order is the remaining tabs, then the new ones
+   in the order created. For `i` in `0..n`, if the tab at position `i` is not
+   the file's `i`-th, `move_tab(wanted[i], i)` and update the simulated order.
 
 Op kinds and summaries: `add_screen_tab` *"new tab Review"*,
 `rename_screen_tab` *"Field Tab → Main"*, `remove_screen_field` *"labels off

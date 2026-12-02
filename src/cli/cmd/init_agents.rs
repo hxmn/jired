@@ -697,6 +697,7 @@ pub fn render() -> String {
     s.push_str("| `PROJ-0142. Summary.md` | One issue. The key prefix is its identity; the summary part is cosmetic. The number is zero-padded so files sort numerically — the key itself is `PROJ-142`, which is what the frontmatter and every command use. |\n");
     s.push_str("| `.PROJ-0142. Summary/` | Attachments for that issue. New files here are uploaded on push. Content may not be here: a large file is a `<name>.jiredstub`, and a workspace with `attachments.mode = attachless` downloads nothing and may have no folder at all. A link or image in the file pointing into the folder is then not broken — `jired attachments list KEY --json` says what the issue has and where each file is, and `jired attachments pull KEY --name FILE` fetches one. |\n");
     s.push_str("| `permission-scheme.toml` | Who holds each of the project's permissions. Written by a pull of the whole project when the account may read the scheme, sent back by `jired push`. See *Permission scheme*. |\n");
+    s.push_str("| `admin/screens/` | The project's screens, one file per screen, and the read-only `scheme.toml`. Written by a pull of the whole project when `admin.sync` names `screens`, sent back by `jired push`. See *Screens*. |\n");
     s.push_str("| `admin/roles.toml` | Who holds each project role in this project. Written by a pull of the whole project when `admin.sync` names `roles`, sent back by `jired push`. See *Project roles*. |\n");
     s.push_str("| `by-parent/`, `sprints/`, `boards/` | Grouping links onto the same issue files, regenerated from the database on every pull. Edits are lost, with one exception: moving an entry between `boards/<board>/<column>/` folders stages a transition to that column's status, the way dragging the card would. An explicit `status:` edit in the file wins if the two disagree. `diff` shows the move as a `status` row with `\"origin\": \"board-move\"`; moving the link back drops it. Two boards sharing a name get a folder each, `<name> (<id>)`. |\n");
     s.push_str("| `.jired/` | Machine state: credentials, sync database, templates, logs. Never edit or commit, except `.jired/templates/<name>.md` for `jired create --template <name>`. |\n\n");
@@ -1197,6 +1198,18 @@ pub fn render() -> String {
          did not keep a change. `jired role create|edit|delete` change the roles \
          themselves, on the server: show the `-n` plan and ask before running one \
          without it.\n\n",
+    );
+    s.push_str("## Screens\n\n");
+    s.push_str(
+        "Each file under `admin/screens/` is one screen: `[[tab]]` blocks in order, \
+         each with its `fields` in order, by field id (`jired fields` lists them). \
+         Move a line to move a field, delete it to take the field off, add one to \
+         put it on; a new tab is a `[[tab]]` with a name and no id. Never edit \
+         `[screen]` or a tab's `id`, and never list a field twice. \
+         `admin/screens/scheme.toml` is read-only. `jired push --dry-run` shows the \
+         calls; exit 5 means the screen changed on the server (`jired pull`), exit \
+         10 that the server did not keep the order. A screen can serve other \
+         projects: ask before pushing one.\n\n",
     );
     s.push_str("## Users and groups\n\n");
     s.push_str(
@@ -1720,6 +1733,18 @@ mod tests {
     /// A board-column move is a staged transition (`tests/e2e.rs`:
     /// `dragging_a_card_between_columns_stages_a_transition`), so telling an
     /// agent the folders are never editable would hide a supported workflow.
+    #[test]
+    fn the_screen_files_are_documented() {
+        let doc = render();
+        for needle in [
+            "| `admin/screens/` |",
+            "## Screens",
+            "scheme.toml` is read-only",
+        ] {
+            assert!(doc.contains(needle), "generated docs missing {needle:?}");
+        }
+    }
+
     #[test]
     fn the_roles_file_is_documented() {
         let doc = render();
