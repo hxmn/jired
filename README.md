@@ -567,19 +567,19 @@ the filename you were just editing instead of retyping the key.
 |---|---|
 | `fetch [ISSUES…]` | update the local snapshot from the server without touching files; `--jql/--sprint/--board/--updated-since` widen the scope, `--full` ignores the incremental watermark, `--slim` skips changelogs to keep `state.db` small |
 | `pull [ISSUES…]` | fetch and merge into the files, naming each issue it wrote by key and summary with what changed in it; a pull of the whole project also writes [`permission-scheme.toml`](#permission-scheme); `-n/--dry-run` shows what would be written |
-| `push [ISSUES…]` | send staged changes, and the [permission scheme](#permission-scheme)'s grants when no issue is named or the file is; shows the plan and asks first when interactive (`-y` skips), `-n/--dry-run` (alias `preview`) prints the exact API calls, `--show-body` the description, comment and worklog text as it will be sent, `--refresh-stale` re-fetches and retries the issues the server moved on from, `--verify` reads every pushed issue back and names any field the server does not hold as the file asked (exit 10) |
+| `push [ISSUES…]` | send staged changes, and the [permission scheme](#permission-scheme)'s grants when no issue is named or the file is; shows the plan and asks first when interactive (`-y` skips), `-n/--dry-run` (alias `--preview`) prints the exact API calls, `--show-body` the description, comment and worklog text as it will be sent, `--refresh-stale` re-fetches and retries the issues the server moved on from, `--verify` reads every pushed issue back and names any field the server does not hold as the file asked (exit 10) |
 | `diff [ISSUES…]` | `--against base` (default: what `push` would send) or `--against remote` (what `pull` would bring in); `--stat`, `--exit-code` |
 | `status` | dirty, behind, staged, conflicted; `--all` also lists unchanged issues |
 | `edit [ISSUE]` | change an issue on a form; without an issue, pick one from the list — see [The issue picker](#the-issue-picker) |
 | `comment [ISSUE] [-m TEXT]` | stage a comment; without an issue, pick one from the list; without `-m` it opens `$VISUAL`/`$EDITOR`, or reads stdin when piped |
-| `create --summary S` | write a `NEW-<hex>. Summary.md`; push creates the issue and renames the file to the real key. `--assignee`, `--sprint`, `--labels`, `--priority`, `--component`, `--epic` and `--set field=value` fill it in; `--template NAME\|PATH` starts from a skeleton |
+| `create --summary S` | write a `NEW-<hex>. Summary.md`; push creates the issue and renames the file to the real key. `--assignee`, `--sprint`, `--labels`, `--priority`, `--component`, `--epic` and `--set field=value` fill it in; `--template NAME\|PATH` starts from a skeleton, `--like ISSUE` copies another issue's type, priority, labels, assignee, components and custom fields, `--parent KEY` makes a sub-task, `-d` gives the description; `--push` creates it at once |
 | `transition ISSUES… --to STATUS` | stage a workflow change across several issues, each validated against its own workflow; `--list` shows what one issue can do, `--field k=v` fills a transition screen |
 | `assign ISSUES… --me\|--user Q\|--none` | stage an assignee change across several issues; `--user` searches only the people who can be assigned the first one, not the whole directory |
 | `label add\|remove\|set LABEL ISSUES…` | stage a label change across issues; `add`/`remove` keep the other labels, `set` replaces them |
 | `link ISSUES DIRECTION OTHERS` / `link ISSUES --web URL [--title T]` | stage a `links:` line — `jired link TSK-740 is blocked by TSK-739`; `unlink ISSUES [DIRECTION] OTHERS` and `unlink ISSUES --web URL` take one out |
 | `parent ISSUES… --to ISSUE` | move sub-tasks under a different parent — see [Sub-tasks](#sub-tasks) |
 | `set --field F --value V ISSUES…` | stage any editable field across issues, including `customfield_*` ids |
-| `attach ISSUE FILE…` | stage an upload into the issue's attachment folder |
+| `attach ISSUE FILE…` | stage an upload into the issue's attachment folder; `--push` uploads at once |
 | `attachments pull [ISSUES…] [--name FILE] [--all]` / `list` / `prune` | download attachment content — every missing file of an issue, or one by name — show what each issue has and what is here, or free downloaded content; see [Attachments](#attachments) |
 | `logwork [ISSUE] [TIME]` | book time — `jired logwork PROJ-142 "2h 30m"`; with either missing it opens a form, `--push` sends it straight away |
 | `report time` | who booked how much time, a row per person and a column per day, off the files already on disk; `--days N` (default 7) or `--since DATE --until DATE`, and `--show-issues`, which the screen can change while it is open. People are grouped by account, so a renamed one is one row. `--rollup parent` folds sub-tasks into their parent, `--columns people` turns it into issues against people, and `--format md` prints a Markdown table with a total row: `jired report time --since 2026-10-19 --until 2026-10-23 --rollup parent --columns people --format md`. `--names short` (`Ilya A`), `--hours decimal` (`40.5`), `--sort key`, `--links` and `--total-label` match a page's own style, and the `report.*` settings make that the workspace's default |
@@ -597,7 +597,7 @@ the filename you were just editing instead of retyping the key.
 | `watch [--all]` | which issues you are a watcher of, as a screen of tick boxes over the recently changed ones — `a` ticks the lot, `⏎` sends; `--all` watches every issue in the workspace without a screen, `--limit` takes a count or a span the way `log` does — see [Watching](#watching) |
 | `whoami` | which account, which server, and where the credential is kept; `--refresh` asks the server, and says whether the account administers Jira |
 | `fetch-spec [-o DIR]` | write the server's own description of its REST API into a directory, one file per module, named for the server and its version — see [The server's own API reference](#the-servers-own-api-reference) |
-| `projects` / `boards [--for-project KEY]` / `sprints [--board B]` | what you can address; `--board` takes a name or an id, and is needed only when the project's boards would answer differently; `boards` says which project each board is filed under |
+| `projects` / `boards [--for-project KEY]` / `sprints [--board B] [--all]` | what you can address; `--board` takes a name or an id, and is needed only when the project's boards would answer differently; `boards` says which project each board is filed under |
 | `sprint create [NAME]` / `sprint start\|edit\|close SPRINT` / `sprint add ISSUES… --sprint S` / `sprint remove ISSUES…` | make a sprint, run it, and move issues in and out of one; `close --move-incomplete-to S` carries the unfinished ones over — see [Sprints](#sprints) |
 | `releases [--all]` / `release create NAME` / `release edit\|ship\|archive VERSION` | the project's versions — what `fix_versions:` names: list, make, rename, release and archive them; `ship --move-unfixed-to V` moves the unfinished issues on first — see [Versions](#versions) |
 | `filters` / `filter show\|run FILTER` / `filter create NAME --jql JQL` / `filter edit\|share\|delete FILTER` | saved filters: list, read and run them, and save, change, share and delete them, with the JQL checked on the server first — see [Saved filters](#saved-filters) |
@@ -606,11 +606,11 @@ the filename you were just editing instead of retyping the key.
 | `user show\|find` / `user create` / `user edit\|deactivate\|activate\|remove USER` | people in the server's directory: look one up, search, and make, change, deactivate and remove accounts — see [Users and groups](#users-and-groups) |
 | `groups [TEXT]` / `group show GROUP` / `group create NAME` / `group delete GROUP` / `group add\|remove GROUP USERS…` | the server's groups: list them, see who is in one, make and delete them, and add and take out members — see [Users and groups](#users-and-groups) |
 | `doctor` | check the workspace over and repair it — see below |
-| `config get\|set\|unset\|list\|path\|edit` | read and write settings |
+| `config get\|set\|add\|remove\|unset\|list\|path\|edit` | read and write settings; `add`/`remove` edit one value of a list setting |
 | `completion <shell>` | print a completion script |
 | `init-agents` | rewrite `CLAUDE.md`, `AGENTS.md` and the read-only command permissions |
 | `schema [NAME]` | the JSON Schema for a command's `--json` output |
-| `version [--changelog]` | which binary this is, and what changed in it |
+| `version [--changelog [--since V]]` | which binary this is, and what changed in it — since version `V` with `--since` |
 
 A 2xx from Jira is not evidence that Jira did anything: some payloads it accepts
 and quietly ignores. So `push` re-reads each issue and checks the change is in it
