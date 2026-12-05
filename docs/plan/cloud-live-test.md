@@ -7,9 +7,13 @@ repository and the sandbox's credentials. That agent should be able to run it
 end to end and return a results matrix and a findings list. Nothing in this
 file assumes earlier context.
 
-**Why this exists.** jired has never sent a request to Jira Cloud. Every Cloud
-test replays `tests/fixtures/cloud/`, which was written by hand from Atlassian's
-documentation, so it proves only that jired agrees with itself
+**Why this exists.** Every Cloud test replays `tests/fixtures/cloud/`, which
+was written by hand from Atlassian's documentation, so it proves only that
+jired agrees with itself. This runbook was run once, on 2026-12-01 against
+0.41.1 ([report](archive/cloud-run-2026-12-01-report.md),
+[findings](archive/cloud-run-2026-12-01-findings.md)); the corrections that
+run's finding F-005 asked of it are made below, and the behaviour its other
+findings changed (0.42.1–0.43.1) is what the expectations now describe
 ([M7](milestones/m7-cloud-verification.md), *Status*). M7 plans the permanent
 machinery: an OpenAPI contract test, recorded fixtures, `tests/live_cloud.rs`
 and a weekly job. This runbook comes before that machinery. It produces the
@@ -458,13 +462,13 @@ gets its token only through a temporary `JIRED_TOKEN=…` on the one call.
 | D-07 | `--deployment datacenter` on the Cloud URL | **OBS:** does `serverInfo.deploymentType` correct it to Cloud, as the spec says it corrects the guess? Is the credential still email + token? Record the exit code and the stored `server.deployment` | |
 | D-08 | `init` with no `--project` under `--no-input` | **OBS:** exit 7 naming `workspace.project`, or a workspace over every project? The interactive picker takes an empty answer as "every project"; record which applies non-interactively | |
 | D-09 | `init --dir "$(ws ops)" --project "$K" --no-input --json`, run **without** `--url`/`--email` (beside `ws/main`) | `server.url`, `auth.kind` and `auth.email` taken from the sibling workspace (commands.md §init). The token is still needed with `local_db`, so this exits 7 naming the token; repeat with `JIRED_TOKEN` set and expect 0. Record both | |
-| D-10 | `jired config set creds.storage user_config --global`, then `init` two fresh dirs, giving the token only to the first | The second reuses the stored credential without a token (commands.md §init). Then `jired config unset creds.storage --global` | `ls -l ~/.config/jired/credentials.toml` mode 600. Checked again in N-03 |
+| D-10 | `unset JIRED_CREDS_STORAGE` for this test (the environment above would override the setting), `jired config set creds.storage user_config --global`, then `init` two fresh dirs, giving the token only to the first | The second reuses the stored credential without a token (commands.md §init). Then `jired config unset creds.storage --global` | `ls -l ~/.config/jired/credentials.toml` mode 600. Checked again in N-03 |
 | D-11 | `init --force` on `ws/main` with the token | Exit 0, re-authenticated, issue files untouched | `manifest` before and after are equal |
 | D-12 | `init --no-pull` → `pull` | No issue files after init; the pull brings them | |
 | D-13 | `init --no-agents` | No `CLAUDE.md`, `AGENTS.md` or permission files | |
 | D-14 | **H5:** `init` with the **scoped** token on the site URL | **OBS (M7.9):** record the HTTP status and message Cloud sends to `<site>.atlassian.net` with a scoped token, plus jired's exit code and hint. Expected today: exit 3, since the gateway (`api.atlassian.com/ex/jira/{cloudId}`) is not supported. Also record `GET $BASE/_edge/tenant_info` (unauthenticated) → `cloudId`, for the decision M7.9 has to make. A misleading hint is a finding | |
 | D-15 | Custom domain | `SKIP` unless the site has one (it needs a paid plan and DNS). M7.9 covers it with a loopback test | |
-| D-16 | `jr D-16 doctor --json --dir "$(ws main)"` | Exit 0; every check `ok`; connectivity verified | `validate D-16 doctor` |
+| D-16 | `jr D-16 doctor --json --dir "$(ws main)"` | Exit 0; every check `ok`. `doctor` checks the workspace, not connectivity — a dead proxy is not caught here (open F-035) | `validate D-16 doctor` |
 | D-17 | `jr D-17 --insecure status --dir "$(ws main)"` | A warning on stderr on every run (README §TLS); the command works | |
 
 ## Phase E — Read path
@@ -484,7 +488,7 @@ throughout: is what jired wrote what the server holds? Compare with
 | E-07 | `fields --json`, `fields --custom --json`, `fields "LT Select"` | Every field in `api/fields.json` present with the right name and `custom` flag |
 | E-08 | `users --json` | The bot and the peer, each `account_id` right; a hidden-email peer still has a name and a mention |
 | E-09 | `list` with each filter: `--status "In Progress"`, `--category done`, `--sprint "LT Sprint 2"`, `--assignee <peer name part>`, `--issue-type Sub-task`, `--label auth`, `--summary-contains LT`, `--columns key,type,status,assignee,sprint,parent,epic,fix_versions`, `--keys` | Each set equals the server's JQL equivalent (`search_keys`), within the workspace's project |
-| E-10 | `search "project = $P ORDER BY key" --json`, plus `--columns …`, `--keys`, `--count` | Rows carry `type parent epic sprint fix_versions labels priority components created updated assignee_id` (commands.md §search). `--count` gives `jired/search-count/1`. Compare with `search_keys`. `validate` both |
+| E-10 | `search "project = $P ORDER BY key" --json`, plus `--columns …`, `--keys`, `--count` | Rows carry `type parent epic sprint fix_versions labels priority components created updated`, and `assignee_id` in the JSON (commands.md §search). `--count` gives `jired/search-count/1`. Compare with `search_keys`. `validate` both |
 | E-11 | `log --json`, `log C_FULL --json`, `log --field Sprint --json`, `log --field status --reverse`, `log --limit 2w`, `log C_FULL --refresh` | Entries match `GET /rest/api/3/issue/{k}/changelog` plus comments and worklogs. A second `log` sends no requests (`-v` shows no `/changelog` line) |
 | E-12 | `report issues --by sprint,type --json`, and the same `--jql "project = $P"` | The workspace and server answers agree for issues in the workspace |
 | E-13 | `report time --days 30 --json --show-issues` | Totals per person equal the sum of `timeSpentSeconds` from the server's worklogs in the window; bot and peer grouped by account id |
@@ -498,17 +502,18 @@ throughout: is what jired wrote what the server holds? Compare with
 
 ## Phase F — Incremental fetch and the timezone question
 
-M7.3's open question. `fetch` writes its watermark as
-`updated >= "YYYY-MM-DD HH:MM"` from the **UTC** instant (`value::jql_timestamp`),
-and Jira reads a JQL date in the **searching user's profile timezone**. West of
-UTC, the hypothesis says, an issue updated inside the offset window is never
-fetched. F-01 and F-02 settle the server's half without any tz change.
+M7.3, now a regression check. Jira reads a JQL date in the **searching user's
+profile timezone**; up to 0.42.3 `fetch` wrote its watermark from the UTC
+instant, and the 2026-12-01 run confirmed that west of UTC an update inside
+the offset window was never fetched (F-010). Since 0.42.4 the watermark is
+written in the zone Jira renders timestamps in. F-01 and F-02 still record the
+server's half; F-03 and F-04 check the fix.
 
 | Id | Do | Expect |
 |---|---|---|
 | F-01 | `api GET /rest/api/3/myself \| jq -r .timeZone` | Record it. If it is UTC or east of UTC, F-02 can show only the harmless direction. Ask for H3 (`America/Los_Angeles`) and repeat F-01 when it is done |
 | F-02 | JQL probe. Create `X=$(mkissue $P Task "tz probe")`, read its `updated` (instant U). Format `T = U − 30 min` **in UTC** as `YYYY-MM-DD HH:MM` and run `search_keys "key = $X AND updated >= \"T\""`. Then format the same instant in the profile timezone and run it again | **OBS, decisive.** Profile at UTC−8: the UTC literal misses X (Jira read it as 8 hours later) and the local literal finds it. That confirms the bug exists on the server side. Profile at UTC or east: both find X. Record the four results (tz × literal) in `report.md` |
-| F-03 | **H3, profile at UTC−8.** End to end in `ws/main`. First create a run issue `Y=$(mkissue $P Task "tz target")` and `pull` it. Then `jr F-03a fetch --json` (sets the watermark), and edit Y through the API: `PUT …/issue/$Y` `{"fields":{"summary":"tz edited"}}`. Wait 6 minutes, more than the 5-minute skew buffer. Then `jr F-03b fetch --json` and `jr F-03c pull --json` | If the hypothesis holds: `changed` is 0, and Y's file keeps its old summary. **This is a bug (S1: an update silently never arrives).** Confirm the recovery: `fetch --full` brings Y. Capture `-v` for F-03b to show the JQL actually sent |
+| F-03 | **H3, profile at UTC−8.** End to end in `ws/main`. First create a run issue `Y=$(mkissue $P Task "tz target")` and `pull` it. Then `jr F-03a fetch --json` (sets the watermark), and edit Y through the API: `PUT …/issue/$Y` `{"fields":{"summary":"tz edited"}}`. Wait 6 minutes, more than the 5-minute skew buffer. Then `jr F-03b fetch --json` and `jr F-03c pull --json` | Y arrives: `changed` is 1 and the file has the new summary. If it does not, the 0.42.4 fix has regressed — **S1: an update silently never arrives**; `fetch --full` is the recovery. Capture `-v` for F-03b to show the JQL actually sent |
 | F-04 | **H3, profile at UTC+3.** Repeat F-03 | Y arrives (over-fetch direction, harmless). Record how many unchanged issues came back with it |
 | F-05 | **H3:** set the profile timezone back to what F-01 found | `myself.timeZone` is back |
 | F-06 | Scope rules, any timezone: `fetch $Y` after an oob edit older than the watermark; `fetch --jql "key = $Y"`; `fetch --updated-since <ts>` | A named fetch reads the issue whatever its `updated`, and none of these moves `last_fetch` (commands.md §fetch). Check with `sqlite3 .jired/state.db "select * from workspace"` before and after |
@@ -556,7 +561,7 @@ parsed.
 | G-18 | `link A --web https://example.org/x --title "X page" --push`; the same URL with a new title; `unlink A --web https://example.org/x --push` | Created, title replaced (delete and create), removed | `GET …/remotelink` |
 | G-19 | `comment K -m "Plain **bold** and @[Peer](PEER_ID)" --push` **[peer]**; then edit that comment's body in the file and push; then delete its section and push without, then with, `--allow-comment-delete`; `echo body \| comment K` (stdin) | Created with a `mention` node whose `attrs.id` = `PEER_ID`; the heading becomes `### [c-ID]`; the edit updates it; deletion is refused without the flag (warned, and restored on pull) and done with it (format-conversion.md §Comments) | `GET …/comment`, ADF body |
 | G-20 | `logwork K "2h 30m" -m note --push`; `logwork K 1d --started "2026-11-30T09:00:00+03:00" --push`; `logwork K 45m --started "2026-11-30 09:00" --push`; `logwork K 90` | Created; `timeSpent` sent as written; `started` is the named instant, and the zone-less one is read in the machine's zone; the bare number is refused (commands.md §logwork). Edit a heading's duration → updated. Delete → needs `--allow-worklog-delete` | `GET …/worklog`: `timeSpent`, `started` as an instant |
-| G-21 | **[peer]** Remove the bot as watcher of three run issues (`DELETE …/watchers?accountId=BOT_ID`), then `watch --all --json` | The three are watched again; issues already watched are not sent (`-v`) (commands.md §watch) | `GET …/watchers` |
+| G-21 | Remove the bot as watcher (the bot can remove itself; no peer needed) of three run issues (`DELETE …/watchers?accountId=BOT_ID`), then `watch --all --json` | The three are watched again; issues already watched are not sent (`-v`) (commands.md §watch) | `GET …/watchers` |
 | G-22 | `jired config set children.done_transition Done`; tick a sub-task's box in a parent's `## Children`; push. Add a new unprefixed line `- [ ] brand new child` | The sub-task is transitioned to Done. **OBS:** whether the new line creates a sub-task, as format-conversion.md's table says, or is refused or ignored | Sub-task status; parent's `subtasks` |
 | G-23 | **H6:** edit `## Checklist` on an issue with a Smart Checklist; push | Sent as a field update on Cloud (commands.md §push checklist); re-reads as sent. Also a checklist item starting with `[03.11]` → sent escaped | The checklist text field |
 | G-24 | `config add ignored_custom_fields "LT Text"`; push an issue whose file still had it; `config remove …` | Removed from every file (`rewritten`); push skips and reports the field; removal restores it from the snapshot (commands.md §pull, ignored fields) | Server value unchanged throughout |
@@ -577,7 +582,7 @@ a server that does not hold the value is an S1 finding.
 | H-03 | `create --type Sub-task --parent <run story> -s "lt sub" --push` | Created under the parent; the parent's file gains it under `## Children` | `.fields.parent.key` |
 | H-04 | `create --project $K --type Task -s "lt ops" --push` in `ws/ops` | Created in the team-managed project with its own types | |
 | H-05 | `create … ` without `--push`, then `push`; `create … --push --dry-run` | Staged path works; the dry run leaves **no** `NEW-*` file and creates nothing (`staged: false`) | `search_keys "summary ~ \"…\""` is empty |
-| H-06 | A NEW file whose frontmatter has `status: In Progress`, a sprint, `links: - blocks: <key>` and, with H6, a checklist | Follow-ups planned in the dry run and sent in D23 order after the create: status, sprint, links, checklist (`-v` order) | All applied |
+| H-06 | A NEW file whose frontmatter has `status: In Progress`, a sprint, `links: - blocks: <key>` and, with H6, a checklist | Follow-ups planned in the dry run and sent in D23 order after the create: sprint, then status, then links and checklist (`-v` order) | All applied |
 | H-07 | A follow-up that fails: `links: - blocks: $P-999999` | `ok: false` with `new_key` set and the error kind; the file renamed to the real key with the link line kept; `pending_ops` carries it; `push --resume` re-plans it (commands.md §push, follow-ups) | The issue exists once |
 | H-08 | `create --template <name>` from `.jired/templates/`; `create --like C_FULL -s "lt like"` | Template, then flags, then `--set`, in that precedence | |
 | H-09 | Create with a description using every construct format-conversion.md lists as bidirectional (paragraphs, h1–h6, bold, italic, strike, code, links, nested lists, a task list, a fenced code block with a language, a blockquote, a GFM table, a rule, a mention, a bare issue key) | Pushed as ADF; then `pull` it back: **the file is byte-identical** to what was pushed, except `jired:` and identity fields (the idempotence guard), and `push --dry-run` plans nothing | ADF node types present, saved |
@@ -624,9 +629,9 @@ Feeds M7.7's concurrency bullets. "oob" means an edit made with the API, as
 | J-05 | `pull --strategy theirs` and `--force` with local edits, non-interactive with and without `-y` | Lists what would be lost; proceeds only with `-y`/non-interactive as specified (commands.md §pull) |
 | J-06 | oob: delete issue D after `fetch`; local edit to D; push | Record the error kind and exit code (M7.7: "the error the spec names"). Then `pull`: D reported deleted. `clean --dry-run` must not offer D's file for removal, since it holds an edit, unless `--force` is given (commands.md §clean) |
 | J-07 | Partial failure: push A, D (deleted oob), C | A and C applied, D failed; exit code = D's kind; the journal holds D; the next `push` reports or retries D, never A and C again (sync-algorithm.md). With H9, use `C_RESTRICTED`-style permission refusal as well |
-| J-08 | **Kill mid-push, labels.** 60 issues in `ws/load` (needs Phase O seeding, or 60 run issues in `ws/main`): `label add lt-kill-$LT_RUN …`, `push -y &`, poll `sqlite3 .jired/state.db "select count(*) from pending_op where status='done'"` until it is ≥ 10, `kill -9`. Then `status --json` (journal listed), `push --resume -y` | Every issue ends with the label exactly once, and nothing errors. `pending_op` is empty afterwards (sync-algorithm.md, crash recovery) |
+| J-08 | **Kill mid-push, labels.** 60 issues in `ws/load` (needs Phase O seeding, or 60 run issues in `ws/main`): `label add lt-kill-$LT_RUN …`, `push -y &`, poll `sqlite3 .jired/state.db "select count(*) from pending_op where status='done'"` until it is ≥ 10, `kill -9`. Then `status --json` (journal listed), `push --resume -y`, then a plain `push -y` for the issues the killed run never reached (`--resume` replays only the journal) | Every issue ends with the label exactly once, and nothing errors. `pending_op` is empty afterwards (sync-algorithm.md, crash recovery) |
 | J-09a | **Kill mid-push, comments.** Stage `comment -m "kill-$LT_RUN-$k"` on 20 issues, push, kill after about 5 are done, resume | **Each issue has exactly one such comment** (no duplicate from the retry). Headings rewritten to `[c-ID]` |
-| J-09b | **H8:** a long push running with a second bot token; the human revokes that token mid-push | The rest fail with exit 3; the journal intact; after `init --force` with a good token, `push --resume` finishes |
+| J-09b | **H8:** a long push running with a second bot token; the human revokes that token mid-push | The rest fail with exit 3; the journal intact; after `init --force` with a good token, `push --resume` replays the journal and a plain `push` sends the rest |
 | J-10 | **Kill mid-create.** Stage 10 `create`s, push, kill after the first create row is `done` (or `pending`), resume | Exactly 10 issues with those summaries (`search_keys`); a `pending` create row is resolved by the summary search, not by creating again (commands.md §push, pending create) |
 | J-11 | Lock: start `pull --full` in `ws/load` in the background, then immediately `pull` again | The second exits 8, naming the pid and start time |
 | J-12 | oob summary change → `pull` | The file renamed; a local body edit in the same file survives (rename detection by key prefix) |
@@ -759,7 +764,7 @@ test: it opens, does the one thing, and leaves cleanly.
 |---|---|
 | R-01 | Delete every issue labelled `lt-$LT_RUN`: `search_keys "labels = lt-$LT_RUN"` in pages of 100, `DELETE /rest/api/3/issue/{k}?deleteSubtasks=true`, until it returns nothing |
 | R-02 | Delete the run's filters, the versions it created (`DELETE /rest/api/3/version/{id}`) and the future sprints it created (`DELETE /rest/agile/1.0/sprint/{id}`). Closed sprints cannot be deleted; list them in `report.md` |
-| R-03 | Revert any setting the run changed: the bot's timezone (F-05), global jired config (`jired config list --global` shows nothing the run set), and the custom field contexts if they were edited |
+| R-03 | Revert any setting the run changed: the bot's timezone (F-05), global jired config (`cat "$(jired config path --global)"` shows nothing the run set), and the custom field contexts if they were edited |
 | R-04 | Keep the corpus (`jired-corpus`) and `LOAD` for the next campaign. Delete issues labelled `jired-live` that are older than 7 days, whichever run made them |
 | R-05 | Workspaces stay under `$LT_ROOT` for the report. If L-05b made a mitmproxy flow file, delete it: it holds the token |
 

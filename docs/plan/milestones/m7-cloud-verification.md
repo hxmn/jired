@@ -16,24 +16,38 @@ for, mapped to the boxes they would let someone tick.
 
 ## Status
 
-**Backlog — not started.**
+**In progress — one live campaign run, none of the machinery built.**
 
-jired has never sent a request to Jira Cloud. Every Cloud test runs against
-`tests/fixtures/cloud/`, which was written by hand from Atlassian's
-documentation, so it proves only that jired agrees with itself. M1's "Cloud and
-Data Center are both exercised end to end" means *against those fixtures*;
-M1.12's "Baselines recorded from real instances" is still unticked, and so is
-M1.6's "Done when: `whoami` works live against Cloud and DC". Data Center at
-least has M6: every route checked against the server's own description, and
-real field reports behind the fixes since. Cloud has neither.
+The by-hand campaign ([cloud-live-test.md](../cloud-live-test.md)) ran once,
+on 2026-12-01 against 0.41.1: 196 tests, 132 passed, 30 failed
+([report](../archive/cloud-run-2026-12-01-report.md),
+[findings](../archive/cloud-run-2026-12-01-findings.md)). Its four S1 and ten
+S2 findings were fixed in 0.42.1–0.43.1, among them M7.3's timezone bug and
+M7.9's pasted URL; the S3 ones still open are in
+[../open-items.md](../open-items.md). A re-run after the fixes found one more
+(the doubled `status --json` warning, fixed in 0.43.1) and is not otherwise
+recorded.
+
+The campaign also observed, without a test that holds it yet: a classic
+token's `init`, `whoami` and wrong-token exit 3; the token absent from every
+log, trace and journal; a sub-task re-parented through `parent`; attachment
+bytes through the media host's redirect, with no credential sent there; and
+editmeta for each issue type (M7.8's evidence, not yet acted on).
+
+Still not built: the OpenAPI contract test (M7.2), a full recording (M7.4 —
+`jired-record` writes 7 of the ~30 files, F-037), the ADF corpus (M7.6), the
+live suite (M7.7), the seeding script (M7.10) and the scheduled job (M7.12).
+So every Cloud test still replays `tests/fixtures/cloud/`, written by hand
+from Atlassian's documentation.
 
 What planning turned up, each one a task below:
 
-- **Nothing checks Cloud's routes.** The ten Cloud-only `Route` consts in
-  `src/api/cloud.rs` (`search/jql`, `search/approximate-count`,
-  `project/search`, paged `worklog`, `user/search?query=`,
-  `user/assignable/search?query=`, `watchers?accountId=`, `filter/search`,
-  `filter/{id}/favourite`) say so themselves. So do the shared routes
+- **Nothing checks Cloud's routes.** The Cloud-only `Route` consts in
+  `src/api/cloud.rs` — ten when this was planned (`search/jql`,
+  `search/approximate-count`, `project/search`, paged `worklog`,
+  `user/search?query=`, `user/assignable/search?query=`,
+  `watchers?accountId=`, `filter/search`, `filter/{id}/favourite`), 22 since
+  the administration milestones added theirs — say so themselves. So do the shared routes
   Cloud is served from, which were checked against the Data Center WADL alone.
   Atlassian publishes an OpenAPI document for Cloud (`cloud::PUBLISHED_OPENAPI`),
   and a second one for the Agile API, so a contract test needs no credentials
@@ -45,7 +59,7 @@ What planning turned up, each one a task below:
   `12:00Z` reads as `20:00Z`, and an issue updated in between is never fetched.
   The five-minute back-date in `skew_adjusted` covers index lag, not an offset.
   At UTC+N the query fetches more than it needs, which is harmless. This
-  affects Data Center too, and nobody has observed it yet (M7.3).
+  affects Data Center too (M7.3 — observed live and fixed in 0.42.4).
 - **`jired-record` captures 7 of the ~28 fixture files `FixtureClient` reads.**
   It writes `serverInfo`, `myself`, `projects`, `versions`, `fields`, one search
   page and one issue's transitions. Boards, sprints, board configuration,
@@ -139,10 +153,10 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
 - **Done when:** the contract passes, and changing `SEARCH_JQL.method` to `GET` or adding `"foo"` to `PROJECT_SEARCH.query` fails it with a message naming the route.
 
 ### M7.3 The incremental-fetch timezone
-- [ ] Unit test first: `build_jql` with a watermark and a profile timezone of `America/Los_Angeles` must produce a clause that matches an issue updated one hour after the watermark. It should fail today
-- [ ] Live: set `jired-bot`'s profile timezone to UTC−8, `fetch`, update an issue in the UI, wait 10 minutes, `fetch` again. Does the update arrive? Repeat with UTC+3 to confirm that direction only over-fetches. Run the same on the Data Center container if one is to hand
-- [ ] If it reproduces, the fix: format the watermark in the timezone `myself.timeZone` names (stored in `session.db` at `init`, re-read when `whoami` reports a change). The fallback when the timezone is unknown is to back-date by 14 hours, the widest offset, rather than guess. One commit, one patch release, a CHANGELOG **Fixed** entry naming who was affected
-- [ ] If it does not reproduce, write down why next to `jql_timestamp`, so nobody re-opens it
+- [x] Unit test first: the regression tests beside the fix (`ed3a15e`) and the fixture server rendering timestamps in the zone it reads JQL in (`b3d07e2`)
+- [x] Live: reproduced on 2026-12-01 at UTC+1 (finding F-010): a UTC literal was read an hour early. Not run on Data Center
+- [x] The fix, in 0.42.4 — differently from planned: the watermark is written in the zone Jira *renders* timestamps in (the offset of the newest stored `updated`), because the run showed `myself.timeZone` saying `GMT` while JQL went on reading +01:00
+- [x] ~~If it does not reproduce~~ — it did
 - **Done when:** the live observation is recorded here, and either the regression test passes with the fix or the reason is in the code.
 
 ### M7.4 Record everything `FixtureClient` reads
@@ -214,7 +228,7 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
 ### M7.9 Credentials, URLs, identity
 - [ ] Classic API token: `init`, `whoami`, a wrong token → exit 3 with `jired/error/1`, a revoked token mid-push → exit 3 and the journal intact
 - [ ] Scoped API token on the site URL: record what Cloud answers. Then decide between supporting the gateway (find the cloud id from `https://<site>/_edge/tenant_info`, and prefix `https://api.atlassian.com/ex/jira/{cloudId}`) and refusing at `init` with a hint. Either way it is a new surface, so a minor bump
-- [ ] A URL with a path (`https://<site>.atlassian.net/jira/software/projects/PROJ/boards/1`) pasted into `init` is cut to the site
+- [x] A URL with a path (`https://<site>.atlassian.net/jira/software/projects/PROJ/boards/1`) pasted into `init` is cut to the site — failed live (F-003), fixed with tests in 0.43.0 (`26ad2ab`)
 - [ ] A custom domain: `--deployment cloud`, and the guess corrected by `serverInfo.deploymentType`, both reach the email + API token prompt. If the sandbox cannot have a custom domain, use a loopback test that serves Cloud's `serverInfo` from a non-Atlassian host
 - [ ] A hidden email: `whoami`, mentions, `assign` and `log` all work by `accountId` alone, and nothing prints an empty `<>`
 - [ ] The token reaches no log, trace (`-vv`), journal or recording. Run `no_secrets` patterns over a live run's `.jired/logs/`

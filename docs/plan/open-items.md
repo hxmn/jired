@@ -52,7 +52,8 @@ commit message. Checked against 0.45.2.
 
 The campaign ([archive/cloud-run-2026-12-01-findings.md](archive/cloud-run-2026-12-01-findings.md))
 graded these S3. No commit since names them; F-020 and F-035 are confirmed
-still present in 0.45.2, the rest are unchecked since the run.
+still present in 0.45.2, the rest are unchecked since the run. (Its runbook
+finding, F-005, is answered in [cloud-live-test.md](cloud-live-test.md).)
 
 | Finding | What |
 |---|---|

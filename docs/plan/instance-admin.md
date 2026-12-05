@@ -33,7 +33,7 @@ next, in order.**
 | Source | What it settles | What it cannot |
 |---|---|---|
 | The vendored WADL, `specs/datacenter/10.7.4/` (394 methods) | Which REST routes a Data Center 10.7.4 serves: authoritative, and already what `tests/dc_spec_contract.rs` checks jired against | Payloads (the WADL has none), and anything that is not REST |
-| Atlassian's published OpenAPI for Cloud (`cloud::PUBLISHED_OPENAPI`, read 2026-12-02: 433 paths) | Which REST operations Cloud offers, their bodies, the permission each needs, which are deprecated or experimental | Whether the site behaves as described: jired has never spoken to Cloud (M7) |
+| Atlassian's published OpenAPI for Cloud (`cloud::PUBLISHED_OPENAPI`, read 2026-12-02: 433 paths) | Which REST operations Cloud offers, their bodies, the permission each needs, which are deprecated or experimental | Whether the site behaves as described: jired's one live Cloud campaign (2026-12-01) exercised no administration route (M7) |
 | Atlassian's documentation and tickets, the REST plugin's published source, and other people's tools that drive the admin screens ([Sources](#sources)) | Which gaps Atlassian itself confirms; candidate web actions and internal endpoints, with their fields; how WebSudo decides | Whether any of it holds on this version: the pages are unversioned and undocumented, the tools were written against Jira 7–9 and 11, and nothing was run. Each is a doubt until the probe has seen it |
 | M9 (`permission-scheme.toml`, 0.42.0) | The pattern: a file pulled with the project, a set merge, a validated push that re-reads | Its own two unverified wire details, which the probe now covers too |
 

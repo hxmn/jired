@@ -32,9 +32,9 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | M4 | [m4-grouping-tui.md](milestones/m4-grouping-tui.md) | Grouping folders, link fallback, board moves, TUI | grouping done; TUI framework and the `create` form done; **other screens not built** |
 | M5 | [m5-agent-json-polish.md](archive/m5-agent-json-polish.md) | JSON schemas, agent docs, completion, hardening, release | contract, security and the checklist adapter done; **packaging not built** |
 | M6 | [m6-datacenter-spec-client.md](archive/m6-datacenter-spec-client.md) | Data Center client rewritten against the server's own API description (10.7.4 WADL): route table + contract test, assignable users, complete comments, assignee route, screen checks, floor 10.0 | done |
-| M7 | [m7-cloud-verification.md](milestones/m7-cloud-verification.md) | Jira Cloud verified for real: OpenAPI route contract, fixtures recorded from a sandbox site, ADF corpus, live suite, weekly drift job | **backlog** — jired has never talked to a real Cloud site |
-| M8 | [m8-attachless.md](archive/m8-attachless.md) | Attachless mode: a workspace that keeps attachment metadata only — `pull` fetches no content and writes no stubs or folders; content by issue or by file on request; `prune` to give it back; and a fix for deleted attachments being uploaded back | done (0.41.0); the by-hand pass against a real project is not run |
-| M9 | [m9-permission-scheme.md](archive/m9-permission-scheme.md) | The project's permission scheme as `permission-scheme.toml`: pulled with the project, validated and pushed as grants | done (0.42.0); not yet run against a live Jira |
+| M7 | [m7-cloud-verification.md](milestones/m7-cloud-verification.md) | Jira Cloud verified for real: OpenAPI route contract, fixtures recorded from a sandbox site, ADF corpus, live suite, weekly drift job | **in progress** — one by-hand live campaign (2026-12-01, against 0.41.1); its S1 and S2 findings fixed in 0.42.1–0.43.1, the S3 ones in [open-items.md](open-items.md); contract test, recorded fixtures, ADF corpus, live suite and scheduled job not built |
+| M8 | [m8-attachless.md](archive/m8-attachless.md) | Attachless mode: a workspace that keeps attachment metadata only — `pull` fetches no content and writes no stubs or folders; content by issue or by file on request; `prune` to give it back; and a fix for deleted attachments being uploaded back | done (0.41.0); exercised on the live Cloud campaign, not yet by hand against a Data Center project |
+| M9 | [m9-permission-scheme.md](archive/m9-permission-scheme.md) | The project's permission scheme as `permission-scheme.toml`: pulled with the project, validated and pushed as grants | done (0.42.0); a 10.7.4 server confirmed the shape of a grant it reads; no grant has yet been sent to a live Jira ([../backlog/unverified-wire-details.md](../backlog/unverified-wire-details.md)) |
 | M10 | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | Administration, the ground under it: the probe run against a live instance, REST calls that survive secure administrator sessions, the form driver and WebSudo, what the account may administer in `doctor` | **in progress** — the probe is run as far as stored credentials go; M10.5 and M10.7 built, not released; M10.4 struck; M10.6 waits on the backlog |
 | M11 | [m11-users-groups.md](archive/m11-users-groups.md) | Users and groups, as commands: `jired user show\|find\|create\|edit\|deactivate\|activate\|remove`, `jired groups`, `jired group show\|create\|delete\|add\|remove` | done (0.44.0) |
 | M12 | [m12-roles.md](archive/m12-roles.md) | Roles: `jired roles`, `jired role create\|edit\|delete`, and `admin/roles.toml` — who holds each role in the project, pulled, merged as a set and pushed like grants | done (0.44.0) |
@@ -46,7 +46,9 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 
 Working end to end against fixtures for **both Cloud and Data Center**. Data
 Center's routes are also checked against a real server's own description and
-have been used in the field; Cloud has only fixtures written by hand (M7):
+have been used in the field. Cloud has been driven by hand through one live
+campaign, whose serious findings are fixed; its tests still replay fixtures
+written by hand (M7):
 
 ```
 init → pull → edit → status/diff → push --dry-run → push
