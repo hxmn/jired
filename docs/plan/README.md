@@ -12,7 +12,7 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | [commands.md](commands.md) | Every command: flags, behavior, exit codes, JSON shapes |
 | [format-conversion.md](format-conversion.md) | Markdown file format, ADF/wiki ⇄ MD conversion, lossy-region mechanism |
 | [sync-algorithm.md](sync-algorithm.md) | Three-way merge, conflict model, push concurrency protocol |
-| [security-testing.md](security-testing.md) | Secret storage, threat model, redaction, testing strategy, CI matrix |
+| [security-testing.md](security-testing.md) | Secret storage, threat model, redaction, testing strategy, the `make ci` gate |
 | [cloud-live-test.md](cloud-live-test.md) | Runbook for a by-hand test campaign against a live Cloud sandbox: provisioning, every command, verification by independent re-read, findings format (feeds M7) |
 | [instance-admin.md](instance-admin.md) | Administering an instance — users, groups, roles, permission schemes, workflows, screens: what each deployment's API can do, how the gaps are reached (REST, the admin screens' forms, a browser), the doubts, the design, and milestones M10–M17 |
 | [admin-probe.md](admin-probe.md) | Runbook for the experiments behind it: sessions and WebSudo, every admin read, captures of the admin screens' forms, and the writes, against a live instance (feeds M10) |
@@ -28,9 +28,9 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 |---|---|---|---|
 | M1 | [m1-foundation.md](archive/m1-foundation.md) | Skeleton, config, auth, API clients, `init`/`fetch`, read-only pull | done |
 | M2 | [m2-sync-engine.md](archive/m2-sync-engine.md) | Three-way merge, `diff`, MD→ADF/wiki, `push`, `status` | done |
-| M3 | [m3-collaboration.md](milestones/m3-collaboration.md) | Comments, attachments, checklists, `create`/`transition`/`assign`/`log`/`resolve`/`clean` | done but for `search --pull` and per-field resolve |
-| M4 | [m4-grouping-tui.md](milestones/m4-grouping-tui.md) | Grouping folders, link fallback, board moves, TUI | grouping done; TUI framework and the `create` form done; **other screens not built** |
-| M5 | [m5-agent-json-polish.md](archive/m5-agent-json-polish.md) | JSON schemas, agent docs, completion, hardening, release | contract, security and the checklist adapter done; **packaging not built** |
+| M3 | [m3-collaboration.md](milestones/m3-collaboration.md) | Comments, attachments, checklists, `create`/`transition`/`assign`/`log`/`resolve`/`clean` | done but for per-field resolve, `$EDITOR` on a conflicted body, sub-task authoring under `## Children`, and `search --pull` (redundant with `pull --jql`) |
+| M4 | [m4-grouping-tui.md](milestones/m4-grouping-tui.md) | Grouping folders, link fallback, board moves, TUI | grouping done; TUI screens for `create`, `edit`, the issue picker, `logwork`, `sprint create`, `watch` and `report`; **not built:** project/board/sprint pickers, full-screen pull/push previews, conflict resolver, diff pane |
+| M5 | [m5-agent-json-polish.md](archive/m5-agent-json-polish.md) | JSON schemas, agent docs, completion, hardening, release | done — contract, security, the checklist adapter, progress display, and prebuilt binaries with a Homebrew formula (0.41.2); left over: a man page ([open-items.md](open-items.md)) |
 | M6 | [m6-datacenter-spec-client.md](archive/m6-datacenter-spec-client.md) | Data Center client rewritten against the server's own API description (10.7.4 WADL): route table + contract test, assignable users, complete comments, assignee route, screen checks, floor 10.0 | done |
 | M7 | [m7-cloud-verification.md](milestones/m7-cloud-verification.md) | Jira Cloud verified for real: OpenAPI route contract, fixtures recorded from a sandbox site, ADF corpus, live suite, weekly drift job | **in progress** — one by-hand live campaign (2026-12-01, against 0.41.1); its S1 and S2 findings fixed in 0.42.1–0.43.1, the S3 ones in [open-items.md](open-items.md); contract test, recorded fixtures, ADF corpus, live suite and scheduled job not built |
 | M8 | [m8-attachless.md](archive/m8-attachless.md) | Attachless mode: a workspace that keeps attachment metadata only — `pull` fetches no content and writes no stubs or folders; content by issue or by file on request; `prune` to give it back; and a fix for deleted attachments being uploaded back | done (0.41.0); exercised on the live Cloud campaign, not yet by hand against a Data Center project |
@@ -54,10 +54,14 @@ written by hand (M7):
 init → pull → edit → status/diff → push --dry-run → push
 ```
 
-plus `comment`, `transition`, `assign`, `create`, `attach`,
-`attachments pull`, `attachments prune`, `log`, `search`, `resolve`, `clean`, `doctor`, `edit`, `config`,
-`whoami`, `projects`/`boards`/`sprints`, `open`, `completion`, `schema` and
-`init-agents`.
+plus every command in the README's command table: staging commands
+(`comment`, `transition`, `assign`, `label`, `link`, `parent`, `set`,
+`attach`, `logwork`, `create`, `edit`), reads off the working copy (`list`,
+`show`, `log`, `report`, `fields`, `users`), the server's objects (`sprint`,
+`release`, `filter`, `watch`, `search`), administration (`user`, `group`,
+`role`, `permission-scheme`, and the `permission-scheme.toml` and `admin/`
+files), and upkeep (`resolve`, `reset`, `clean`, `doctor`, `config`,
+`whoami`, `fetch-spec`, `completion`, `schema`, `init-agents`, `version`).
 
 `init` is a line-based wizard rather than the planned TUI screen: it guesses the
 deployment from the URL, the credential from the deployment, offers to pin an
@@ -76,20 +80,24 @@ Guards that hold the design in place, each verified rather than asserted:
 | Scale benchmark | Silent quadratic behaviour as a workspace grows |
 | Data Center route contract | A route, method or parameter the server does not actually offer |
 
-**Not built:** the TUI, release packaging, and
-recording fixtures from real instances (`jired-record` exists but needs
-credentials to run). **Not verified:** anything on Jira Cloud — M7 is the plan.
+**Not built:** the rest of the TUI (M4), and fixtures recorded from real
+instances (`jired-record` has run against Cloud but writes 7 of the ~30 files
+the fixture client reads — M7.4). **Partly verified:** Jira Cloud — one
+by-hand campaign, no contract test or repeatable live suite yet (M7).
+**Unverified writes:** what the administration milestones send has not yet
+been accepted by a live server ([../backlog/](../backlog/README.md)).
 A workspace can hold attachment metadata only (`attachments.mode = attachless`,
 M8), fetching content by issue or by file when asked.
 
 ## Tracking conventions
 
 - Every task has an ID (`M1.3`) and a checkbox list. Tick boxes in the milestone file
-  in the same PR that implements them; reference the ID in commit messages
+  in the same commit that implements them; reference the ID in commit messages
   (`feat(config): resolver precedence chain [M1.3]`).
 - A task is done only when its **Done when** line holds (tests included).
 - A milestone is done when its *Acceptance criteria* checklist at the top of its file
-  is fully ticked.
+  is fully ticked. Once released, its file moves to [archive/](archive/README.md),
+  and whatever it left undone and still wanted goes to [open-items.md](open-items.md).
 
 ## Key decisions (summary)
 

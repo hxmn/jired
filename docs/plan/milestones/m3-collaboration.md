@@ -9,9 +9,12 @@ Depends on: M2 complete.
 
 ## Status
 
-Delivered except `search --pull`, per-field conflict resolution, and the
-subtask-authoring half of checklists; each is unticked below and reports itself
-as unimplemented rather than doing something approximate.
+Delivered except `search --pull`, per-field conflict resolution, `$EDITOR` on
+a conflicted body, and the subtask-authoring half of checklists; each is
+unticked below and reports itself as unimplemented rather than doing something
+approximate. `search --pull` is now redundant with `pull --jql`, which brings
+a query's matches into the workspace; it stays hidden and refused until it is
+either given a reason to exist or removed. Checked against 0.45.2.
 
 ## Acceptance criteria
 
@@ -47,25 +50,25 @@ as unimplemented rather than doing something approximate.
 
 ### M3.4 Checklists (cases a + b)
 - [x] (a) Subtasks rendered `- [ ] KEY Title` under `## Children`
-- [ ] Subtask title edits push the summary; new unprefixed lines create subtasks
+- [ ] Subtask title edits push the summary; new unprefixed lines create subtasks — neither is built: a title edited under `## Children` is not sent, and a new line makes push refuse the issue (exit 2, since 0.43.0)
 - [x] Checkbox → `children.done_transition` mapping, **off by default** (D12); preview in `push --dry-run`
-- [ ] (b) ADF taskList in description round-trips as GFM task list; checked-state pushes
+- [x] (b) ADF taskList in description round-trips as GFM task list; checked-state pushes (`src/convert/adf.rs`, the property test in `tests/roundtrip.rs`; ids stable since 0.30.0)
 - **Done when:** both cases pass fixture tests; unchecked default confirmed by test.
 
 ### M3.5 `jired create`
 - [x] Template Markdown files (`.jired/templates/`, `--template`), `NEW-<6hex>` keys (D14)
 - [x] Push: create API → real key → file+folder rename → `new_key` in `jired/push/1` output
 - [x] Locally created issues push before existing ones, so a parent or epic reference resolves to a real key
-- **Done when:** creating an epic + child in one push links them correctly.
+- **Done when:** creating an epic + child in one push links them correctly. *Not shown:* nothing orders one `NEW-` issue before another or rewrites a `NEW-` key another file names, and no test covers the pair ([../open-items.md](../open-items.md)).
 
 ### M3.6 `jired transition` / `jired assign`
 - [x] `transition --to NAME [--fields k=v]`: validate against `transition_cache` (refresh on miss); missing required fields → exit 2 with machine-readable list
-- [x] `assign [--me|--user Q]` with user search; ambiguity → picker or exit 7
+- [x] `assign [--me|--user Q]` with user search; ambiguity lists the candidates and exits 2 (no picker)
 - **Done when:** invalid transition and required-field cases produce the specified errors.
 
 ### M3.7 `jired search` / `jired log` / `jired open`
 - [x] `search --jql [--limit]` table + `jired/search/1` JSON
-- [ ] `search --pull` to bring matches into the workspace
+- [ ] `search --pull` to bring matches into the workspace — `pull --jql` does this already
 - [x] `log [KEY] [--limit] [--refresh]`, cached per issue. Fetched on demand rather than with every `fetch`: changelogs are large and rarely wanted, and pulling them wholesale is the difference between a fast sync and a slow one
 - [x] No key means the whole workspace, merged newest-first like `git log`; each entry is tagged with its issue. Cache freshness is the issue's `updated`, so an issue with no history is not refetched on every run
 - [x] `open [KEY]` via `open` crate; URL printed in JSON/non-TTY; a bare `open` picks the issue off the M4.7 list

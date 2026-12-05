@@ -13,11 +13,16 @@ Grouping is delivered: `by-parent/`, `sprints/` and `boards/` are rebuilt from
 symlink → hard link → stub, and dragging a card between board columns stages a
 transition that `status` and `push --dry-run` both account for.
 
-The TUI framework (M4.6) is built and `create` is the first screen on it: a
-component kit of text input, form field, filtered list and confirm dialog, all
-state machines the `TestBackend` drives without a terminal. The remaining screens
-(M4.7 — init wizard, pull/push previews, conflict resolver) are not built. Every
-command works non-interactively today, so nothing is blocked on them.
+The TUI framework (M4.6) is built — a component kit of text input, form field,
+filtered list and confirm dialog, all state machines the `TestBackend` drives
+without a terminal, under a shared form controller (`src/tui/controller.rs`).
+Screens on it: the `create` and `edit` forms, the issue picker (`edit`,
+`comment`, `open`), `logwork`, `sprint create`, `watch` and `report time`
+(`src/tui/`). `init` is a line-based wizard, and `push` confirms with a
+line-based plan. Not built: the project/board/sprint pickers, the full-screen
+pull and push previews, the conflict resolver and the diff pane. Every command
+works non-interactively, so nothing is blocked on them. Nothing verifies the
+Windows paths since the CI matrix went in 0.39.22. Checked against 0.45.2.
 
 ## Acceptance criteria
 
@@ -74,7 +79,7 @@ command works non-interactively today, so nothing is blocked on them.
 - [x] Issue picker: `edit`, `comment` and `open` with no key search by subsequence over key and summary, on a table of key/summary/status/priority/assignee/reporter/updated/created/viewed. `^s` sorts by the next column, `^r` reverses, `^f` narrows to a status or a status category; the sort and the filter persist as `ui.issues.sort`/`ui.issues.filter`. `edit` and `comment` see the working copy, `open` every snapshot
 - [ ] Project/board/sprint pickers (shared with `list --pick` flows and `assign` user picker)
 - [ ] Pull preview: issue tree with changed fields; accept/abort
-- [ ] Push preview: op list with per-op diff; confirm (requires `--yes` when non-interactive)
+- [ ] Push preview: op list with per-op diff; confirm (requires `--yes` when non-interactive) — line-based today: `push` prints the plan and asks (`--show-body` for the text), and a non-interactive run skips the question rather than requiring `--yes`
 - [ ] Conflict resolver: conflict list → per-field ours/theirs, `e` → `$EDITOR` for body
-- [ ] Each screen's `--no-input` degradation matches the spec table
+- [ ] Each screen's `--no-input` degradation matches the spec table — true of the forms that exist (`tests/interactive.rs`)
 - **Done when:** wizard-driven init on a clean machine reaches a working pull; degradation tests pass.
