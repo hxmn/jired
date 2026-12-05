@@ -91,38 +91,60 @@ M8), fetching content by issue or by file when asked.
 
 ## Key decisions (summary)
 
-Full rationale lives with each decision ID in the reference docs.
+Full rationale lives with each decision ID in the reference docs. Every row
+is what 0.45.2 does.
 
 | ID | Decision |
 |---|---|
-| D1 | All machine state in `.jired/` (`session.db`, `state.db`, `config.toml`, `logs/`, `lock`) |
-| D2/D3 | Comments inline under `## Comments`; no truncation in v1 |
-| D4 | Board symlink move = staged transition, applied on push ⚠ |
+| D1 | A workspace's machine state is in `.jired/` (`session.db`, `state.db`, `config.toml`, `logs/`, `lock`, `trusted-ca.pem`, `templates/`); the one exception is the shared credential file `creds.storage = user_config` keeps in the user's config directory |
+| D2/D3 | Comments inline under `## Comments`; no truncation |
+| D4 | Board symlink move = staged transition, applied on push; an explicit `status:` edit wins |
 | D5 | Attachments lazy by default; auto-download ≤ 256 KiB |
 | D6 | Frontmatter `summary` is source of truth over `#` heading |
 | D7 | Summary change → jired renames file after confirmed push |
-| D8 | Optimistic concurrency = GET `updated` → compare base → PUT (no server CAS exists) |
+| D8 | Optimistic concurrency = GET `updated` → compare base → PUT (no server CAS exists); the remote is newer when its `updated` is later at whole-second precision |
 | D9/D10 | `comrak` for Markdown AST; `serde-yaml-ng` instead of archived `serde_yaml` |
-| D11 | Headless secrets: scrypt(`JIRED_SECRET_KEY`) encrypted blob; plaintext only with `--insecure-store` ⚠ |
-| D12 | Checkbox→done-transition off until `children.done_transition` configured ⚠ |
+| D11 | Credentials go where `creds.storage` says: the keychain, `.jired/session.db` or the shared user file. The two file stores hold a scrypt(`JIRED_SECRET_KEY`) → XChaCha20-Poly1305 blob, plaintext only with `--insecure-store`; a store that cannot work here is an error, never a quiet downgrade |
+| D12 | Checkbox→done-transition off until `children.done_transition` configured |
 | D13 | Grouping roots: `by-parent/`, `sprints/`, `boards/` |
 | D14 | Temp keys `NEW-<6 hex>` |
-| D15 | Exit codes: 0 ok, 1 generic, 2 usage, 3 auth, 4 network, 5 conflict, 6 lossy-blocked, 7 missing value (non-interactive), 8 locked, 9 corrupt state, 10 unsupported server |
+| D15 | Exit codes: 0 ok, 1 generic, 2 usage, 3 auth, 4 network, 5 conflict, 6 lossy-blocked, 7 missing value (non-interactive), 8 locked, 9 corrupt state, 10 unsupported server or a change it accepted and did not apply |
 | D16 | tokio + async reqwest internally, sync command facade |
 | D17 | Two DBs: `session.db` precious/0600, `state.db` deletable cache (+ push journal) |
-| D18 | Change detection by content hash + parsed field compare, never mtime alone |
+| D18 | Change detection by content hash + parsed field compare; mtime is not consulted |
 | D19 | JSON outputs carry `"schema": "jired/<name>/1"` |
 | D20 | DC floor: Jira ≥ 10.0 — settled by M6, which checks every Data Center route against the server's own 10.7.4 description |
+| D21 | Comments are versioned one by one (their own `updated`) and merge as fields |
 | D22 | UTC RFC3339 in all serialized data; local TZ only for display |
-| D23 | Push order per issue: create → fields → description → transitions → comments → attachments; parents before children |
+| D23 | Push order per issue: create → fields → assignee → parent move → description → sprint move → transition → comments → worklogs → sub-task transitions → attachments → comment deletions; `NEW-` issues before existing ones |
+| D24 | No hunk-merge editor: a conflict is settled with `resolve --ours`, `--theirs` or `--done` after editing the markers by hand |
 | D25 | Hand-written wiki⇄AST converter sharing `JiredAst` with ADF |
 | D26 | Client rate limiter (8 rps Cloud / 4 rps DC) + `Retry-After` backoff, 5 retries |
 | D27 | Data Center routes come from a hand-written table (`src/api/datacenter/routes.rs`), named by the WADL's own method ids and checked against the vendored 10.7.4 description by a test (`tests/dc_spec_contract.rs`); no codegen, since the WADL carries no payload schema |
 | D28 | Attachless mode (M8): `attachments.mode = attachless` keeps metadata only — no download, stub or dot-folder on pull; content only through `attachments pull`, where the bare form is refused. The default stays `lazy` (D5), and the issue file is the same bytes in both |
 
-## Open `[NEEDS CONFIRMATION]` items (⚠ above)
+Decisions the code holds that predate the numbering, or came with later
+milestones, and are recorded where they are made:
 
-1. **D4** — board symlink move staged as transition (vs ignored/rejected)?
-2. **D11** — headless fallback requires `JIRED_SECRET_KEY` (else explicit `--insecure-store`)?
-3. **D12** — checkbox→transition disabled by default?
-4. **gitignore** — should attachment dot-folders default to gitignored?
+- **TLS without a C toolchain:** rustls with the `ring` provider, never
+  aws-lc (`Cargo.toml`, `src/api/http.rs`); an untrusted certificate is
+  pinned per workspace on first use, into `.jired/trusted-ca.pem`.
+- **The fixture client is not in what users install:** the `fixtures`
+  feature is off in `cargo install` builds and on only for the tests
+  (`Cargo.toml`).
+- **Administration files:** `permission-scheme.toml` at the workspace root,
+  synced by default (`permissions.sync`); `admin/roles.toml` and
+  `admin/screens/` only when `admin.sync` names them. Grants and role
+  members merge as sets, not as fields ([sync-algorithm.md](sync-algorithm.md)).
+- **No CI service:** `make ci` is the gate, and every push to `main` is a
+  release (`CLAUDE.md`, `.github/workflows/release.yml`).
+
+## Settled confirmations
+
+The four items once marked `[NEEDS CONFIRMATION]` have shipped since 0.1.0
+and are settled as built: D4 (a board move stages a transition), D11 (no
+file store without `JIRED_SECRET_KEY` unless `--insecure-store`), D12 (no
+checkbox transition until configured), and attachment dot-folders are
+**not** gitignored — they are working-copy content, uploaded on push
+(`docs/security.md`); attachless mode is the answer for keeping content out
+of the tree.

@@ -15,8 +15,8 @@
 
 - `.jired/` mode 0700; `session.db` 0600 — enforced at open (warn + fix if wrong).
 - `init` appends `.jired/` to `.gitignore` idempotently between sentinel comments.
-  Attachment dot-folders are user content and committed by default
-  (`[NEEDS CONFIRMATION]` #5).
+  Attachment dot-folders are user content and committed by default (settled;
+  see the README's settled confirmations).
 - `.jired/lock`: advisory lock (`fs4`) + PID/timestamp; stale (dead PID) auto-broken;
   live lock → exit 8.
 
