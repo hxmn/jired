@@ -107,8 +107,17 @@ pub struct HttpClient {
 pub(crate) fn install_crypto_provider() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = ring_provider().install_default();
     });
+}
+
+/// rustls 0.23.48 deprecated the `ring` provider because `ring` has no
+/// post-quantum key exchange; the one that does, aws-lc-rs, is the C and cmake
+/// build `Cargo.toml` keeps out. Connections still negotiate X25519 as before,
+/// so the deprecation is accepted here, in one place, rather than the toolchain.
+#[allow(deprecated)]
+pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 impl HttpClient {

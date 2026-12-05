@@ -67,7 +67,7 @@ pub fn inspect(host: &str, port: u16) -> Result<ServerCert> {
 
     let provider = rustls::crypto::CryptoProvider::get_default()
         .cloned()
-        .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()));
+        .unwrap_or_else(|| Arc::new(super::http::ring_provider()));
 
     let config = rustls::ClientConfig::builder()
         .dangerous()
