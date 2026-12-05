@@ -50,7 +50,7 @@
 
 Every runbook id is in `results.tsv` exactly once (196 lines).
 
-## 3. Findings by severity (details in [2026-12-01-findings.md](2026-12-01-findings.md))
+## 3. Findings by severity (details in [2026-12-01-findings.md](cloud-run-2026-12-01-findings.md))
 
 **S1**
 - F-002: `story_points` is bound to the wrong field (`10016` vs the board's `10043`). An edit cleared Story Points on the server, and phantom edits appear after a state rebuild.

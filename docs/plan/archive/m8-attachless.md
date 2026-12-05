@@ -71,7 +71,7 @@ What planning turned up, each one a task below:
   is here; `author` and `created` are in `state.db` and nowhere in its output.
   Without stubs they would be out of reach (M8.4).
 - **Content can be asked for by issue, never by file**, and never previewed:
-  `attachments pull` has no `--dry-run` (`usability.md` §F says so too). For
+  `attachments pull` has no `--dry-run` (`usability-review-2026-08.md` §F says so too). For
   "only what I need" the grain has to be one file, and the cost has to be
   visible before it is paid (M8.5).
 - **Content cannot be given back.** Nothing removes a downloaded copy. A

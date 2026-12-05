@@ -14,7 +14,7 @@ checked against the code as of 0.43.1; where a name it gives has since moved,
 | [instance-admin.md](instance-admin.md) | The investigation: what each deployment's API can and cannot do, the design, the doubts (§4) and what the probe has answered so far |
 | [admin-probe.md](admin-probe.md) | The runbook of experiments against a live Jira |
 | [../backlog/](../backlog/README.md) | What is blocked, and on what — one file per item |
-| [milestones/m10-admin-foundation.md](milestones/m10-admin-foundation.md) … [m14-screens.md](milestones/m14-screens.md) | One file per milestone, each a list of tasks, one commit per task |
+| [milestones/m10-admin-foundation.md](milestones/m10-admin-foundation.md) … [m14-screens.md](archive/m14-screens.md) | One file per milestone, each a list of tasks, one commit per task |
 
 ## 1. The rules that hold for every task
 
@@ -77,12 +77,12 @@ task is named.
 
 | # | What | File | Needs |
 |---|---|---|---|
-| 1 | Users and groups, as commands — **released in 0.44.0** | [m11-users-groups.md](milestones/m11-users-groups.md) | — |
-| 2 | Roles: commands and `admin/roles.toml` — **released in 0.44.0** | [m12-roles.md](milestones/m12-roles.md) | 1 (for `cmd/session.rs`) |
-| 3 | Permission schemes as objects — **released in 0.44.0** | [m13-permission-schemes.md](milestones/m13-permission-schemes.md) | 1 |
+| 1 | Users and groups, as commands — **released in 0.44.0** | [m11-users-groups.md](archive/m11-users-groups.md) | — |
+| 2 | Roles: commands and `admin/roles.toml` — **released in 0.44.0** | [m12-roles.md](archive/m12-roles.md) | 1 (for `cmd/session.rs`) |
+| 3 | Permission schemes as objects — **released in 0.44.0** | [m13-permission-schemes.md](archive/m13-permission-schemes.md) | 1 |
 | 4 | The form driver out of the Move wizard — task **M10.5** only — **built, not released** | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | — |
 | 5 | What the account may administer, in `doctor` and `whoami` — task **M10.7** only — **built, not released** | same | — |
-| 6 | Screens as files — **part one** only — **built, not released** | [m14-screens.md](milestones/m14-screens.md) | 2, 4 |
+| 6 | Screens as files — **part one** only — **built, not released** | [m14-screens.md](archive/m14-screens.md) | 2, 4 |
 | 7 | The WebSudo handshake — task **M10.6**, against `loopback` only | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | 4. Optional before M17: on the probed instance it can only refuse ([backlog](../backlog/m10.6-websudo-live.md)) |
 
 Rows 1–3 are three releases when the user asks for them (a minor bump each);
@@ -202,7 +202,7 @@ transcript and every file in the repository.
   type="class">` with `<arg name="class.name">`), whether screens are named by
   id (`<meta name="jira.fieldscreen.id">`), whether status ids are in it.
 - C-09: `forms` on each page, and for the two list pages the classes and
-  `data-` attributes of the rows (as [m14-screens.md](milestones/m14-screens.md)
+  `data-` attributes of the rows (as [m14-screens.md](archive/m14-screens.md)
   tables them for the project page).
 
 Then, as one commit `docs(plan): what the admin probe found with a password`:

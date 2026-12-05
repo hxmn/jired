@@ -6,7 +6,7 @@ side: D-00, F-01, F-03, F-04, F-05) and [M10.6](m10.6-websudo-live.md). To be
 *used* on the existing instance it also needs [M17](m17-browser-session.md).
 
 Part one — reading the project's screens and editing their tabs and fields —
-is **not** blocked: [../plan/milestones/m14-screens.md](../plan/milestones/m14-screens.md).
+shipped in 0.45.0: [m14-screens.md](../plan/archive/m14-screens.md).
 
 ## What it would be
 

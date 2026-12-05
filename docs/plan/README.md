@@ -14,31 +14,32 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | [sync-algorithm.md](sync-algorithm.md) | Three-way merge, conflict model, push concurrency protocol |
 | [security-testing.md](security-testing.md) | Secret storage, threat model, redaction, testing strategy, CI matrix |
 | [cloud-live-test.md](cloud-live-test.md) | Runbook for a by-hand test campaign against a live Cloud sandbox: provisioning, every command, verification by independent re-read, findings format (feeds M7) |
-| [cloud-live-runs/](cloud-live-runs/) | Results of each campaign run: a report (totals, the observations M7 asked for, the M7 tick map) and a findings list, scrubbed |
 | [instance-admin.md](instance-admin.md) | Administering an instance — users, groups, roles, permission schemes, workflows, screens: what each deployment's API can do, how the gaps are reached (REST, the admin screens' forms, a browser), the doubts, the design, and milestones M10–M17 |
 | [admin-probe.md](admin-probe.md) | Runbook for the experiments behind it: sessions and WebSudo, every admin read, captures of the admin screens' forms, and the writes, against a live instance (feeds M10) |
 | [admin-handoff.md](admin-handoff.md) | **Start here for the administration work**: what is ready to build and in which order, what is not ready and what it waits on, the exact commands that resume the probe, and when to stop and ask |
 | [../backlog/](../backlog/README.md) | Work that is waiting on something a person has to provide — a browser sign-in, a throwaway Data Center, a Cloud sandbox — one file per item, with what each waits for |
+| [open-items.md](open-items.md) | What finished milestones and the Cloud campaign left undone, that nothing blocks |
 | [milestones/](milestones/) | Phased delivery — one file per milestone with task checklists |
+| [archive/](archive/README.md) | Finished milestones, the results of the 2026-12-01 Cloud campaign and the August usability review: records of what was decided and built, no longer kept up to date |
 
 ## Milestones
 
 | ID | File | Scope | Status |
 |---|---|---|---|
-| M1 | [m1-foundation.md](milestones/m1-foundation.md) | Skeleton, config, auth, API clients, `init`/`fetch`, read-only pull | done |
-| M2 | [m2-sync-engine.md](milestones/m2-sync-engine.md) | Three-way merge, `diff`, MD→ADF/wiki, `push`, `status` | done |
+| M1 | [m1-foundation.md](archive/m1-foundation.md) | Skeleton, config, auth, API clients, `init`/`fetch`, read-only pull | done |
+| M2 | [m2-sync-engine.md](archive/m2-sync-engine.md) | Three-way merge, `diff`, MD→ADF/wiki, `push`, `status` | done |
 | M3 | [m3-collaboration.md](milestones/m3-collaboration.md) | Comments, attachments, checklists, `create`/`transition`/`assign`/`log`/`resolve`/`clean` | done but for `search --pull` and per-field resolve |
 | M4 | [m4-grouping-tui.md](milestones/m4-grouping-tui.md) | Grouping folders, link fallback, board moves, TUI | grouping done; TUI framework and the `create` form done; **other screens not built** |
-| M5 | [m5-agent-json-polish.md](milestones/m5-agent-json-polish.md) | JSON schemas, agent docs, completion, hardening, release | contract, security and the checklist adapter done; **packaging not built** |
-| M6 | [m6-datacenter-spec-client.md](milestones/m6-datacenter-spec-client.md) | Data Center client rewritten against the server's own API description (10.7.4 WADL): route table + contract test, assignable users, complete comments, assignee route, screen checks, floor 10.0 | done |
+| M5 | [m5-agent-json-polish.md](archive/m5-agent-json-polish.md) | JSON schemas, agent docs, completion, hardening, release | contract, security and the checklist adapter done; **packaging not built** |
+| M6 | [m6-datacenter-spec-client.md](archive/m6-datacenter-spec-client.md) | Data Center client rewritten against the server's own API description (10.7.4 WADL): route table + contract test, assignable users, complete comments, assignee route, screen checks, floor 10.0 | done |
 | M7 | [m7-cloud-verification.md](milestones/m7-cloud-verification.md) | Jira Cloud verified for real: OpenAPI route contract, fixtures recorded from a sandbox site, ADF corpus, live suite, weekly drift job | **backlog** — jired has never talked to a real Cloud site |
-| M8 | [m8-attachless.md](milestones/m8-attachless.md) | Attachless mode: a workspace that keeps attachment metadata only — `pull` fetches no content and writes no stubs or folders; content by issue or by file on request; `prune` to give it back; and a fix for deleted attachments being uploaded back | done (0.41.0); the by-hand pass against a real project is not run |
-| M9 | [m9-permission-scheme.md](milestones/m9-permission-scheme.md) | The project's permission scheme as `permission-scheme.toml`: pulled with the project, validated and pushed as grants | done (0.42.0); not yet run against a live Jira |
+| M8 | [m8-attachless.md](archive/m8-attachless.md) | Attachless mode: a workspace that keeps attachment metadata only — `pull` fetches no content and writes no stubs or folders; content by issue or by file on request; `prune` to give it back; and a fix for deleted attachments being uploaded back | done (0.41.0); the by-hand pass against a real project is not run |
+| M9 | [m9-permission-scheme.md](archive/m9-permission-scheme.md) | The project's permission scheme as `permission-scheme.toml`: pulled with the project, validated and pushed as grants | done (0.42.0); not yet run against a live Jira |
 | M10 | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | Administration, the ground under it: the probe run against a live instance, REST calls that survive secure administrator sessions, the form driver and WebSudo, what the account may administer in `doctor` | **in progress** — the probe is run as far as stored credentials go; M10.5 and M10.7 built, not released; M10.4 struck; M10.6 waits on the backlog |
-| M11 | [m11-users-groups.md](milestones/m11-users-groups.md) | Users and groups, as commands: `jired user show\|find\|create\|edit\|deactivate\|activate\|remove`, `jired groups`, `jired group show\|create\|delete\|add\|remove` | done (0.44.0) |
-| M12 | [m12-roles.md](milestones/m12-roles.md) | Roles: `jired roles`, `jired role create\|edit\|delete`, and `admin/roles.toml` — who holds each role in the project, pulled, merged as a set and pushed like grants | done (0.44.0) |
-| M13 | [m13-permission-schemes.md](milestones/m13-permission-schemes.md) | Permission schemes as objects: list, show, create (empty or a copy), rename, assign to a project, delete | done (0.44.0) |
-| M14 | [m14-screens.md](milestones/m14-screens.md) | Screens as files under `admin/screens/`: which screen each issue type uses (read-only), and each screen's tabs and fields, edited and pushed. Part two — creating screens and schemes — waits on the probe | **part one built, not released**; part two blocked |
+| M11 | [m11-users-groups.md](archive/m11-users-groups.md) | Users and groups, as commands: `jired user show\|find\|create\|edit\|deactivate\|activate\|remove`, `jired groups`, `jired group show\|create\|delete\|add\|remove` | done (0.44.0) |
+| M12 | [m12-roles.md](archive/m12-roles.md) | Roles: `jired roles`, `jired role create\|edit\|delete`, and `admin/roles.toml` — who holds each role in the project, pulled, merged as a set and pushed like grants | done (0.44.0) |
+| M13 | [m13-permission-schemes.md](archive/m13-permission-schemes.md) | Permission schemes as objects: list, show, create (empty or a copy), rename, assign to a project, delete | done (0.44.0) |
+| M14 | [m14-screens.md](archive/m14-screens.md) | Screens as files under `admin/screens/`: which screen each issue type uses (read-only), and each screen's tabs and fields, edited and pushed. Part two — creating screens and schemes — waits on the probe | **part one built, not released**; part two blocked |
 | M15–M17 | [instance-admin.md §6](instance-admin.md#6-milestones) | Workflows read everywhere and written on Cloud (M15), workflows written on Data Center (M16), a session from a browser window (M17) | **planned** — outlined only; each waits on probe answers ([../backlog/](../backlog/README.md)) |
 
 ## Where the project stands

@@ -20,7 +20,7 @@ Depends on: M12 (`admin.sync`, the `admin/` folder, `FilePush`, the
 places roles were wired in beside the scheme); M10.5 (the page-and-form driver
 in `src/api/datacenter/web/mod.rs` — a refactor with no probe behind it: if it
 has not been built, build it first, as its own commit, from
-[m10-admin-foundation.md](m10-admin-foundation.md)). No WebSudo, so not M10.6.
+[m10-admin-foundation.md](../milestones/m10-admin-foundation.md)). No WebSudo, so not M10.6.
 
 ## Status
 

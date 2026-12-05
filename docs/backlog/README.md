@@ -11,7 +11,7 @@ give; a task list written before the answer describes a server that may not
 exist. When an item is unblocked: write the answers into
 [../plan/instance-admin.md](../plan/instance-admin.md) §4, write (or complete)
 its milestone file in the form of
-[m11-users-groups.md](../plan/milestones/m11-users-groups.md), move the item
+[m11-users-groups.md](../plan/archive/m11-users-groups.md), move the item
 out of this folder in the same commit, and take its row out of the table
 below.
 
