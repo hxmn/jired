@@ -4,7 +4,8 @@
 
 **Flags on every command:** `--json`, `--no-input`, `-y/--yes`, `-q/--quiet`,
 `--silent`, `-v/-vv`, `--color auto|always|never`, `--no-color`, `--dir PATH`,
-`--config PATH`, `--project KEY`, `--ca-cert PATH`, `--insecure`. They are
+`--config PATH`, `--project KEY`, `--ca-cert PATH`, `--insecure`,
+`--fields PATHS`, `--json-compact`. They are
 grouped under their own help heading and displayed after the command's own
 options.
 
@@ -30,11 +31,13 @@ servers; every other command uses the account `init` stored.
 **Env vars:** `JIRED_URL`, `JIRED_EMAIL`, `JIRED_TOKEN`, `JIRED_AUTH`,
 `JIRED_DEPLOYMENT`, `JIRED_PROJECT`, `JIRED_NO_INPUT`, `JIRED_SECRET_KEY`,
 `JIRED_NO_KEYRING`, `JIRED_CREDS_STORAGE`, `JIRED_CA_CERT`, `JIRED_INSECURE`,
-`JIRED_LOG`, plus standard `HTTPS_PROXY`/`NO_PROXY`. `JIRED_FIXTURES` swaps the
+`JIRED_LOG`, `JIRED_NO_TUI` (forms fall back to line prompts or `$EDITOR`),
+plus standard `HTTPS_PROXY`/`NO_PROXY`. `JIRED_FIXTURES` swaps the
 server for a recorded fixture directory only in a build with the `fixtures`
 feature, which the tests turn on and an installed binary does not have.
 `config::keys::KEYS` is the full list of settings and `keys::ENV_ONLY` the
 variables that are not settings; both feed the help text and the agent docs.
+(`JIRED_NO_TUI` is missing from `ENV_ONLY` — open-items.md.)
 
 `--profile`/`JIRED_PROFILE`/`workspace.profile` were removed: nothing read them
 (the session store hardcodes the `default` profile). They come back with
@@ -69,7 +72,7 @@ one, and never second-guesses an explicit zone.
 
 **Addressing an issue:** any command that names an issue accepts its key (any
 case) or the path to its file — `jired comment "PROJ-0142. Fix login flow.md"`.
-`fetch`, `pull`, `push`, `diff`, `resolve` and `attachments pull|list|prune` take a
+`fetch`, `pull`, `push`, `diff`, `resolve`, `reset` and `attachments pull|list|prune` take a
 comma- or space-separated positional list; `--issues` survives on `fetch`/`pull`
 as the same thing spelled as a flag.
 
@@ -84,7 +87,8 @@ TLS, link style or attachment limits.
 
 **Exit codes:** `0` ok · `1` generic · `2` usage · `3` auth · `4` network ·
 `5` conflict · `6` lossy blocked · `7` missing value (non-interactive) · `8` locked ·
-`9` corrupt state · `10` unsupported server.
+`9` corrupt state · `10` unsupported server, or a change it accepted and did
+not apply (`--verify`, read-backs).
 
 **`--json` mode:** stdout carries exactly one versioned result document
 (`"schema":"jired/<name>/1"`); stderr carries the structured error and nothing
@@ -92,7 +96,10 @@ else:
 `{"schema":"jired/error/1","code":5,"kind":"conflict","message":"…","details":{}}`.
 Narration and warnings are suppressed — mixing prose into stderr would make the
 error document unparseable, so commands that model warnings carry them inside
-their result document instead. Ordering is deterministic in all outputs.
+their result document instead. Ordering is deterministic in all outputs. A
+section below that shows no `JSON:` line still emits a schema'd document:
+`jired schema <name>` prints it, and `schemas/` is the authority over any
+shape written here.
 
 `--fields PATHS` keeps only the named paths and `--json-compact` drops nulls and
 empty collections. Both are opt-in: dropping keys by default would break every
@@ -106,7 +113,7 @@ deliberately no longer schema-valid.
 ## Commands
 
 ### `jired init`
-`jired init [--url U] [--token T] [--email E] [--auth api-token|pat|basic] [--deployment cloud|datacenter] [--insecure-store] [--project KEY] [--no-pull] [--force] [--no-agents] [--attachless]`
+`jired init [--url U] [--token T] [--email E] [--auth api-token|pat|basic|cookie|oauth2] [--deployment cloud|datacenter] [--insecure-store] [--project KEY] [--no-pull] [--force] [--no-agents] [--attachless]`
 Interactively a three-question wizard — URL, identity, project — and nothing else:
 
 * the URL decides the deployment (`*.atlassian.net`/`*.jira.com` → Cloud, anything
@@ -316,7 +323,7 @@ names `roles`: JSON `project_roles` —
 `{"file","outcome","added":[{"role","member"}],"removed":[…],"local_edits":N}`.
 
 ### `jired push`
-`jired push [ISSUE…] [-n/--dry-run|preview] [--show-body] [--force] [--allow-lossy] [--allow-comment-delete] [--allow-worklog-delete] [--resume] [--refresh-stale] [--verify]`
+`jired push [ISSUE…] [-n/--dry-run|--preview] [--show-body] [--force] [--allow-lossy] [--allow-comment-delete] [--allow-worklog-delete] [--resume] [--refresh-stale] [--verify]`
 Plans ops (D23 order), `--dry-run` prints exact API calls + diffs (human and JSON).
 `--show-body` prints each planned description, comment and worklog note as it
 goes over the wire — wiki markup on Data Center, ADF on Cloud — under the plan,
@@ -939,7 +946,7 @@ with a file — the comment is staged into one. Which issue is asked first and t
 body second, because the editor the body may open wants the terminal the picker
 is still holding, and because it is the order the questions come in anyway.
 
-### `jired logwork [ISSUE] [TIME] [-m "text"] [--started TS] [-i] [--push]`
+### `jired logwork [ISSUE] [TIME] [-m "text"] [--started TS] [-i] [--push] [--dry-run]`
 Books time against the issue by appending a `### [new] 2h 30m — <when>` section
 under `## Worklogs`; `--push` sends immediately. `--started` defaults to now, so
 the entry is dated when the work happened rather than when the push does.
@@ -1108,13 +1115,19 @@ setting — `report.names`, `report.hours`, `report.sort`, `report.links`,
 `report.total_label` — so a workspace states its house style once, and the flag
 beats the setting for a one-off table.
 
-### `jired create [--type Story] [--template T] [--summary S] [-i]`
+### `jired create [--type T] [--template T] [--like ISSUE] [-s/--summary S] [--parent KEY] [-d/--description D] [field flags] [-i] [--push] [--dry-run] [--verify]`
 Writes `NEW-<6hex>. Summary.md` (D14) from template; real key assigned on push
-(file renamed; JSON reports the mapping).
+(file renamed; JSON reports the mapping). `--type` defaults to `Task`.
+`--like ISSUE` copies an existing issue's type, priority, labels, assignee,
+components and custom fields — never its identity, status, description,
+comments or worklogs. `--parent` makes a sub-task; `-d` gives the body, which
+otherwise opens `$EDITOR` at a terminal. `--push` creates it on the server at
+once, and with it `--verify` reads it back (exit 10 on a field not held).
 
 With `--summary` nothing is asked, so a scripted `create` behaves the same with or
 without a terminal. Without one — or with `-i`, which asks anyway — it opens the
-new-issue form: summary, type, priority, labels, parent and project, with the
+new-issue form: summary, type, priority, labels, parent, project and
+description, with the
 options taken from what the workspace has already pulled (ranked by use) rather
 than from the server. It is offline like the rest of the command. The form draws
 on the alternate screen over stderr, so `--json` stdout stays a single document.
@@ -1175,7 +1188,7 @@ it when the summary changed; the change then behaves like any other local edit �
 visible in `status` and `diff`, sent by `push`, or immediately with `--push`.
 A status change is staged as a transition, as it is when edited by hand.
 
-Everything the form does not show — comments, custom fields, links, sprint — is
+Everything the form does not show — comments, custom fields, links — is
 left exactly as it was. Without a full-screen terminal the file is handed to
 `$VISUAL`/`$EDITOR` instead, and is re-parsed afterwards so a stray edit is
 reported here rather than in the next command. With no terminal at all: exit 7,
@@ -1209,13 +1222,14 @@ a permission held per project and per issue-security level, and searching
 everyone offered names the server would then refuse — a failure that arrives one
 push later. One person is resolved once and written everywhere; an issue that
 person cannot hold gets the server's own refusal at push time. An ambiguous
-query lists the candidates and exits 2 rather than picking one. There is no
-picker: the TUI is M4 work and nothing in the tree draws one today. Staged like
+query lists the candidates and exits 2 rather than picking one; `assign` has
+no picker, though `edit`, `open` and `comment` share one (M4). Staged like
 `label` across the lot, and the JSON is the same shape:
 `{"schema":"jired/assign/1","assignee":"@[Jane D](jane)","issues":[{"key","file","changed"}],"pushed":false,"push":null}`.
 
-### `jired attach ISSUE FILE…` / `jired attachments pull|list|prune`
-`attach` copies into the dot-folder and stages upload (cap 50 MiB default).
+### `jired attach ISSUE FILE… [--push] [--dry-run]` / `jired attachments pull|list|prune`
+`attach` copies into the dot-folder and stages upload (cap 50 MiB default);
+`--push` uploads at once.
 
 What a *pull* leaves in the dot-folder is `attachments.mode` (D5, D28):
 `lazy`, the default, downloads up to `attachments.auto_download_max` and writes
@@ -1419,13 +1433,13 @@ and non-interactive runs proceed, `--dry-run` reports and stops. Declining print
 connection flags so a workspace whose stored URL is wrong can still be examined.
 JSON: `{"schema":"jired/doctor/1","checks":[{"name":"filenames","status":"fixed","detail":"…","changes":[{"from":"PROJ-9. x.md","to":"PROJ-0009. x.md"}]}],"fixed":1,"pending":0,"problems":0}`.
 
-### `jired config get|set|add|remove|unset|list|path|edit [--global]`
+### `jired config set|add|remove|unset|path|edit [--global]` · `config get KEY` · `config list [--all]`
 TOML round-trip preserving comments (`toml_edit`); refuses to store secrets
-(points at `init`). Every key declares a `Kind` (`Text`/`Bool`/`Bytes`/`Enum`), so
+(points at `init`). Every key declares a `Kind` (`Text`/`Bool`/`Bytes`/`Enum`/`Shaped`), so
 `set` validates and canonicalises the value while the typo is still on screen
 rather than at the next command that reads it; an unknown key gets a did-you-mean
 over `keys::KEYS`. `add`/`remove` edit one value of a setting that holds a list
-(only `ignored_custom_fields` today), written as a TOML array and read back — and
+(`ignored_custom_fields` and `admin.sync`), written as a TOML array and read back — and
 given in an environment variable — comma-separated; they build the new list from
 the file being edited, never from the resolved value, so a workspace list never
 silently absorbs the global one. A changed `ignored_custom_fields` in a workspace
@@ -1524,7 +1538,7 @@ it does not choose into a directory it does; worth knowing rather than worth a
 different spelling.
 JSON: `{"schema":"jired/fetch-spec/1","base_url":…,"deployment":"datacenter","version":"10.7.4","title":…,"output_dir":…,"specs":[{"module","path","file","media_type","bytes"}],"skipped":[{"module","path","reason"}]}`.
 
-### `jired sprint create [NAME] [--board B] [--start TS] [--end TS] [--goal TEXT] [-i] [-n]`
+### `jired sprint create [NAME] [--board B] [--start TS] [--end TS] [--goal TEXT] [--issues K…] [--push] [-i] [-n]`
 The one write that does not go through `push`: a sprint has no file to stage it
 in, so this posts `/rest/agile/1.0/sprint` there and then, and `-n/--dry-run`
 prints the exact call instead — the same escape hatch `push` offers, for the same
@@ -1697,7 +1711,7 @@ name, narrowed here to the whole); Data Center only among its favourites, and a
 miss there says to pass the id. Jira answers a filter that does not exist and
 one the account cannot see with the same 400, and both are a miss.
 
-### `jired filter create NAME --jql JQL [--description T] [--no-favourite] [--share SPEC]… [-n]`
+### `jired filter create NAME --jql JQL [--description T] [--favourite|--no-favourite] [--share SPEC]… [-n]`
 Saving a JQL needed the browser, or a hand-made call with a token taken out of
 the session store. Like `release create`, it goes straight to the server and
 `-n/--dry-run` prints the calls; a dry run's follow-up calls write `{id}` for the
@@ -2068,12 +2082,13 @@ change made is undone with its attachment folder. A dry run that left the change
 behind gave the next plain `push` something nobody had asked to send.
 JSON: `{"schema":"jired/sprint-move/1","sprint":{…}|null,"issues":[{"key","file","changed","differs"}],"staged":true,"next":"jired push PROJ-142","pushed":false}`.
 
-### `jired version [--changelog]`
+### `jired version [--changelog [--since VERSION]]`
 The same lines `--version` prints, as a command — and, with `--changelog`, the
 `CHANGELOG.md` the binary was compiled from. Compiled in rather than read from
 disk on purpose: the copy that describes the binary in your hand is the one it
 was built with, a checkout beside it has moved on, and an installed binary has no
-checkout at all. It costs ~19 KB of `.rodata`, which is the whole price of being
+checkout at all. `--since 0.40.0` keeps only the versions after that one. It
+costs ~150 KB of `.rodata` today, which is the whole price of being
 able to answer "what changed" without the source.
 JSON: `{"schema":"jired/version/1","version":"0.3.0","commit":"9212430","built":…,"rustc":…,"target":…,"changelog":null}`.
 `changelog` is null unless `--changelog` was given: every agent that never reads

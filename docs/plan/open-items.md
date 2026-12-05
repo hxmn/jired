@@ -36,6 +36,13 @@ commit message. Checked against 0.45.2.
 - **`diff --remote` and `diff --against remote` have no end-to-end test.**
   *From M2.6.*
 
+## Contract
+
+- **`JIRED_NO_TUI` is not in `config::keys::ENV_ONLY`**, the list that feeds
+  the help text and the agent docs, though `src/tui/mod.rs` reads it. Add it,
+  with the test that keeps the list honest. *Found checking commands.md,
+  2026-12-05.*
+
 ## Release
 
 - **No man page.** `clap_mangen` could render one from the same definitions
