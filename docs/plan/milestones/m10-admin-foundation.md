@@ -17,8 +17,8 @@ with a personal access token and then with the password, 2026-12-02, answers
 in [instance-admin.md](../instance-admin.md#answers-so-far). What it could not
 read — the XML export, the screen scheme pages — is behind a WebSudo this
 instance grants only to a browser session. All of M10.2 is open. Of the code
-tasks: **M10.4 is struck; M10.5 and M10.7 are built, not released**
-(2026-12-02); M10.6 is specified below from what was seen, and can be built and
+tasks: **M10.4 is struck; M10.5 and M10.7 are done** (released in 0.45.0);
+M10.6 is specified below from what was seen, and can be built and
 tested against `loopback`, but its success path has not been seen on a live
 server.
 
@@ -45,9 +45,9 @@ Read first: `CLAUDE.md`; [instance-admin.md](../instance-admin.md) §3 and §5;
 - [ ] A grant pushed to a Data Center with WebSudo on succeeds, with a basic
       credential and with a PAT, on the second request of a run as on the
       first (B-11). *Reads behave so (P-01); the write is still to be sent.*
-- [ ] The Move wizard still works, through the shared driver.
-- [ ] `jired doctor` says whether the account administers Jira, and whether its
-      credential can reach the admin screens.
+- [x] The Move wizard still works, through the shared driver (M10.5, 0.45.0).
+- [x] `jired doctor` says whether the account administers Jira, and whether its
+      credential can reach the admin screens (M10.7, 0.45.0).
 
 ## Tasks
 
@@ -177,7 +177,8 @@ answer and forgets it (the exit 3 above, and exactly one `POST`); a refused
 answer; the refusal for each credential kind; no password in the trace log
 (the pattern is `the_trace_log_holds_no_token`).
 
-Nothing calls this yet but a test and M10.7's check; M14 is its first user.
+Nothing will call this but its tests until M14's part two; M10.7 was built
+without it, and only reports what the prompt does.
 
 ### M10.7 What the account may administer
 
@@ -188,7 +189,8 @@ Commit: `feat(doctor): whether this account administers Jira`
   answers `{administer, system_admin}`; the fixture reads `mypermissions.json`
   and answers neither when it is missing, so every existing test is unchanged.
 - `jired whoami` gains a line and `--json` gains `administers: "system" |
-  "jira" | "none"`.
+  "jira" | "none"`. *As built:* the question is asked only with `--refresh`,
+  and without it `administers` is `null` — `whoami` otherwise makes no request.
 - `jired doctor` gains an *administration* check: the global permission; on
   Data Center, whether the credential opens a web session (`pat`: no, and what
   that leaves out), and — only for an account that administers — whether an
@@ -206,9 +208,9 @@ quiet line, not a warning.
 
 ### M10.8 Release
 
-Commit: `release: <version>` — when the user asks, with the number decided
-then (`CLAUDE.md`). New `--json` fields and a new doctor check are a minor
-bump.
+Commit: `release: <version>` (`CLAUDE.md`). New `--json` fields and a new
+doctor check are a minor bump. *Done for M10.5 and M10.7: 0.45.0.* M10.6, when
+built, is a patch: it adds no surface.
 
 ## Traps
 

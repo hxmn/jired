@@ -24,7 +24,7 @@ has not been built, build it first, as its own commit, from
 
 ## Status
 
-**Part one: built, not released** (M14.1–M14.8, 2026-12-02). **Part two: blocked on the probe** (P-40,
+**Part one: done** (M14.1–M14.8, released in 0.45.0). **Part two: blocked on the probe** (P-40,
 P-42's write side; [admin-probe.md](../admin-probe.md) Phases D and F).
 
 ## How to use this document

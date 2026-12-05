@@ -3,8 +3,11 @@
 The experiments behind [instance-admin.md](instance-admin.md): each doubt in
 its §4 is a probe here, with the requests that settle it and what to write
 down. It is written to be handed to an agent with a shell, `curl`, this
-repository and an administrator's credentials, and to be run before any of
-M11–M17 is detailed. Nothing in this file assumes earlier context.
+repository and an administrator's credentials. Phases A–C were run on
+2026-12-02; M11–M14's part one were then built from the REST facts alone. What
+is left — Phase B on a new target, D–I and Z — is what the items in
+[../backlog/](../backlog/README.md) wait on. Nothing in this file assumes
+earlier context.
 
 **It uses no jired.** Every request is `curl`, on purpose: the question is what
 the server does, and jired's own client (its cookie jar, its headers) is one of
@@ -415,6 +418,10 @@ object *can* be deleted, and in what order, is an answer the plan needs.
 
 ## 5. Reporting
 
+(The 2026-12-02 run, `20261202T1516Z`, wrote its answers straight into
+[instance-admin.md](instance-admin.md#answers-so-far) and kept neither file;
+a later run starts them.)
+
 `results.tsv` has one line per probe id of [instance-admin.md §4](instance-admin.md#4-doubts-and-the-probe-that-settles-each):
 the answer in a few words, the step ids that are its evidence, and a note.
 `findings.md` holds what the table cannot: every surprise, every difference
@@ -427,5 +434,5 @@ Then, in the repository, scrubbed (rule 4):
    becomes R, W, B or —.
 2. The responses jired will parse go to `tests/fixtures/` and
    `tests/fixtures/web/<version>/`, with the stand-in names.
-3. M10's remaining tasks, and the milestone files for M11 onward, are written
-   from the answers — not before.
+3. M10's remaining tasks, and the milestone files for M14's part two and
+   M15–M17, are written from the answers — not before.

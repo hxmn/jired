@@ -2,8 +2,10 @@
 
 What cannot be started yet, and exactly what it is waiting for. One file per
 item. Work that *can* be started is not here: it is a milestone file under
-[../plan/milestones/](../plan/milestones/), and for the administration work
-the queue is in [../plan/admin-handoff.md](../plan/admin-handoff.md) §2.
+[../plan/milestones/](../plan/milestones/) or an entry in
+[../plan/open-items.md](../plan/open-items.md); for the administration work,
+[../plan/admin-handoff.md](../plan/admin-handoff.md) §2 says what is left —
+only M10.6 against `loopback`.
 
 **An item here is not to be built, and not to be designed in detail, until
 its "Blocked on" line is false.** Each waits on an answer only a live Jira can
@@ -65,4 +67,4 @@ password and forgets the elevation on the next request. So nothing behind
 that prompt — the workflow XML export, the screen scheme pages, every admin
 form — can be reached there with a stored credential. Public REST and the
 project settings pages are unaffected, which is why M11–M13 and M14's part
-one are not in this folder.
+one were built without waiting (0.44.0, 0.45.0).

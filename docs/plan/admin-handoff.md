@@ -3,26 +3,27 @@
 Written 2026-12-02 for whoever picks this work up, person or agent. It is the
 **entry point**: read this first, then only the file of the task in hand.
 
-**In one line:** every task in §2 is built — M11–M13 released in 0.44.0, M10.5,
-M10.7 and M14's part one after it. What is left is in the backlog (§3), and
-each item there waits on something only a person can provide. The plan was
-checked against the code as of 0.43.1; where a name it gives has since moved,
-`grep` for it before concluding it is gone.
+**In one line:** rows 1–6 of §2 are released — M11–M13 in 0.44.0, M10.5,
+M10.7 and M14's part one in 0.45.0. One task can still be built today, M10.6
+against `loopback` (row 7, optional). Everything else is in the backlog (§3),
+and each item there waits on something only a person can provide. Checked
+against the code as of 0.45.2; where a name it gives has since moved, `grep`
+for it before concluding it is gone.
 
 | File | What it is |
 |---|---|
 | [instance-admin.md](instance-admin.md) | The investigation: what each deployment's API can and cannot do, the design, the doubts (§4) and what the probe has answered so far |
 | [admin-probe.md](admin-probe.md) | The runbook of experiments against a live Jira |
 | [../backlog/](../backlog/README.md) | What is blocked, and on what — one file per item |
-| [milestones/m10-admin-foundation.md](milestones/m10-admin-foundation.md) … [m14-screens.md](archive/m14-screens.md) | One file per milestone, each a list of tasks, one commit per task |
+| [milestones/m10-admin-foundation.md](milestones/m10-admin-foundation.md) | The one milestone still open; M11–M14 part one are finished and in [archive/](archive/README.md) |
 
 ## 1. The rules that hold for every task
 
 1. **One task, one commit**, building and passing `cargo test`, `cargo fmt
-   --check` and `cargo clippy --all-targets` on its own. Commit locally.
-   **Do not push, do not bump the version, do not write a changelog section**
-   until the user asks for a release (every push to `main` is one — see
-   `CLAUDE.md`).
+   --check` and `cargo clippy --all-targets` on its own. Every push to `main`
+   is a release (`CLAUDE.md`): when the work is done, bump the version, write
+   its dated changelog section, run `make ci`, and push the code commits with
+   the release commit on top.
 2. **A milestone file's design is decided.** Do not redesign a format, a
    command or a rule in it. If something cannot be built as written, stop,
    say which sentence and why, and wait.
@@ -36,9 +37,11 @@ checked against the code as of 0.43.1; where a name it gives has since moved,
    probe touches it, and only as §4 below says.
 5. **A bug fix or behaviour change gets a test that fails without it** —
    check that it does.
-6. When a milestone is finished: run `make ci`, set its Status to **built,
-   not released**, and update its rows in [README.md](README.md) and
-   [instance-admin.md](instance-admin.md) §6.
+6. When a milestone is released: set its Status to **done** with the version,
+   update its rows in [README.md](README.md) and
+   [instance-admin.md](instance-admin.md) §6, and move its file to
+   [archive/](archive/README.md), carrying anything it left undone to
+   [open-items.md](open-items.md).
 
 ### What the test harness does, which the milestone files lean on
 
@@ -80,13 +83,14 @@ task is named.
 | 1 | Users and groups, as commands — **released in 0.44.0** | [m11-users-groups.md](archive/m11-users-groups.md) | — |
 | 2 | Roles: commands and `admin/roles.toml` — **released in 0.44.0** | [m12-roles.md](archive/m12-roles.md) | 1 (for `cmd/session.rs`) |
 | 3 | Permission schemes as objects — **released in 0.44.0** | [m13-permission-schemes.md](archive/m13-permission-schemes.md) | 1 |
-| 4 | The form driver out of the Move wizard — task **M10.5** only — **built, not released** | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | — |
-| 5 | What the account may administer, in `doctor` and `whoami` — task **M10.7** only — **built, not released** | same | — |
-| 6 | Screens as files — **part one** only — **built, not released** | [m14-screens.md](archive/m14-screens.md) | 2, 4 |
-| 7 | The WebSudo handshake — task **M10.6**, against `loopback` only | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | 4. Optional before M17: on the probed instance it can only refuse ([backlog](../backlog/m10.6-websudo-live.md)) |
+| 4 | The form driver out of the Move wizard — task **M10.5** only — **released in 0.45.0** | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | — |
+| 5 | What the account may administer, in `doctor` and `whoami` — task **M10.7** only — **released in 0.45.0** | same | — |
+| 6 | Screens as files — **part one** only — **released in 0.45.0** | [m14-screens.md](archive/m14-screens.md) | 2, 4 |
+| 7 | The WebSudo handshake — task **M10.6**, against `loopback` only — **not built** | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | 4. Optional before M17: on the probed instance it can only refuse ([backlog](../backlog/m10.6-websudo-live.md)) |
 
-Rows 1–3 are three releases when the user asks for them (a minor bump each);
-rows 4–6 likewise. Ask before releasing; do not batch silently.
+Rows 1–3 shipped together as 0.44.0 and rows 4–6 as 0.45.0. Row 7 is the
+only one left; nothing uses it until M14 part two, so building it now buys a
+tested handshake and nothing a user can reach.
 
 None of rows 1–6 needs a web session or a secure administrator session, so
 none is touched by what the probe found about them (§4).

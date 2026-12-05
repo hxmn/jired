@@ -4,7 +4,8 @@
 [probe-write-phases.md](probe-write-phases.md) — each row names its step.
 
 These are not features. They are details in milestones that are already
-built (M9) or ready to build (M12–M14) which rest on Atlassian's reference
+released (M9 in 0.42.0, M11–M13 in 0.44.0, M14's part one in 0.45.0) which
+rest on Atlassian's reference
 rather than on a recording, because no write has been sent to any Jira yet.
 Each milestone re-reads after writing and fails with exit 10 if the server
 did not keep what was sent, so a wrong guess is loud, not harmful — but it is

@@ -17,16 +17,18 @@ against a live instance, and the milestones the work is cut into.
 
 ## Status
 
-**Probe under way — nothing built.** The investigation is done from the two
+**The REST-only half is built; the rest waits on the probe.** M11–M13
+shipped in 0.44.0, and M14's part one with M10.5 and M10.7 in 0.45.0. The investigation is done from the two
 API descriptions and from what Atlassian and others have published. The
 probe's read phases have been run against a live Data Center 10.7.4 with a
 personal access token and then with the account's password ([Answers so
 far](#answers-so-far)). The second found that this instance keeps no web
 session for a stored credential, so the admin screens' forms need a browser
-session (M17) here; every write is still a doubt. What needs
-no further answer has its task list already — M11, M12, M13 and the first part
-of M14; the rest waits. **[admin-handoff.md](admin-handoff.md) says what to do
-next, in order.**
+session (M17) here; every write is still a doubt. What needed no further
+answer has been built from its own task list (now in
+[archive/](archive/README.md)); M15–M17, M14's part two and M10.6 seen live
+wait in [../backlog/](../backlog/README.md). **[admin-handoff.md](admin-handoff.md)
+says where it stands and how to resume.**
 
 ## 1. How this was investigated
 
@@ -493,7 +495,7 @@ planned.
     ├── roles.toml                 who holds each project role in this project
     ├── screens/
     │   ├── scheme.toml            issue type → screen scheme → create/edit/view → screen
-    │   └── <screen name>.toml     tabs, and the fields on each, in order
+    │   └── <id> <screen name>.toml  tabs, and the fields on each, in order
     └── workflows/
         ├── scheme.toml            issue type → workflow
         └── <workflow name>.toml   statuses, transitions, their screens, properties, rules
@@ -510,7 +512,7 @@ Users = []
 ```
 
 ```toml
-# admin/screens/DC Default Issue Screen.toml
+# admin/screens/1 DC Default Issue Screen.toml
 [screen]
 id = "10100"
 name = "DC Default Issue Screen"
@@ -622,17 +624,18 @@ order below unless the probe moves M17 up.
 
 | ID | Scope | Transport | Size | Depends on |
 |---|---|---|---|---|
-| M10 | [Foundation](milestones/m10-admin-foundation.md): run the probe; settle REST and cookies; the T2 driver and WebSudo; what the account may administer, in `doctor` | T1, T2 | M | — |
+| M10 | [Foundation](milestones/m10-admin-foundation.md): run the probe; settle REST and cookies; the T2 driver and WebSudo; what the account may administer, in `doctor` — **in progress**: M10.5 and M10.7 done (0.45.0), M10.6 not built, the write phases wait on the backlog | T1, T2 | M | — |
 | M11 | [Users and groups](archive/m11-users-groups.md), as commands — **done (0.44.0)** | T1 | M | — |
 | M12 | [Roles](archive/m12-roles.md): the commands, and `admin/roles.toml` — **done (0.44.0)** | T1 | M | M11 |
 | M13 | [Permission schemes, the rest](archive/m13-permission-schemes.md): list, create, copy, rename, assign, delete — **done (0.44.0)** | T1 | S | M11 |
-| M14 | [Screens as files](archive/m14-screens.md) — part one **built, not released**. Part one: the wiring read (one settings page on Data Center), tabs and fields on both deployments. Part two: screens and their schemes created and wired through T2 on Data Center | T1, T2 | L | M12, M10.5; part two: M10.6, P-40, P-42 |
+| M14 | [Screens as files](archive/m14-screens.md) — part one **done (0.45.0)**. Part one: the wiring read (one settings page on Data Center), tabs and fields on both deployments. Part two: screens and their schemes created and wired through T2 on Data Center | T1, T2 | L | M12, M10.5; part two: M10.6, P-40, P-42 |
 | M15 | Workflows: read as files on both deployments; create and update on Cloud; workflow schemes | T1 (T2 to read on Data Center) | L | M10, P-30, P-31, P-50 |
 | M16 | Workflows: create and edit on Data Center | T2 — internal REST mostly, forms for the rest (T3 for app rules, if at all) | XL | M15, P-05, P-06, P-32…P-37 |
 | M17 | A session from a browser window: `jired init --auth browser` | T3 | M | P-60, P-61 |
 
-**M17 moves to right after the REST-only milestones** (M11–M13 and M14's part
-one, which need no session). The condition was that no stored credential opens
+**M17 comes next, now that the REST-only milestones are done** (M11–M13 and
+M14's part one, which needed no session); it is blocked on a person at a
+desktop ([../backlog/m17-browser-session.md](../backlog/m17-browser-session.md)). The condition was that no stored credential opens
 the admin screens on this instance, and that is what the probe found — though
 not the way it was expected: basic auth is allowed and a PAT is not bounced,
 but neither is given a session that lasts past one request, so WebSudo cannot
@@ -665,7 +668,8 @@ P-23 and P-24 close M9's *What could not be verified from here*.
 its screen schemes, and every screen they reach. Push turns a changed tab into
 the fewest add, remove and move calls, reads back, and settles. Creating a
 screen or a scheme and wiring it is REST on Cloud and T2 on Data Center.
-`jired screens` lists; a screen used by other projects is named as shared.
+(A `jired screens` listing and naming a screen shared with other projects
+were left out of part one — the milestone file says why.)
 
 **M15 — workflows, read everywhere, written on Cloud.** `admin/workflows/`
 from `readWorkflows` on Cloud and from P-30's answer on Data Center, in one
@@ -715,8 +719,9 @@ never in `make ci`.
    rules stay so unless P-34 and P-62 make them cheap.
 6. **A browser opens a session; it does not click through Jira** — unless the
    probe leaves no other way for something that is wanted.
-7. **Do M7.2 (the Cloud OpenAPI contract test) before M11**, so the Cloud half
-   of every milestone here is checked against something.
+7. ~~Do M7.2 (the Cloud OpenAPI contract test) before M11~~ — overtaken: M11–M14
+   part one shipped first, so their Cloud half is checked against nothing
+   until M7.2 is built ([../backlog/unverified-wire-details.md](../backlog/unverified-wire-details.md)).
 
 ## 8. Not in scope
 
