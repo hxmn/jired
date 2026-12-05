@@ -106,11 +106,13 @@ Tokens are held in `secrecy::SecretString`, which has no `Debug` and no
 The `Authorization` header is marked sensitive, so even a debug-formatted header
 prints `Sensitive` rather than its value.
 
-Three tests enforce this rather than leaving it to review
-(`tests/no_secrets.rs`): a full workflow is run at `trace` verbosity with a
-known token and the output is searched for it; the committed fixtures are
-scanned for credentials, real hostnames and signed URLs; and the guard itself is
-verified by injecting a leak and confirming it fails. That workflow runs
+Tests enforce this rather than leaving it to review (`tests/no_secrets.rs`): a
+full workflow is run at `trace` verbosity with a known token and its output,
+config and logs are searched for it; the committed fixtures and vendored specs
+are scanned for credentials, real hostnames and signed URLs, and their hosts
+must be reserved names; the generated agent files may name the token only as
+a variable; `--insecure` must warn on every run; and `session.db` must be
+private. That workflow runs
 against the fixture client, which stands in above the HTTP layer, so the layer
 where an `Authorization` header exists is covered separately: the tests in
 `src/api/http.rs` talk to a server on a loopback port (`src/api/loopback.rs`)

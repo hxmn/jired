@@ -70,7 +70,7 @@ Guards that hold the design in place, each verified rather than asserted:
 | Raw-block reassembly from stored originals | An untouched panel, macro or media node changing on push |
 | Schema drift test | A command shipping a JSON document agents cannot validate |
 | Agent-docs drift test | Docs that no longer describe the binary |
-| Leak tests (themselves leak-tested) | A credential reaching output, a fixture or a config file |
+| Leak tests over output, config, logs, fixtures and specs | A credential reaching output, a fixture or a config file |
 | Scale benchmark | Silent quadratic behaviour as a workspace grows |
 | Data Center route contract | A route, method or parameter the server does not actually offer |
 

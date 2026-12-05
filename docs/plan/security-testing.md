@@ -17,15 +17,18 @@
 - `init` appends `.jired/` to `.gitignore` idempotently between sentinel comments.
   Attachment dot-folders are user content and committed by default (settled;
   see the README's settled confirmations).
-- `.jired/lock`: advisory lock (`fs4`) + PID/timestamp; stale (dead PID) auto-broken;
-  live lock → exit 8.
+- `.jired/lock`: advisory lock (std `File::try_lock`, hence the 1.89 MSRV) +
+  PID/timestamp; the OS releases a crashed run's lock, so nothing stale is
+  left to break; a live lock → exit 8 naming the holder's PID.
 
 ## Redaction rules
 
 - All tokens held as `secrecy::SecretString` (no `Debug`, no `Serialize`) —
   type-level guarantee they can't reach `--json` output.
-- `tracing` layer scrubs `Authorization`/`Cookie` headers and configured secret
-  values from logs and error chains.
+- The `Authorization` header is built with `set_sensitive` (`src/api/http.rs`),
+  so neither reqwest nor a `tracing` line prints it; there is no scrubbing
+  layer, because nothing holding a secret is ever formatted. `jired-record`
+  scrubs what it records (`src/api/scrub.rs`): hosts, people, ids.
 - Docs use `$JIRED_TOKEN` in every example, never literal tokens.
 - `--insecure` TLS prints a red warning on every run.
 
@@ -35,13 +38,15 @@
 |---|---|
 | Unit | Config resolver precedence matrix; filename sanitizer; frontmatter parse/serialize; lock handling; exit-code mapping |
 | Property-based (`proptest`) | Random `JiredAst` → MD → parse → AST-equal. Random ADF from node-type grammar → AST → back → byte-equal JSON (raw-block escape hatch for unknown nodes). Same for wiki markup. **Core investment.** |
-| Recorded fixtures | `JiraApi` trait mocked by a fixture player; fixtures recorded by a `record` bin against real Cloud + DC 9.x docker, scrubbed of secrets. Cover: pagination, 429/Retry-After, stale-update, partial push failure, ADF vs wiki payloads |
-| E2E CLI | `assert_cmd` + `insta` snapshots of stdout/stderr/exit codes for init→pull→edit→diff→push --dry-run→push against the fixture server; JSON validated against shipped schemas (`jsonschema`) |
-| Snapshot | `insta` for every rendered `.md` and every `--dry-run` plan |
+| Recorded fixtures | `JiraApi` trait mocked by a fixture player; fixtures written by hand, and the Data Center ones replay the vendored 10.7.4 description (D27); `jired-record` can record from a live Cloud site but writes only part of what the fixture client reads (M7.4). Cover: pagination, 429/Retry-After, stale-update, partial push failure, ADF vs wiki payloads |
+| E2E CLI | `assert_cmd` over stdout/stderr/exit codes for init→pull→edit→diff→push --dry-run→push against the fixture client (`tests/e2e.rs`); JSON validated against shipped schemas (`jsonschema`, `tests/schema_contract.rs`) |
+| Interactive | `rexpect` drives the forms and prompts through a pseudo-terminal (`tests/interactive.rs`, Unix only) |
+| Contract | Every Data Center route checked against the vendored WADL (`tests/dc_spec_contract.rs`); exit codes, error schema, README and this plan kept in step (`tests/exit_codes.rs`) |
 
-## CI matrix
+## The gate: `make ci`
 
-There is none at present. A GitHub Actions workflow ran {ubuntu, macos,
+`make ci` — `fmt-check lint test-all audit` — is what a push must pass; there
+is no CI service. A GitHub Actions workflow ran {ubuntu, macos,
 windows} × stable Rust — tests, fmt, clippy -D warnings, the API docs, a check
 on the minimum Rust version and `cargo deny` — until it was removed in 0.39.22.
 `make ci` runs the tests, the lints and the audit on the machine it is run on;
@@ -86,7 +91,8 @@ and hashing) is what this measures.
    from day one.
 3. **No server CAS** (D8 race) — minimize GET→PUT gap, re-verify `updated` in PUT
    response; documented limitation.
-4. **Windows symlinks** — three-mode projector (symlink/hardlink/stub) built and
-   CI-tested in M4, not bolted on.
+4. **Windows symlinks** — three-mode projector (symlink/hardlink/stub) built in
+   M4; with no Windows machine in the gate since 0.39.22, its Windows paths are
+   tested by nothing.
 5. **State/file drift** (git checkout, syncthing under jired) — hash-based detection;
    `status` always truthful; `state.db` deletable-and-refetchable by design.

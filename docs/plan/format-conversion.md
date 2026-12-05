@@ -121,7 +121,8 @@ every block.
 
 - On push, the region is reassembled **from `raw_block.node_json`, never from the
   file text** — an untouched region pushes back byte-identical *by construction*.
-- The between-marker text is hashed at render time; if changed at push time →
+- The between-marker text is compared, line endings aside, with the rendering
+  stored in `raw_block.approx_md`; if it differs at push time →
   exit 6 unless `--allow-lossy` (then best-effort conversion, raw block dropped,
   loss diff shown in `--dry-run`).
 - Deleted marker pair = node deletion, also gated by `--allow-lossy`.
@@ -129,7 +130,7 @@ every block.
 
 Worked example: the warning panel above survives ten pull/push cycles byte-identical;
 editing text inside it makes `push` fail with
-`{"code":6,"details":{"issue":"PROJ-142","region":"r1a2b3","node_type":"panel"}}`.
+`{"code":6,"details":{"issue":"PROJ-142","regions":["r1a2b3"],"node_types":["panel"]}}`.
 
 ## Comments
 
@@ -145,7 +146,7 @@ editing text inside it makes `push` fail with
 
 | Case | Behavior |
 |---|---|
-| (a) Subtasks | Rendered `- [ ] KEY Title` under `## Children` — they are issues of their own, not lines of a list. Checking a box maps to the configured done-transition — **off** until `children.done_transition` is set (D12). Title edits push subtask summary; new unprefixed lines are meant to create subtasks — until push can, it refuses the issue (exit 2, the line named, `jired create --parent` as the hint) and the line stays in the file. |
+| (a) Subtasks | Rendered `- [ ] KEY Title` under `## Children` — they are issues of their own, not lines of a list. Checking a box maps to the configured done-transition — **off** until `children.done_transition` is set (D12). A sub-task's title here is not sent — rename it in its own file; new unprefixed lines are meant to create subtasks — until push can, it refuses the issue (exit 2, the line named, `jired create --parent` as the hint) and the line stays in the file. |
 | (b) ADF task lists in description (Cloud) | Round-trip in place as GFM task lists; checked state pushes. |
 | (c) Plugin checklists (Smart Checklist and the like) | Fields found by display name (`Checklist`, `Checklist Text`, `Checklist Progress`), parsed by `api::checklist` from whichever form the server sends — the Data Center `toString()` dump, the plugin's text syntax, or JSON — and rendered read-only under `## Checklist` as `- [ ] `STATUS` Title`. The fields stay out of `custom:`; an edit to the section is warned about by push, never sent. |
 
@@ -163,7 +164,8 @@ editing text inside it makes `push` fail with
   yet fetched.
 - New files placed in the dot-folder are uploaded on push; upload cap
   `attachments.max_upload` (default 50 MiB, server limit re-checked).
-- MIME via extension + magic-byte sniff; sha256 recorded and verified on download.
+- MIME from the file extension (`mime_guess`); a download is checked against
+  the size the server gave, and its sha256 recorded for `prune`.
 - `## Attachments` section is auto-maintained (regenerated on pull/push).
 - jired's own copy of an attachment the server dropped — downloaded, or
   uploaded and recorded by hash — is removed by the next pull rather than

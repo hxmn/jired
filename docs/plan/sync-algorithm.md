@@ -6,7 +6,7 @@ remote-tracking snapshot; `pull` = fetch + three-way merge; `push` = apply
 working-copy delta with optimistic concurrency, then advance base.
 
 Change detection: per-section content hash + parsed field comparison (D18); mtime
-only as a fast-path skip. Fast path: skip issues where file hash == `base_md_hash`
+is not consulted. Fast path: skip issues where file hash == `base_md_hash`
 **and** `remote_updated == base_updated`.
 
 ## Pull (three-way merge)
@@ -33,9 +33,13 @@ pull(issue):
     `conflict` table, exit 5 listing files/fields.
   strategy=merge: write body with git-style markers
       <<<<<<< LOCAL / ======= / >>>>>>> REMOTE (PROJ-142@2026-08-16T14:03Z)
-    field conflicts serialized as `field: {ours: X, theirs: Y}  # jired-conflict`
-    and surfaced in `status`.
-  strategy=theirs / ours / --force: pick one side wholesale.
+    a conflicting field keeps the local value in the file; the conflict is a row
+    in the `conflict` table, surfaced in `status` and `resolve --list`.
+    (A `field: {ours, theirs}  # jired-conflict` form was planned and never
+    built: open-items.md.)
+  strategy=theirs (and --force) / ours: settle every conflict — fields and
+    overlapping hunks — for the remote or the local side. Changes only one side
+    made still merge as above: neither discards a local-only edit.
 
   after clean merge: projector writes file (rename if summary changed remotely,
     matching by KEY prefix), updates symlinks/groups, sets base := remote,
@@ -80,12 +84,17 @@ and a file that differs from it is left alone until `--strategy` decides.
 
 ```text
 push(issue):
-  ops = plan(working vs base)          # D23 order: create → fields → description
-                                       # → transitions → comments → attachments;
-                                       # issues ordered parents-before-children
+  ops = plan(working vs base)          # D23 order: create → fields → assignee
+                                       # → parent → description → sprint
+                                       # → transition → comments → worklogs
+                                       # → sub-task transitions → attachments;
+                                       # NEW- issues before existing ones
   journal: insert pending_op rows (status='pending') in one txn
   live = GET issue (fields=updated)    # concurrency check (D8)
-  if live.updated != base.base_updated and not --force:
+  if whole_seconds(live.updated) > base.base_updated and not --force:
+                                       # base is stored to the second; a plain
+                                       # compare calls every issue with a
+                                       # millisecond in `updated` stale
       mark issue failed(stale) → contributes exit 5; instruct `jired pull`; SKIP issue
   for op in ops:
       execute; on success mark done; a comment or worklog just made gets its
@@ -98,8 +107,11 @@ push(issue):
       clear this issue's pending_op rows
 ```
 
-- Partial failure: exit 1 with per-issue results; `.state.db` never claims success
-  that didn't happen (base advances only per confirmed issue).
+- Partial failure: per-issue results, and an exit code chosen by what failed —
+  one kind of failure gets its own code (3 auth, 4 network, 6 lossy, 10 a
+  change the server swallowed, …), mixed kinds exit 1, a stale issue exits 5.
+  `state.db` never claims success that didn't happen (base advances only per
+  confirmed issue).
 - Crash recovery: `jired push --resume` re-plans the issues with `pending_op`
   rows from their files; `jired status` shows the journal. Re-planning cannot
   make a comment or worklog twice, because one the server already made carries
@@ -113,6 +125,10 @@ push(issue):
 
 ## `jired resolve`
 
-Field-level pick ours/theirs (TUI list or `--ours/--theirs [--field F]`), `$EDITOR`
-for body hunks with markers. Non-interactive mode requires explicit flags, else
-exit 7. No built-in hunk-merge TUI editor in v1 (D24).
+A whole issue at a time: `--ours` keeps the local side of every conflict,
+`--theirs` takes the remote side, and `--done` accepts the file as it stands
+after the body's markers were edited by hand. `--list` only reports. A bare
+`resolve` lists the conflicts and exits 7 rather than choose. There is no
+TUI and no hunk-merge editor (D24); a per-field choice (`--field`, hidden,
+narrows only the listing) and opening `$EDITOR` on the markers are open work
+in [milestones/m3-collaboration.md](milestones/m3-collaboration.md).

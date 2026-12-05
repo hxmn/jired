@@ -28,6 +28,11 @@ commit message. Checked against 0.45.2.
   `NEW-` key that another file holds as its `parent:` or `epic:`. No test
   covers an epic and its child created in one push. *From M2.8 and M3.5's
   "Done when".*
+- **`pull --force` says more than it does.** Its help reads "Overwrite local
+  changes with remote state", but it is `--strategy theirs`, which settles
+  conflicts for the server and keeps every change only the file made
+  (`src/cli/cmd/pull.rs`, `src/sync/merge.rs`). Reword the help, or make it
+  mean what it says. *Found checking sync-algorithm.md, 2026-12-05.*
 - **`diff --remote` and `diff --against remote` have no end-to-end test.**
   *From M2.6.*
 
