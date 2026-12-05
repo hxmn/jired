@@ -8,6 +8,14 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.45.2] — 2026-12-05
+
+### Changed
+
+- Dependencies are at their latest compatible releases: comrak 1.3 and
+  rustls 0.23.48 among them, with patch releases further down the tree.
+  Nothing jired reads, writes or sends changes.
+
 ## [0.45.1] — 2026-12-02
 
 ### Fixed
