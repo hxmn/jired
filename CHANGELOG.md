@@ -8,6 +8,21 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.45.3] — 2026-12-05
+
+Nothing in jired itself changed.
+
+### Changed
+
+- **The plan in `docs/plan/` is checked against the code and brought up to
+  date.** Finished milestones, the Cloud campaign's results and the August
+  usability review move to `docs/plan/archive/`; what they left undone is
+  gathered in `docs/plan/open-items.md`. The decisions table, the database
+  schemas, the sync and conversion rules and `commands.md` describe 0.45.2
+  as it is, and the four questions once marked as needing confirmation are
+  recorded as settled the way they shipped.
+- The README's command table names the flags it had left out.
+
 ## [0.45.2] — 2026-12-05
 
 ### Changed
