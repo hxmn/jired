@@ -525,6 +525,22 @@ pub trait Screens: Send + Sync {
     ) -> Result<()>;
 }
 
+/// What the instance defines for the built-in fields — the values `type:`,
+/// `priority:` and `resolution:` take, and what a transition moves between.
+#[async_trait]
+pub trait Catalog: Send + Sync {
+    /// Every issue type, or with `project` the ones that project can use.
+    async fn issue_types(&self, project: Option<&str>) -> Result<Vec<IssueType>>;
+
+    /// Every status, or with `project` the ones its workflows use, and which
+    /// issue type uses each.
+    async fn statuses(&self, project: Option<&str>) -> Result<StatusListing>;
+
+    async fn priorities(&self) -> Result<Vec<Priority>>;
+
+    async fn resolutions(&self) -> Result<Vec<Resolution>>;
+}
+
 /// The user directory: people and groups, as an administrator sees them.
 #[async_trait]
 pub trait Directory: Send + Sync {
@@ -569,7 +585,17 @@ pub trait Directory: Send + Sync {
 /// double written for a test covers only the part its subject uses; anything
 /// that implements every part is a `JiraApi`, with nothing more to write.
 pub trait JiraApi:
-    Server + Users + Issues + Agile + Projects + Filters + Permissions + Roles + Screens + Directory
+    Server
+    + Users
+    + Issues
+    + Agile
+    + Projects
+    + Filters
+    + Permissions
+    + Roles
+    + Screens
+    + Catalog
+    + Directory
 {
 }
 
@@ -583,6 +609,7 @@ impl<
             + Permissions
             + Roles
             + Screens
+            + Catalog
             + Directory
             + ?Sized,
     > JiraApi for T

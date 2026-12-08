@@ -1,0 +1,74 @@
+[
+  {
+    "self": "https://fixture.invalid/rest/api/3/issuetype/10001",
+    "id": "10001",
+    "description": "A small, distinct piece of work.",
+    "iconUrl": "https://fixture.invalid/rest/api/2/universal_avatar/view/type/issuetype/avatar/10301?size=medium",
+    "name": "Task",
+    "untranslatedName": "Task",
+    "subtask": false,
+    "avatarId": 10301,
+    "hierarchyLevel": 0
+  },
+  {
+    "self": "https://fixture.invalid/rest/api/3/issuetype/10002",
+    "id": "10002",
+    "description": "A small piece of work that's part of a larger task.",
+    "iconUrl": "https://fixture.invalid/rest/api/2/universal_avatar/view/type/issuetype/avatar/10302?size=medium",
+    "name": "Sub-task",
+    "untranslatedName": "Sub-task",
+    "subtask": true,
+    "avatarId": 10302,
+    "hierarchyLevel": -1
+  },
+  {
+    "self": "https://fixture.invalid/rest/api/3/issuetype/10003",
+    "id": "10003",
+    "description": "Functionality or a feature expressed as a user goal.",
+    "iconUrl": "https://fixture.invalid/rest/api/2/universal_avatar/view/type/issuetype/avatar/10303?size=medium",
+    "name": "Story",
+    "untranslatedName": "Story",
+    "subtask": false,
+    "avatarId": 10303,
+    "hierarchyLevel": 0
+  },
+  {
+    "self": "https://fixture.invalid/rest/api/3/issuetype/10004",
+    "id": "10004",
+    "description": "A problem or error.",
+    "iconUrl": "https://fixture.invalid/rest/api/2/universal_avatar/view/type/issuetype/avatar/10304?size=medium",
+    "name": "Bug",
+    "untranslatedName": "Bug",
+    "subtask": false,
+    "avatarId": 10304,
+    "hierarchyLevel": 0
+  },
+  {
+    "self": "https://fixture.invalid/rest/api/3/issuetype/10000",
+    "id": "10000",
+    "description": "A big user story that needs to be broken down.",
+    "iconUrl": "https://fixture.invalid/rest/api/2/universal_avatar/view/type/issuetype/avatar/10300?size=medium",
+    "name": "Epic",
+    "untranslatedName": "Epic",
+    "subtask": false,
+    "avatarId": 10300,
+    "hierarchyLevel": 1
+  },
+  {
+    "self": "https://fixture.invalid/rest/api/3/issuetype/10100",
+    "id": "10100",
+    "description": "Time-boxed research.",
+    "iconUrl": "https://fixture.invalid/rest/api/2/universal_avatar/view/type/issuetype/avatar/10300?size=medium",
+    "name": "Spike",
+    "untranslatedName": "Spike",
+    "subtask": false,
+    "avatarId": 10300,
+    "hierarchyLevel": 0,
+    "scope": {
+      "type": "PROJECT",
+      "project": {
+        "id": "10001"
+      }
+    }
+  }
+]

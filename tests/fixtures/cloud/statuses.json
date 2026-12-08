@@ -1,0 +1,57 @@
+{
+  "self": "https://fixture.invalid/rest/api/3/statuses/search?startAt=0&maxResults=200",
+  "maxResults": 200,
+  "startAt": 0,
+  "total": 5,
+  "isLast": true,
+  "values": [
+    {
+      "id": "1",
+      "name": "To Do",
+      "statusCategory": "TODO",
+      "scope": {
+        "type": "GLOBAL"
+      },
+      "description": ""
+    },
+    {
+      "id": "3",
+      "name": "In Progress",
+      "statusCategory": "IN_PROGRESS",
+      "scope": {
+        "type": "GLOBAL"
+      },
+      "description": "This issue is being actively worked on at the moment by the assignee."
+    },
+    {
+      "id": "10001",
+      "name": "Done",
+      "statusCategory": "DONE",
+      "scope": {
+        "type": "GLOBAL"
+      },
+      "description": ""
+    },
+    {
+      "id": "10002",
+      "name": "In Review",
+      "statusCategory": "IN_PROGRESS",
+      "scope": {
+        "type": "GLOBAL"
+      },
+      "description": ""
+    },
+    {
+      "id": "10100",
+      "name": "Researching",
+      "statusCategory": "IN_PROGRESS",
+      "scope": {
+        "type": "PROJECT",
+        "project": {
+          "id": "10001"
+        }
+      },
+      "description": ""
+    }
+  ]
+}

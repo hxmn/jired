@@ -9,8 +9,8 @@
 //! Set `JIRED_FIXTURES=<dir>` to activate it for any command.
 
 use crate::api::client::{
-    Agile, ApiSpec, Directory, Filters, Issues, Permissions, Projects, Roles, Screens, SearchPage,
-    SearchQuery, Server, SpecModule, UserScope, Users,
+    Agile, ApiSpec, Catalog, Directory, Filters, Issues, Permissions, Projects, Roles, Screens,
+    SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
 };
 use crate::api::model::*;
 use crate::api::normalize::{self, FieldMap};
@@ -3079,6 +3079,61 @@ impl FixtureClient {
             application_roles,
             id,
         })
+    }
+}
+
+/// The recording of one catalogue listing, or the refusal a server gives for
+/// a project it does not have.
+///
+/// `issuetypes.json` is what `GET issuetype` answered; `issuetypes-KEY.json`
+/// what the project's listing did. Each is the server's own payload, so the
+/// parsers that read a server read it.
+fn catalog_file(dir: &Path, base: &str, project: Option<&str>) -> Result<Value> {
+    let name = match project {
+        Some(p) => format!("{base}-{p}.json"),
+        None => format!("{base}.json"),
+    };
+    read_json(dir, &name).ok_or_else(|| match project {
+        Some(p) => JiredError::usage(format!(
+            "No project could be found with key '{p}'. (HTTP 404)"
+        ))
+        .with_detail("status", 404),
+        None => JiredError::generic(format!("fixture has no {name}")).with_hint(FIXTURE_HINT),
+    })
+}
+
+#[async_trait]
+impl Catalog for FixtureClient {
+    async fn issue_types(&self, project: Option<&str>) -> Result<Vec<IssueType>> {
+        let v = catalog_file(&self.dir, "issuetypes", project)?;
+        Ok(crate::api::catalog::issue_types_from(
+            &crate::api::catalog::items(&v),
+        ))
+    }
+
+    async fn statuses(&self, project: Option<&str>) -> Result<StatusListing> {
+        let v = catalog_file(&self.dir, "statuses", project)?;
+        Ok(match project {
+            Some(_) => crate::api::catalog::project_statuses_from(&v),
+            None => StatusListing {
+                statuses: crate::api::catalog::statuses_from(&crate::api::catalog::items(&v)),
+                by_issue_type: None,
+            },
+        })
+    }
+
+    async fn priorities(&self) -> Result<Vec<Priority>> {
+        let v = catalog_file(&self.dir, "priorities", None)?;
+        Ok(crate::api::catalog::priorities_from(
+            &crate::api::catalog::items(&v),
+        ))
+    }
+
+    async fn resolutions(&self) -> Result<Vec<Resolution>> {
+        let v = catalog_file(&self.dir, "resolutions", None)?;
+        Ok(crate::api::catalog::resolutions_from(
+            &crate::api::catalog::items(&v),
+        ))
     }
 }
 

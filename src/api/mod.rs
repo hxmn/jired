@@ -4,6 +4,7 @@
 //! wiki markup vs ADF, usernames vs GDPR account ids, Agile endpoints — are
 //! absorbed here so the sync engine never branches on deployment.
 
+pub mod catalog;
 pub mod checklist;
 pub mod client;
 pub mod cloud;
@@ -27,8 +28,8 @@ pub mod tls;
 pub mod wire;
 
 pub use client::{
-    Agile, ApiSpec, Directory, FieldSet, Filters, Issues, JiraApi, Permissions, Projects, Roles,
-    Screens, SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
+    Agile, ApiSpec, Catalog, Directory, FieldSet, Filters, Issues, JiraApi, Permissions, Projects,
+    Roles, Screens, SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
 };
 pub use http::TlsOptions;
 pub use model::*;

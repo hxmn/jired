@@ -856,6 +856,60 @@ pub struct IssueLinkType {
     pub outward: String,
 }
 
+/// One of the instance's issue types: what a file's `type:` names.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct IssueType {
+    pub id: String,
+    pub name: String,
+    pub subtask: bool,
+    /// Cloud's place in the hierarchy — 1 an epic, 0 a standard type, -1 a
+    /// sub-task. Data Center has no such number.
+    pub hierarchy_level: Option<i64>,
+    /// The id of the team-managed project a Cloud type belongs to; `None` for
+    /// a type any project's scheme may use.
+    pub scope_project: Option<String>,
+    pub description: Option<String>,
+}
+
+/// One workflow status, and the category every board and `list --category`
+/// reads it by.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Status {
+    pub id: String,
+    pub name: String,
+    /// `new`, `indeterminate` or `done` — the keys `list --category` takes —
+    /// or `undefined` for a status the administrator left without one.
+    pub category: Option<String>,
+}
+
+/// The statuses there are, and which issue type's workflow uses each when the
+/// question was about one project.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StatusListing {
+    pub statuses: Vec<Status>,
+    /// Issue type name → the ids of its workflow's statuses.
+    pub by_issue_type: Option<BTreeMap<String, Vec<String>>>,
+}
+
+/// One priority. Listed in the server's order, which is the ranking.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Priority {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+/// One resolution.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Resolution {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    /// Whether Cloud fills this one in when a transition sets none; Data
+    /// Center's listing does not say.
+    pub default: Option<bool>,
+}
+
 /// Normalized issue fields. `raw` on [`RemoteIssue`] remains the source of
 /// truth for anything not modelled here.
 #[derive(Debug, Clone, Default, PartialEq)]

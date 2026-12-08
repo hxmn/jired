@@ -235,6 +235,46 @@ pub const SCREENS: Route = Route {
     query: &["startAt", "maxResults", "id"],
 };
 
+/// The issue types a project can use, by the project's id: Cloud's answer to
+/// what Data Center reads from `createmeta`, and the one that includes a
+/// team-managed project's own types.
+pub const PROJECT_ISSUE_TYPES: Route = Route {
+    id: "getIssueTypesForProject",
+    method: "GET",
+    module: Module::Api,
+    path: "issuetype/project",
+    query: &["projectId"],
+};
+
+/// Every status, paged. `GET status` still answers on Cloud, but this is the
+/// listing Atlassian points to, and the one that covers team-managed
+/// projects' statuses.
+pub const STATUS_SEARCH: Route = Route {
+    id: "search",
+    method: "GET",
+    module: Module::Api,
+    path: "statuses/search",
+    query: &["startAt", "maxResults"],
+};
+
+/// Priorities, paged; `GET priority` is deprecated on Cloud.
+pub const PRIORITY_SEARCH: Route = Route {
+    id: "searchPriorities",
+    method: "GET",
+    module: Module::Api,
+    path: "priority/search",
+    query: &["startAt", "maxResults"],
+};
+
+/// Resolutions, paged, with which one is the default.
+pub const RESOLUTION_SEARCH: Route = Route {
+    id: "searchResolutions",
+    method: "GET",
+    module: Module::Api,
+    path: "resolution/search",
+    query: &["startAt", "maxResults"],
+};
+
 /// Where Atlassian publishes the Cloud OpenAPI document.
 ///
 /// Named here so the error a Cloud user gets can point at it, not fetched: it

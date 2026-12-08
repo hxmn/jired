@@ -21,6 +21,7 @@ still a guess.
 | M11 | `PUT user` taking `active` and a rename; what a read-only directory answers | E-02, E-08 |
 | M10.7, the Move wizard | Whether re-parenting a sub-task works with a basic credential on a server that keeps no session. The evidence says no; it was not tried, because it moves an issue | B (on the throwaway instance) |
 | Every Cloud half | No Cloud site has been tried for any administration route | Phase H |
+| [#65](https://github.com/hxmn/jired/issues/65) listings | Cloud's `issuetype/project?projectId=`, `statuses/search`, `priority/search` and `resolution/search`: the shapes are Atlassian's reference (`values`, `isLast`, `statusCategory` as `TODO`/`IN_PROGRESS`/`DONE`, `isDefault`, `scope.project.id`), not a recording | Phase H |
 
 ## When a detail turns out wrong
 

@@ -186,6 +186,25 @@ route!(
     "project/{projectIdOrKey}",
 );
 
+// ---- What the built-in fields may hold ------------------------------------
+//
+// `jired issue-types`, `statuses`, `priorities` and `resolutions`. Each has a
+// paged `…/page` sibling on Data Center too, but the instance-wide lists run
+// to tens or hundreds and come back whole from these.
+
+route!(ISSUE_TYPES, "getIssueAllTypes", "GET", Api, "issuetype");
+route!(STATUSES, "getStatuses", "GET", Api, "status");
+route!(
+    /// Each issue type of a project, with its workflow's statuses.
+    PROJECT_STATUSES,
+    "getAllStatuses",
+    "GET",
+    Api,
+    "project/{projectIdOrKey}/statuses",
+);
+route!(PRIORITIES, "getPriorities", "GET", Api, "priority");
+route!(RESOLUTIONS, "getResolutions", "GET", Api, "resolution");
+
 // ---- Versions ------------------------------------------------------------
 //
 // What `fix_versions:` and `affects_versions:` name. A project's whole list is
@@ -974,6 +993,11 @@ pub const ALL: &[&Route] = &[
     &FIELDS,
     &PROJECTS,
     &GET_PROJECT,
+    &ISSUE_TYPES,
+    &STATUSES,
+    &PROJECT_STATUSES,
+    &PRIORITIES,
+    &RESOLUTIONS,
     &PROJECT_VERSIONS,
     &CREATE_VERSION,
     &GET_VERSION,
@@ -1167,6 +1191,11 @@ mod tests {
             "getFields",
             "getAllProjects",
             "getProject",
+            "getIssueAllTypes",
+            "getStatuses",
+            "getAllStatuses",
+            "getPriorities",
+            "getResolutions",
             "getProjectVersions",
             "createVersion",
             "getVersion",
@@ -1256,7 +1285,7 @@ mod tests {
         ] {
             assert!(listed.contains(&id), "{id} is missing from ALL");
         }
-        assert_eq!(ALL.len(), 94, "a route was added without a test naming it");
+        assert_eq!(ALL.len(), 99, "a route was added without a test naming it");
 
         // `getIssue` is a method id in both modules, so nothing may key on the
         // id alone — the contract test keys on (method, path).

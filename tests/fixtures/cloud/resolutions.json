@@ -1,0 +1,33 @@
+{
+  "self": "https://fixture.invalid/rest/api/3/resolution/search?maxResults=50&startAt=0",
+  "maxResults": 50,
+  "startAt": 0,
+  "total": 4,
+  "isLast": true,
+  "values": [
+    {
+      "id": "10000",
+      "name": "Done",
+      "description": "Work has been completed on this issue.",
+      "isDefault": true
+    },
+    {
+      "id": "10001",
+      "name": "Won't Do",
+      "description": "This issue won't be actioned.",
+      "isDefault": false
+    },
+    {
+      "id": "10002",
+      "name": "Duplicate",
+      "description": "The problem is a duplicate of an existing issue.",
+      "isDefault": false
+    },
+    {
+      "id": "10003",
+      "name": "Cannot Reproduce",
+      "description": "All attempts at reproducing this issue failed, or not enough information was available to reproduce the issue.",
+      "isDefault": false
+    }
+  ]
+}

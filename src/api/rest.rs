@@ -14,15 +14,15 @@
 //! [`crate::api::cloud`].
 
 use crate::api::client::{
-    Agile, ApiSpec, Directory, FieldSet, Filters, Issues, Permissions, Projects, Roles, Screens,
-    SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
+    Agile, ApiSpec, Catalog, Directory, FieldSet, Filters, Issues, Permissions, Projects, Roles,
+    Screens, SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
 };
 use crate::api::datacenter::routes::{self, Module, Route};
 use crate::api::http::HttpClient;
 use crate::api::model::*;
 use crate::api::normalize::{self, FieldMap};
 use crate::api::wire;
-use crate::api::{directory, filter, permissions, roles, screens, Deployment, Markup};
+use crate::api::{catalog, directory, filter, permissions, roles, screens, Deployment, Markup};
 use crate::error::{JiredError, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -263,6 +263,41 @@ impl Rest {
             start += n;
         }
         Ok(out)
+    }
+
+    /// Every item of a listing that pages by offset and answers with
+    /// `values`, as Cloud's `…/search` routes and Data Center's `createmeta`
+    /// do.
+    ///
+    /// It ends on `isLast`, or on reaching `total` where a server gives no
+    /// `isLast`, and on an empty page whatever either says: a server that
+    /// clamps the page size answers short pages, and only an empty one means
+    /// it has nothing more.
+    pub(crate) async fn every_value(
+        &self,
+        route: &Route,
+        args: &[(&str, &str)],
+    ) -> Result<Vec<Value>> {
+        let mut out: Vec<Value> = Vec::new();
+        loop {
+            let start = out.len().to_string();
+            let v = self
+                .get(route, args, &[("startAt", &start), ("maxResults", "100")])
+                .await?;
+            let page = catalog::items(&v);
+            let n = page.len();
+            out.extend(page);
+            let last = match v.get("isLast").and_then(Value::as_bool) {
+                Some(last) => last,
+                None => v
+                    .get("total")
+                    .and_then(Value::as_u64)
+                    .is_none_or(|total| out.len() as u64 >= total),
+            };
+            if n == 0 || last {
+                return Ok(out);
+            }
+        }
     }
 
     /// Ask for the pages an issue payload left out.
@@ -1934,6 +1969,79 @@ impl Screens for Rest {
 }
 
 #[async_trait]
+impl Catalog for Rest {
+    async fn issue_types(&self, project: Option<&str>) -> Result<Vec<IssueType>> {
+        let items = match (self.deployment, project) {
+            (_, None) => catalog::items(&self.get(&routes::ISSUE_TYPES, &[], &[]).await?),
+            // What the project's create screen offers: the types its scheme
+            // holds and this account may create, which is the question
+            // `create --type` raises.
+            (Deployment::DataCenter, Some(p)) => {
+                self.every_value(&routes::CREATE_META_TYPES, &[("projectIdOrKey", p)])
+                    .await?
+            }
+            // Cloud's route takes the project's id and nothing else.
+            (Deployment::Cloud, Some(p)) => {
+                let id = self.project(p).await?.id;
+                let url = crate::api::cloud::PROJECT_ISSUE_TYPES.url(
+                    self.api(),
+                    &[],
+                    &[("projectId", &id)],
+                );
+                catalog::items(&self.http.get_json(&url).await?)
+            }
+        };
+        Ok(catalog::issue_types_from(&items))
+    }
+
+    async fn statuses(&self, project: Option<&str>) -> Result<StatusListing> {
+        if let Some(p) = project {
+            let v = self
+                .get(&routes::PROJECT_STATUSES, &[("projectIdOrKey", p)], &[])
+                .await?;
+            return Ok(catalog::project_statuses_from(&v));
+        }
+        let items = match self.deployment {
+            Deployment::DataCenter => catalog::items(&self.get(&routes::STATUSES, &[], &[]).await?),
+            Deployment::Cloud => {
+                self.every_value(&crate::api::cloud::STATUS_SEARCH, &[])
+                    .await?
+            }
+        };
+        Ok(StatusListing {
+            statuses: catalog::statuses_from(&items),
+            by_issue_type: None,
+        })
+    }
+
+    async fn priorities(&self) -> Result<Vec<Priority>> {
+        let items = match self.deployment {
+            Deployment::DataCenter => {
+                catalog::items(&self.get(&routes::PRIORITIES, &[], &[]).await?)
+            }
+            Deployment::Cloud => {
+                self.every_value(&crate::api::cloud::PRIORITY_SEARCH, &[])
+                    .await?
+            }
+        };
+        Ok(catalog::priorities_from(&items))
+    }
+
+    async fn resolutions(&self) -> Result<Vec<Resolution>> {
+        let items = match self.deployment {
+            Deployment::DataCenter => {
+                catalog::items(&self.get(&routes::RESOLUTIONS, &[], &[]).await?)
+            }
+            Deployment::Cloud => {
+                self.every_value(&crate::api::cloud::RESOLUTION_SEARCH, &[])
+                    .await?
+            }
+        };
+        Ok(catalog::resolutions_from(&items))
+    }
+}
+
+#[async_trait]
 impl Directory for Rest {
     /// A user who does not exist is an answer, not an error: the 404 says so.
     async fn user(&self, id: &str) -> Result<Option<DirectoryUser>> {
@@ -2607,5 +2715,108 @@ mod tests {
         }
         let cloud = Rest::new(loopback::client("http://127.0.0.1:9", Deployment::Cloud));
         assert_eq!(cloud.web_access(true).await.unwrap(), None);
+    }
+
+    /// The query a request was sent with, as name → value.
+    fn query_of(path: &str) -> std::collections::BTreeMap<String, String> {
+        path.split_once('?')
+            .map(|(_, q)| q)
+            .unwrap_or_default()
+            .split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    /// Cloud's per-project issue types are asked for by the project's id,
+    /// which a KEY has to be looked up for first.
+    #[tokio::test]
+    async fn cloud_issue_types_for_a_project_go_by_its_id() {
+        let (url, seen) = loopback::serve(|r| {
+            Reply::Json(
+                200,
+                match r.path.split('?').next().unwrap() {
+                    "/rest/api/3/project/PROJ" => {
+                        json!({"id": "10000", "key": "PROJ", "name": "Platform"})
+                    }
+                    "/rest/api/3/issuetype/project" => {
+                        json!([{"id": "10001", "name": "Task", "hierarchyLevel": 0}])
+                    }
+                    other => panic!("unexpected {other}"),
+                },
+            )
+        });
+        let rest = Rest::new(loopback::client(&url, Deployment::Cloud));
+        let types = rest.issue_types(Some("PROJ")).await.unwrap();
+        assert_eq!(types[0].name, "Task");
+        let paths: Vec<String> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| r.path.clone())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "/rest/api/3/project/PROJ",
+                "/rest/api/3/issuetype/project?projectId=10000"
+            ]
+        );
+    }
+
+    /// A paged listing is read until `isLast`, a page at a time, however
+    /// short the server cuts each page.
+    #[tokio::test]
+    async fn a_values_listing_is_read_to_its_last_page() {
+        let (url, seen) = loopback::serve(|r| {
+            let start: usize = query_of(&r.path)["startAt"].parse().unwrap();
+            let page: Vec<_> = (start..(start + 2).min(5))
+                .map(|n| json!({"id": n.to_string(), "name": format!("P{n}")}))
+                .collect();
+            Reply::Json(
+                200,
+                json!({"startAt": start, "total": 5, "isLast": start + 2 >= 5, "values": page}),
+            )
+        });
+        let rest = Rest::new(loopback::client(&url, Deployment::Cloud));
+        let all = rest.priorities().await.unwrap();
+        assert_eq!(
+            all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            ["P0", "P1", "P2", "P3", "P4"],
+            "the server's order"
+        );
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        assert!(seen
+            .iter()
+            .all(|r| r.path.starts_with("/rest/api/3/priority/search?")));
+    }
+
+    /// Data Center answers the instance-wide listings with one bare array,
+    /// and a project's statuses grouped by issue type.
+    #[tokio::test]
+    async fn data_center_reads_the_listings_unpaged() {
+        let (url, seen) = loopback::serve(|r| {
+            let open = json!({"id": "1", "name": "Open", "statusCategory": {"key": "new"}});
+            Reply::Json(
+                200,
+                match r.path.as_str() {
+                    "/rest/api/2/status" => json!([open]),
+                    "/rest/api/2/project/DC/statuses" => {
+                        json!([{"id": "3", "name": "Task", "statuses": [open]}])
+                    }
+                    "/rest/api/2/resolution" => json!([{"id": "1", "name": "Fixed"}]),
+                    other => panic!("unexpected {other}"),
+                },
+            )
+        });
+        let rest = Rest::new(loopback::client(&url, Deployment::DataCenter));
+        let all = rest.statuses(None).await.unwrap();
+        assert_eq!(all.statuses[0].category.as_deref(), Some("new"));
+        assert_eq!(all.by_issue_type, None);
+        let dc = rest.statuses(Some("DC")).await.unwrap();
+        assert_eq!(dc.by_issue_type.unwrap()["Task"], ["1"]);
+        assert_eq!(rest.resolutions().await.unwrap()[0].default, None);
+        assert_eq!(seen.lock().unwrap().len(), 3);
     }
 }
