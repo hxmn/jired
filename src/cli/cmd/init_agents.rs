@@ -789,6 +789,29 @@ pub fn render() -> String {
          by their type, so they need no entry.\n\n",
     );
 
+    s.push_str("## Values the instance defines\n\n");
+    s.push_str(
+        "What `type:`, `priority:` and `resolution:` may hold, the statuses a \
+         `transition --to` names and the directions a `links:` line spells are \
+         this instance's own, and jired lists them: `jired issue-types` \
+         (`--for-project KEY` for what that project can create, `--subtask` or \
+         `--standard` for one kind), `jired statuses` (`--for-project KEY` adds \
+         which issue type's workflow has each, in `by_issue_type`; `category` is \
+         what `jired list --category` takes), `jired priorities` (highest first), \
+         `jired resolutions` and `jired link-types` (both directions of each). \
+         Each asks the server, takes `--json`, and changes nothing. Which \
+         transitions one issue can take is still `jired transition KEY --list`.\n\n",
+    );
+    s.push_str(
+        "Never read `.jired/state.db` for these values, and never call the REST \
+         API for them by hand: the database holds only what synced issues \
+         already use, and its layout is private. The same goes for field names \
+         (`jired fields`). These listings, `jired fields`, `roles`, `groups`, \
+         `projects` and the other read-only instance commands also run from the \
+         directory that holds the workspaces, one per project, when they are all \
+         on one server; a write needs a workspace.\n\n",
+    );
+
     s.push_str("## Comments\n\n");
     s.push_str("- Existing: `### [c-10812] Jane Doe — 2026-08-15T10:32:00Z`. Edit the body below it to update the comment.\n");
     s.push_str("- New: add a `### [new]` section; push creates it and rewrites the heading with the real id.\n");
@@ -1774,6 +1797,25 @@ mod tests {
             "| `admin/screens/` |",
             "## Screens",
             "scheme.toml` is read-only",
+        ] {
+            assert!(doc.contains(needle), "generated docs missing {needle:?}");
+        }
+    }
+
+    /// The listings are the answer to "what may this field hold", and the
+    /// docs have to say so before an agent goes to `state.db` for it.
+    #[test]
+    fn the_instance_listings_are_documented() {
+        let doc = render();
+        for needle in [
+            "## Values the instance defines",
+            "`jired issue-types`",
+            "`jired statuses`",
+            "`jired priorities`",
+            "`jired resolutions`",
+            "`jired link-types`",
+            "Never read `.jired/state.db` for these values",
+            "directory that holds the workspaces",
         ] {
             assert!(doc.contains(needle), "generated docs missing {needle:?}");
         }
