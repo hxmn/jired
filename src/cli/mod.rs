@@ -267,11 +267,15 @@ pub enum Command {
     Init(cmd::init::InitArgs),
     /// Write the agent instructions and the read-only command permissions
     InitAgents(cmd::init_agents::InitAgentsArgs),
+    /// List the instance's issue types
+    IssueTypes(cmd::catalog::IssueTypesArgs),
     /// Put a label on issues, or take one off
     #[command(subcommand)]
     Label(cmd::label::LabelCmd),
     /// Link an issue to another, or to a web page
     Link(cmd::link::LinkArgs),
+    /// List the instance's issue link types and their directions
+    LinkTypes(cmd::catalog::LinkTypesArgs),
     /// Which issues in this workspace match, without asking the server
     List(cmd::list_issues::ListArgs),
     /// Show what changed, newest first — the whole workspace, or one issue
@@ -287,6 +291,8 @@ pub enum Command {
     PermissionScheme(cmd::permission_scheme::PermissionSchemeCmd),
     /// List the instance's permission schemes
     PermissionSchemes(cmd::permission_scheme::PermissionSchemesArgs),
+    /// List the instance's priorities, highest first
+    Priorities(cmd::catalog::PrioritiesArgs),
     /// List projects
     Projects(cmd::list::ProjectsArgs),
     /// Fetch and merge remote changes into the working copy
@@ -303,6 +309,8 @@ pub enum Command {
     Report(cmd::report::ReportCmd),
     /// Drop local changes and go back to the last sync
     Reset(cmd::reset::ResetArgs),
+    /// List the instance's resolutions
+    Resolutions(cmd::catalog::ResolutionsArgs),
     /// Resolve recorded conflicts
     Resolve(cmd::resolve::ResolveArgs),
     /// Work with the instance's project roles: create, edit, delete
@@ -323,6 +331,8 @@ pub enum Command {
     Sprint(cmd::sprint::SprintCmd),
     /// List sprints
     Sprints(cmd::list::SprintsArgs),
+    /// List the instance's workflow statuses
+    Statuses(cmd::catalog::StatusesArgs),
     /// One-screen overview of the workspace
     #[command(visible_alias = "st")]
     Status(cmd::status::StatusArgs),
@@ -402,18 +412,23 @@ fn prints_its_answer(command: &Command) -> bool {
         | Command::Fields(_)
         | Command::Filters(_)
         | Command::Groups(_)
+        | Command::IssueTypes(_)
+        | Command::LinkTypes(_)
         | Command::List(_)
         | Command::Log(_)
         | Command::PermissionSchemes(_)
+        | Command::Priorities(_)
         | Command::Projects(_)
         | Command::Releases(_)
         | Command::Report(_)
+        | Command::Resolutions(_)
         | Command::Roles(_)
         | Command::Schema(_)
         | Command::Search(_)
         | Command::Show(_)
         | Command::Sprints(_)
         | Command::Status(_)
+        | Command::Statuses(_)
         | Command::Users(_)
         | Command::Version(_)
         | Command::Whoami(_) => true,
@@ -451,8 +466,10 @@ fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
         Command::Groups(a) => cmd::group::run_list(g, a, out),
         Command::Init(a) => cmd::init::run(g, a, out),
         Command::InitAgents(a) => cmd::init_agents::run(g, a, out),
+        Command::IssueTypes(a) => cmd::catalog::run_issue_types(g, a, out),
         Command::Label(a) => cmd::label::run(g, a, out),
         Command::Link(a) => cmd::link::run_link(g, a, out),
+        Command::LinkTypes(a) => cmd::catalog::run_link_types(g, a, out),
         Command::List(a) => cmd::list_issues::run(g, a, out),
         Command::Log(a) => cmd::log::run(g, a, out),
         Command::Logwork(a) => cmd::logwork::run(g, a, out),
@@ -460,6 +477,7 @@ fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
         Command::Parent(a) => cmd::parent::run(g, a, out),
         Command::PermissionScheme(a) => cmd::permission_scheme::run(g, a, out),
         Command::PermissionSchemes(a) => cmd::permission_scheme::run_list(g, a, out),
+        Command::Priorities(a) => cmd::catalog::run_priorities(g, a, out),
         Command::Projects(a) => cmd::list::run_projects(g, a, out),
         Command::Pull(a) => cmd::pull::run(g, a, out),
         Command::Push(a) => cmd::push::run(g, a, out),
@@ -467,6 +485,7 @@ fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
         Command::Releases(a) => cmd::release::run_list(g, a, out),
         Command::Report(a) => cmd::report::run(g, a, out),
         Command::Reset(a) => cmd::reset::run(g, a, out),
+        Command::Resolutions(a) => cmd::catalog::run_resolutions(g, a, out),
         Command::Resolve(a) => cmd::resolve::run(g, a, out),
         Command::Role(a) => cmd::role::run(g, a, out),
         Command::Roles(a) => cmd::role::run_list(g, a, out),
@@ -477,6 +496,7 @@ fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
         Command::Sprint(a) => cmd::sprint::run(g, a, out),
         Command::Sprints(a) => cmd::list::run_sprints(g, a, out),
         Command::Status(a) => cmd::status::run(g, a, out),
+        Command::Statuses(a) => cmd::catalog::run_statuses(g, a, out),
         Command::Transition(a) => cmd::transition::run(g, a, out),
         Command::Unlink(a) => cmd::link::run_unlink(g, a, out),
         Command::User(a) => cmd::user::run(g, a, out),

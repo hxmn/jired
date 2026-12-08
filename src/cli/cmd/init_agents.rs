@@ -166,6 +166,26 @@ pub const READ_ONLY: &[ReadOnly] = &[
         "names this instance's fields out of the cached definitions",
     ),
     ro(
+        &["jired", "issue-types"],
+        "lists the issue types `type:` and `create --type` take",
+    ),
+    ro(
+        &["jired", "statuses"],
+        "lists the workflow statuses `transition --to` names, with their category",
+    ),
+    ro(
+        &["jired", "priorities"],
+        "lists the priorities `priority:` takes, highest first",
+    ),
+    ro(
+        &["jired", "resolutions"],
+        "lists the resolutions `resolution:` takes",
+    ),
+    ro(
+        &["jired", "link-types"],
+        "lists the link types and the directions a `links:` line takes",
+    ),
+    ro(
         &["jired", "permission-schemes"],
         "lists the instance's permission schemes, marking the project's",
     ),

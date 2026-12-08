@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/statuses/1",
+  "title": "jired statuses result",
+  "description": "The instance's statuses, or the ones a project's workflows use",
+  "type": "object",
+  "required": [
+    "schema",
+    "query",
+    "project",
+    "statuses",
+    "by_issue_type"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/statuses/1"
+    },
+    "query": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The TEXT the listing was narrowed by, if any"
+    },
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The project of --for-project; null for the whole instance"
+    },
+    "statuses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/status"
+      }
+    },
+    "by_issue_type": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "With --for-project: each issue type's name and the ids of the listed statuses its workflow uses",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "status": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "category"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "What `transition --to` and `list --status` take"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "new, indeterminate or done, as `list --category` takes them; undefined for a status with none"
+        }
+      }
+    }
+  }
+}

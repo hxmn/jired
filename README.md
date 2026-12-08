@@ -392,6 +392,18 @@ for that field. A value that could not be simplified is shown as raw JSON and se
 back unchanged — leave it alone unless you know the field. Deleting an entry clears
 that field.
 
+The values `type:`, `priority:` and `resolution:` take, the statuses a
+`transition --to` names and the link directions are the instance's own, and
+`jired issue-types`, `jired priorities`, `jired resolutions`, `jired statuses`
+and `jired link-types` list them — `--for-project KEY` for what one project can
+use:
+
+```sh
+jired issue-types --for-project PROJ          # what `create --type` accepts there
+jired statuses --for-project PROJ             # and which type's workflow has each
+jired priorities                              # highest first
+```
+
 `jired fields` says what those ids are called on this instance, and
 `jired fields --custom` narrows it to the ones this Jira added. A key under
 `custom:` is any field id the server knows, including a system one jired does not
@@ -589,6 +601,7 @@ the filename you were just editing instead of retyping the key.
 | `list [--summary-contains T] [--label L] [--status S…] [--not-status S…] [--category new\|indeterminate\|done] [--sprint S] [--assignee U] [--issue-type T]` | the same question asked of the working copy, offline; `--status` repeats to mean "any of", `--category` is Jira's own three-way reading of any workflow ("not finished yet" is `--not-status Done` on one instance and three flags on the next), `--issue-type` matches the whole name and not a substring; prints key, status and summary, or the fields `--columns key,type,assignee` names, or keys alone with `--keys`, for piping |
 | `show ISSUE… [--raw\|--path\|--section S,…]` | everything the workspace knows about an issue, several at once; `--raw` is the server's own payload, unset fields included; `--path` prints just the file, whose number is zero-padded (`TSK-0710. …`); `--section description,comments` prints only those parts, as the file has them |
 | `fields [TEXT] [--custom]` | what this instance calls its fields, so `customfield_10015` has a name |
+| `issue-types` / `statuses` / `priorities` / `resolutions` / `link-types` | what this instance lets `type:`, `status:`, `priority:`, `resolution:` and `links:` hold, asked of the server; `--for-project KEY` narrows `issue-types` to what the project can create and `statuses` to what its workflows use, with which issue type uses each; `issue-types --subtask\|--standard`; a `TEXT` narrows `issue-types`, `statuses` and `link-types` by name or id |
 | `users [TEXT]` | the people this workspace knows, one per account id under their newest name, with the `@[Name](id)` mention to paste |
 | `resolve` | list and clear recorded conflicts — see above |
 | `reset [ISSUES…]` | drop local changes and put the files back to the last sync; lists what would go and asks first, `-n/--dry-run` just lists, `--include-new` also deletes locally created issues |

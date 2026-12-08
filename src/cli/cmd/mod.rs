@@ -2,6 +2,7 @@
 
 pub mod assign;
 pub mod attach;
+pub mod catalog;
 pub mod clean;
 pub mod comment;
 pub mod completion;

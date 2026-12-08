@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/link-types/1",
+  "title": "jired link-types result",
+  "description": "The instance's issue link types and the words each direction reads as",
+  "type": "object",
+  "required": [
+    "schema",
+    "query",
+    "link_types"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/link-types/1"
+    },
+    "query": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The TEXT the listing was narrowed by, if any"
+    },
+    "link_types": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link_type"
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "link_type": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "outward",
+        "inward"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "outward": {
+          "type": "string",
+          "description": "How the link reads one way — `blocks` — and a DIRECTION `jired link` and a `links:` line take"
+        },
+        "inward": {
+          "type": "string",
+          "description": "How it reads the other way — `is blocked by` — also a DIRECTION"
+        }
+      }
+    }
+  }
+}

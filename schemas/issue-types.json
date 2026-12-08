@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/issue-types/1",
+  "title": "jired issue-types result",
+  "description": "The instance's issue types, or the ones a project can create",
+  "type": "object",
+  "required": [
+    "schema",
+    "query",
+    "project",
+    "issue_types"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/issue-types/1"
+    },
+    "query": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The TEXT the listing was narrowed by, if any"
+    },
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The project of --for-project; null for the whole instance"
+    },
+    "issue_types": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue_type"
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "issue_type": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "subtask",
+        "hierarchy_level",
+        "scope_project",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "What `type:` and `create --type` take"
+        },
+        "subtask": {
+          "type": "boolean"
+        },
+        "hierarchy_level": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Cloud's level: 1 epic, 0 standard, -1 sub-task; null on Data Center"
+        },
+        "scope_project": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id of the team-managed project a Cloud type belongs to; null for a type any project may use"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

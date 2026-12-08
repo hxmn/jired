@@ -1914,6 +1914,47 @@ across instances and the only one nobody can read; finding out what
 the name or the id, `--custom` narrows to the instance's own.
 JSON: `{"schema":"jired/fields/1","count":42,"fields":[{"id","name","custom","schema_type","items"}]}`.
 
+### `jired issue-types [TEXT] [--subtask | --standard] [--for-project KEY]` · `jired statuses [TEXT] [--for-project KEY]` · `jired priorities` · `jired resolutions` · `jired link-types [TEXT]`
+What the instance lets the built-in fields hold: the values of `type:`,
+`priority:` and `resolution:`, what `transition --to` and `list --status` name,
+and the directions a `links:` line and `jired link` take. Always asked of the
+server, as `roles` and `projects` are; nothing is cached. The way to find them
+before was the distinct values in `state.db`, which shows only what synced
+issues already use. `TEXT` keeps what contains it in the name or the id
+(`link-types` also either direction), ignoring case.
+
+| Command | Data Center | Cloud |
+|---|---|---|
+| `issue-types` | `GET issuetype` | `GET issuetype` |
+| `issue-types --for-project KEY` | `GET issue/createmeta/KEY/issuetypes`, every page | `GET project/KEY` for its id, then `GET issuetype/project?projectId=ID` |
+| `statuses` | `GET status` | `GET statuses/search`, every page |
+| `statuses --for-project KEY` | `GET project/KEY/statuses` | the same |
+| `priorities` | `GET priority` | `GET priority/search`, every page |
+| `resolutions` | `GET resolution` | `GET resolution/search`, every page |
+| `link-types` | `GET issueLinkType` | the same |
+
+`--for-project` is spelled as on `boards`, since `--project` is the global flag,
+and has no default: these are questions about the instance, and the project is
+asked about only when named. With it, `issue-types` is what the project can
+create — the question `create --type` raises — and `statuses` lists each
+status its workflows use once, with `by_issue_type` naming which type's
+workflow has which; a `TEXT` narrows the map to what is listed and drops a type
+left with nothing. A project the server does not have is exit 2.
+`--subtask` and `--standard` keep one kind of issue type; both is exit 2.
+Issue types, statuses and link types are sorted by name; priorities and
+resolutions keep the server's order, which for priorities is the ranking.
+A status's `category` is `new`, `indeterminate` or `done` — the keys
+`list --category` takes, Cloud's `TODO`/`IN_PROGRESS`/`DONE` read as them —
+or `undefined`.
+JSON:
+`{"schema":"jired/issue-types/1","query":TEXT|null,"project":KEY|null,"issue_types":[{"id","name","subtask","hierarchy_level"|null,"scope_project"|null,"description"|null}]}`
+(`hierarchy_level` and `scope_project`, a team-managed project's id, are Cloud's),
+`{"schema":"jired/statuses/1","query":TEXT|null,"project":KEY|null,"statuses":[{"id","name","category"}],"by_issue_type":{TYPE:[STATUS_ID]}|null}`,
+`{"schema":"jired/priorities/1","priorities":[{"id","name","description"|null}]}`,
+`{"schema":"jired/resolutions/1","resolutions":[{"id","name","description"|null,"default"|null}]}`
+(`default` is Cloud's), and
+`{"schema":"jired/link-types/1","query":TEXT|null,"link_types":[{"id","name","outward","inward"}]}`.
+
 ### `jired users [TEXT]`
 The people this workspace knows and the mention that names each, offline: the
 assignees, reporters, comment and worklog authors in the snapshots, and every

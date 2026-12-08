@@ -85,17 +85,29 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     ),
     ("init", include_str!("../../../schemas/init.json")),
     (
+        "issue-types",
+        include_str!("../../../schemas/issue-types.json"),
+    ),
+    (
         "init-agents",
         include_str!("../../../schemas/init-agents.json"),
     ),
     ("label", include_str!("../../../schemas/label.json")),
     ("link", include_str!("../../../schemas/link.json")),
+    (
+        "link-types",
+        include_str!("../../../schemas/link-types.json"),
+    ),
     ("list", include_str!("../../../schemas/list.json")),
     ("log", include_str!("../../../schemas/log.json")),
     ("log-field", include_str!("../../../schemas/log-field.json")),
     ("logwork", include_str!("../../../schemas/logwork.json")),
     ("open", include_str!("../../../schemas/open.json")),
     ("parent", include_str!("../../../schemas/parent.json")),
+    (
+        "priorities",
+        include_str!("../../../schemas/priorities.json"),
+    ),
     ("projects", include_str!("../../../schemas/projects.json")),
     (
         "permission-scheme",
@@ -145,6 +157,10 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     ),
     ("releases", include_str!("../../../schemas/releases.json")),
     ("reset", include_str!("../../../schemas/reset.json")),
+    (
+        "resolutions",
+        include_str!("../../../schemas/resolutions.json"),
+    ),
     ("resolve", include_str!("../../../schemas/resolve.json")),
     (
         "role-create",
@@ -186,6 +202,7 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     ("show", include_str!("../../../schemas/show.json")),
     ("sprints", include_str!("../../../schemas/sprints.json")),
     ("status", include_str!("../../../schemas/status.json")),
+    ("statuses", include_str!("../../../schemas/statuses.json")),
     (
         "transition",
         include_str!("../../../schemas/transition.json"),

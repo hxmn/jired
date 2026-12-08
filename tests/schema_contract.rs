@@ -295,6 +295,13 @@ fn command_output_matches_its_published_schema() {
         vec!["filter", "share", "id:10500", "--add", "authenticated"],
         vec!["filter", "run", "id:10500"],
         vec!["filter", "delete", "id:10500"],
+        vec!["issue-types"],
+        vec!["issue-types", "--for-project", "PROJ"],
+        vec!["statuses"],
+        vec!["statuses", "--for-project", "PROJ"],
+        vec!["priorities"],
+        vec!["resolutions"],
+        vec!["link-types"],
         // A warning parked beside the payload's own: `status` lists objects,
         // and a parked string among them broke its schema.
         vec!["status", "--insecure"],
@@ -347,6 +354,10 @@ fn data_center_output_matches_its_published_schema() {
             "group:jira-users",
         ],
         vec!["filter", "share", "Bugs", "--remove", "group:jira-users"],
+        vec!["issue-types", "--for-project", "DC"],
+        vec!["statuses", "--for-project", "DC"],
+        vec!["priorities"],
+        vec!["resolutions"],
     ] {
         let Some(doc) = ws.run(&args) else {
             panic!("`jired {}` produced no JSON", args.join(" "));

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/resolutions/1",
+  "title": "jired resolutions result",
+  "description": "The instance's resolutions",
+  "type": "object",
+  "required": [
+    "schema",
+    "resolutions"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/resolutions/1"
+    },
+    "resolutions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/resolution"
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "resolution": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description",
+        "default"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "What `resolution:` takes"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether Cloud sets this one when a transition names none; null on Data Center"
+        }
+      }
+    }
+  }
+}
