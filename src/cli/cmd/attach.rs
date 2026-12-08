@@ -19,6 +19,8 @@ pub struct AttachArgs {
     /// Upload immediately instead of leaving the files staged
     #[arg(long)]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
     /// Show the API calls a push would make, send nothing, and leave the
     /// files as they were
     #[arg(long)]
@@ -118,7 +120,8 @@ pub fn run(g: &GlobalArgs, args: &AttachArgs, out: Out) -> Result<ExitCode> {
     }
 
     let pushed = if args.push || args.dry_run {
-        let report = crate::cli::cmd::edit::push_one(&mut ctx, &key, args.dry_run);
+        let report =
+            crate::cli::cmd::edit::push_one(&mut ctx, &key, args.dry_run, args.notify.no_notify);
         // The copies existed only for the dry run to plan the uploads from;
         // left in the folder, the next plain `push` uploaded them.
         if args.dry_run {

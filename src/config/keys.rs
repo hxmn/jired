@@ -215,6 +215,17 @@ pub const KEYS: &[KeyDef] = &[
         doc: "Refuse to upload attachments larger than this size (bytes)",
     },
     KeyDef {
+        key: "push.notify",
+        env: "JIRED_PUSH_NOTIFY",
+        flag: None,
+        sensitivity: Sensitivity::Plain,
+        ask: false,
+        kind: Kind::Bool,
+        doc: "Let Jira e-mail watchers about field edits a push sends (default \
+              true); false sends every `PUT /issue` as `--no-notify` would, and \
+              needs Administer Projects or Administer Jira",
+    },
+    KeyDef {
         key: "children.done_transition",
         env: "JIRED_CHILDREN_DONE_TRANSITION",
         flag: None,

@@ -1309,6 +1309,148 @@ fn dry_run_shows_the_exact_calls_and_sends_nothing() {
     assert_eq!(status["dirty"].as_array().unwrap().len(), 1);
 }
 
+/// The account administers the fixture's project, so Jira would take a
+/// `notifyUsers=false` from it.
+fn administer_project(ws: &Ws) {
+    std::fs::write(
+        ws.fixtures.join("mypermissions.json"),
+        r#"{"permissions": {"ADMINISTER_PROJECTS": {"key": "ADMINISTER_PROJECTS",
+            "havePermission": true}}}"#,
+    )
+    .unwrap();
+}
+
+/// A backfill across hundreds of closed issues mailed everybody about each
+/// one. `--no-notify` puts `notifyUsers=false` on every `PUT /issue` — the
+/// fields and the description alike — and on nothing else, since no other
+/// route takes it.
+#[test]
+fn no_notify_sends_issue_edits_quietly_and_shows_it_in_the_plan() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+    administer_project(&ws);
+
+    let text = ws
+        .read(ISSUE_FILE)
+        .replace("- backend\n", "- backend\n- sso\n")
+        .replace("## Description\n", "## Description\n\nQuietly reworded.\n");
+    ws.write(ISSUE_FILE, &text);
+    ws.json(&["comment", "PROJ-142", "-m", "Still mails the watchers."]);
+
+    let plan = ws.json(&["push", "--no-notify", "--dry-run"]);
+    let ops = plan["results"][0]["ops"].as_array().unwrap();
+    let path = |kind: &str| {
+        ops.iter()
+            .find(|o| o["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} in {plan}"))["request"]["path"]
+            .clone()
+    };
+    assert_eq!(path("update_fields"), "/issue/{key}?notifyUsers=false");
+    assert_eq!(path("update_description"), "/issue/{key}?notifyUsers=false");
+    assert_eq!(path("create_comment"), "/issue/{key}/comment");
+
+    let (report, calls) = journaled(&ws, &["push", "--no-notify"]);
+    assert_eq!(report["results"][0]["ok"], true, "{report}");
+    let sent = writes(&calls);
+    assert_eq!(
+        sent.iter()
+            .filter(|w| w.starts_with("PUT /issue/PROJ-142"))
+            .collect::<Vec<_>>(),
+        [
+            "PUT /issue/PROJ-142?notifyUsers=false",
+            "PUT /issue/PROJ-142?notifyUsers=false"
+        ],
+        "{sent:?}"
+    );
+    assert!(
+        sent.contains(&"POST /issue/PROJ-142/comment".to_string()),
+        "{sent:?}"
+    );
+    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+}
+
+/// An account that administers neither the project nor Jira cannot silence
+/// an edit, and a server that ignored the parameter would mail everybody
+/// anyway. The issue fails before its first call — the comment staged beside
+/// the edit does not go either — and the error names the permission.
+#[test]
+fn no_notify_without_project_admin_sends_nothing_for_the_issue() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+
+    let text = ws
+        .read(ISSUE_FILE)
+        .replace("summary: Fix login flow", "summary: Renamed quietly");
+    ws.write(ISSUE_FILE, &text);
+    ws.json(&["comment", "PROJ-142", "-m", "Not sent either."]);
+
+    let plan = ws.json_code(&["push", "--no-notify", "--dry-run"], 3);
+    assert_eq!(plan["results"][0]["ok"], false, "{plan}");
+
+    let journal = ws.path().join("calls.jsonl");
+    let out = ws
+        .cmd(&["push", "--no-notify", "--json"])
+        .env("JIRED_FIXTURE_JOURNAL", &journal)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3), "a missing permission is exit 3");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let result = &report["results"][0];
+    assert_eq!(result["key"], "PROJ-142");
+    assert_eq!(result["error_kind"], "auth");
+    let error = result["error"].as_str().unwrap();
+    assert!(error.contains("Administer Projects in PROJ"), "{error}");
+    let calls: Vec<Value> = std::fs::read_to_string(&journal)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    assert!(writes(&calls).is_empty(), "{calls:?}");
+    assert_eq!(ws.json(&["status"])["dirty"].as_array().unwrap().len(), 1);
+}
+
+/// `push.notify = false` is the workspace that always wants it, and a
+/// command that pushes what it staged honours it as `push` does; so does
+/// its own `--no-notify`.
+#[test]
+fn push_notify_false_and_a_staging_commands_flag_quieten_its_push() {
+    let ws = Ws::new();
+    ws.init();
+    ws.json(&["pull"]);
+    administer_project(&ws);
+
+    let (_, calls) = journaled(
+        &ws,
+        &[
+            "label",
+            "add",
+            "quiet-one",
+            "PROJ-142",
+            "--push",
+            "--no-notify",
+        ],
+    );
+    assert_eq!(
+        writes(&calls),
+        ["PUT /issue/PROJ-142?notifyUsers=false"],
+        "{calls:?}"
+    );
+
+    ws.json(&["config", "set", "push.notify", "false"]);
+    let (_, calls) = journaled(&ws, &["label", "add", "quiet-two", "PROJ-142", "--push"]);
+    assert_eq!(
+        writes(&calls),
+        ["PUT /issue/PROJ-142?notifyUsers=false"],
+        "{calls:?}"
+    );
+
+    ws.json(&["config", "set", "push.notify", "true"]);
+    let (_, calls) = journaled(&ws, &["label", "add", "loud", "PROJ-142", "--push"]);
+    assert_eq!(writes(&calls), ["PUT /issue/PROJ-142"], "{calls:?}");
+}
+
 #[test]
 fn push_applies_a_field_edit_and_leaves_the_workspace_clean() {
     let ws = Ws::new();

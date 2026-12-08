@@ -19,6 +19,24 @@ use crate::tui::catalog::Catalog;
 use crate::tui::edit::{EditScreen, Edits};
 use clap::Args;
 
+/// `--no-notify`, shared by `push` and every command that pushes, so the
+/// promise of what it silences is written once.
+#[derive(Args, Debug, Clone, Default)]
+pub struct NotifyArg {
+    /// Send field edits with notifyUsers=false, so Jira e-mails nobody about
+    /// them; needs Administer Projects or Administer Jira
+    ///
+    /// Only `PUT /issue` takes the parameter: the fields and the description.
+    /// Creating an issue, assigning, transitioning (with the fields a
+    /// transition carries), comments, worklogs, links, attachments, sprint
+    /// moves and moving a sub-task to another parent still notify. Each
+    /// project is asked first; an issue whose project the account does not
+    /// administer fails with nothing sent (exit 3). `push.notify = false`
+    /// makes it the default.
+    #[arg(long)]
+    pub no_notify: bool,
+}
+
 #[derive(Args, Debug, Clone, Default)]
 pub struct EditArgs {
     /// Issue to edit, by key or file name; omit to search for one
@@ -26,6 +44,8 @@ pub struct EditArgs {
     /// Send the change to Jira straight away
     #[arg(long)]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: NotifyArg,
 }
 
 #[derive(serde::Serialize)]
@@ -108,7 +128,7 @@ pub fn run(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     }
 
     let pushed = if args.push && !changed.is_empty() {
-        Some(push_one(&mut ctx, &key, false)?)
+        Some(push_one(&mut ctx, &key, false, args.notify.no_notify)?)
     } else {
         None
     };
@@ -235,22 +255,29 @@ pub fn edit_issue(
     Ok(outcome.relative)
 }
 
-/// Push just this issue, reusing the normal push path.
-pub fn push_one(ctx: &mut Context, key: &str, dry_run: bool) -> Result<PushReport> {
-    push_these(ctx, std::slice::from_ref(&key.to_string()), dry_run)
+/// Push just this issue, reusing the normal push path; `quiet` is
+/// `--no-notify`.
+pub fn push_one(ctx: &mut Context, key: &str, dry_run: bool, quiet: bool) -> Result<PushReport> {
+    push_these(ctx, std::slice::from_ref(&key.to_string()), dry_run, quiet)
 }
 
 /// The same, for a command that staged a change across several issues.
 ///
 /// One call rather than one per issue: the report is then the whole outcome,
 /// and an issue that fails does not hide the ones that went out.
-pub fn push_these(ctx: &mut Context, keys: &[String], dry_run: bool) -> Result<PushReport> {
+pub fn push_these(
+    ctx: &mut Context,
+    keys: &[String],
+    dry_run: bool,
+    quiet: bool,
+) -> Result<PushReport> {
     let args = crate::sync::push::PushOptions {
         issues: keys
             .iter()
             .map(|k| crate::project::naming::key_from_input(k))
             .collect::<crate::error::Result<_>>()?,
         dry_run,
+        quiet,
         ..Default::default()
     };
     crate::sync::push::run(ctx, &args)

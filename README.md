@@ -567,7 +567,7 @@ the filename you were just editing instead of retyping the key.
 |---|---|
 | `fetch [ISSUES…]` | update the local snapshot from the server without touching files; `--jql/--sprint/--board/--updated-since` widen the scope, `--full` ignores the incremental watermark, `--slim` skips changelogs to keep `state.db` small |
 | `pull [ISSUES…]` | fetch and merge into the files, naming each issue it wrote by key and summary with what changed in it; a pull of the whole project also writes [`permission-scheme.toml`](#permission-scheme); `-n/--dry-run` shows what would be written |
-| `push [ISSUES…]` | send staged changes, and the [permission scheme](#permission-scheme)'s grants when no issue is named or the file is; shows the plan and asks first when interactive (`-y` skips), `-n/--dry-run` (alias `--preview`) prints the exact API calls, `--show-body` the description, comment and worklog text as it will be sent, `--refresh-stale` re-fetches and retries the issues the server moved on from, `--verify` reads every pushed issue back and names any field the server does not hold as the file asked (exit 10) |
+| `push [ISSUES…]` | send staged changes, and the [permission scheme](#permission-scheme)'s grants when no issue is named or the file is; shows the plan and asks first when interactive (`-y` skips), `-n/--dry-run` (alias `--preview`) prints the exact API calls, `--show-body` the description, comment and worklog text as it will be sent, `--refresh-stale` re-fetches and retries the issues the server moved on from, `--verify` reads every pushed issue back and names any field the server does not hold as the file asked (exit 10), `--no-notify` sends field edits with `notifyUsers=false` so Jira mails nobody about them (needs Administer Projects or Administer Jira; `push.notify = false` makes it the default) |
 | `diff [ISSUES…]` | `--against base` (default: what `push` would send) or `--against remote` (what `pull` would bring in); `--stat`, `--exit-code` |
 | `status` | dirty, behind, staged, conflicted; `--all` also lists unchanged issues |
 | `edit [ISSUE]` | change an issue on a form; without an issue, pick one from the list — see [The issue picker](#the-issue-picker) |
@@ -892,6 +892,24 @@ checks version names against: a version you just created can go in
 `fix_versions:` straight away, and one that does not exist is refused at plan
 time — exit 2, in `--dry-run`, before anything is sent — rather than as a 400
 halfway through a push.
+
+Backfilling a version across a few hundred closed issues is a few hundred
+e-mails to their watchers, assignees and reporters, unless the edits go out
+quietly:
+
+```sh
+jired set --field fix_versions --value 0.4.0 TSK-101,TSK-102 --push --no-notify
+jired push --no-notify --dry-run      # each PUT /issue ends in ?notifyUsers=false
+```
+
+`--no-notify` works on `push` and on every command that pushes, and
+`push.notify = false` makes it the workspace's default. Jira only honours it from
+an account with Administer Projects in the issue's project, or Administer Jira.
+jired checks that before sending, and an issue it would not honour fails with
+nothing sent (exit 3); the push does not send it with notifications instead. It
+covers field and description edits only, because only `PUT /issue` takes the
+parameter. Creating, assigning, transitioning, comments, worklogs, links,
+attachments and sprint moves still notify.
 
 ### Saved filters
 

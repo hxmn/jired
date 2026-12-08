@@ -195,7 +195,7 @@ pub const MY_PERMISSIONS: Route = Route {
     method: "GET",
     module: Module::Api,
     path: "mypermissions",
-    query: &["permissions"],
+    query: &["permissions", "projectKey"],
 };
 
 /// Which issue type screen scheme a project uses: REST on Cloud, where a

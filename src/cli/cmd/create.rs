@@ -78,6 +78,8 @@ pub struct CreateArgs {
     /// Create it on the server now instead of leaving it staged
     #[arg(long)]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
     /// Show the API calls a push would make, send nothing, and leave the
     /// files as they were
     #[arg(long)]
@@ -142,6 +144,7 @@ pub fn run(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
             issues: vec![key.clone()],
             dry_run: args.dry_run,
             verify: args.verify,
+            quiet: args.notify.no_notify,
             ..Default::default()
         };
         let report = crate::sync::push::run(&mut ctx, &push)?;

@@ -383,6 +383,10 @@ pub struct PushOptions {
     pub resume: bool,
     pub refresh_stale: bool,
     pub verify: bool,
+    /// Send every `PUT /issue` with `notifyUsers=false`: `--no-notify`, or
+    /// `push.notify = false`, which [`run`] folds in. Only that call takes the
+    /// parameter; the rest of a push still notifies.
+    pub quiet: bool,
     pub scheme: FilePush,
     pub roles: FilePush,
     pub screens: FilePush,
@@ -391,6 +395,11 @@ pub struct PushOptions {
 }
 
 pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
+    let quiet = args.quiet || ctx.resolver.get_bool("push.notify")? == Some(false);
+    let args = &PushOptions {
+        quiet,
+        ..args.clone()
+    };
     let engine = Engine::open(ctx)?;
     let client = engine.client(ctx)?;
     if [args.scheme, args.roles, args.screens].contains(&FilePush::Only) {
@@ -574,6 +583,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         moves.into_iter().map(|m| (m.key, m.to_status)).collect();
     report.warnings.extend(move_warnings);
 
+    let mut quiet_edits = QuietEdits::default();
     let mut files = files;
     for listed in engine.state.issues()? {
         if listed.key.starts_with("NEW-") {
@@ -817,6 +827,17 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
                 report.results.push(IssueResult::failed(&row.key, &e));
                 continue;
             }
+            if args.quiet {
+                if let Err(e) = quiet_edits.require(client.as_ref(), &row.key) {
+                    report.results.push(IssueResult::failed(&row.key, &e));
+                    continue;
+                }
+            }
+        }
+        let mut ops = ops;
+        if args.quiet {
+            ops.iter_mut()
+                .for_each(|op| quieten(&op.action, &mut op.request));
         }
 
         if args.dry_run {
@@ -1299,6 +1320,16 @@ fn create_issue(
     for w in &follow_up_warnings {
         ctx.out.warn(w);
     }
+    // The create itself notifies whatever is asked — `POST /issue` takes no
+    // `notifyUsers` — but an edit that follows it is held to the same rule as
+    // any other, and checked before the issue exists rather than after.
+    let mut follow_ups = follow_ups;
+    if args.quiet && follow_ups.iter().any(|f| edits_issue(&f.action)) {
+        QuietEdits::default().require_project(client, temp_key, &project)?;
+        for f in &mut follow_ups {
+            quieten(&f.action, &mut f.request);
+        }
+    }
 
     if args.dry_run {
         let mut ops = vec![OpReport {
@@ -1405,6 +1436,7 @@ fn create_issue(
         file,
         &doc,
         &follow_ups,
+        !args.quiet,
     );
     finished.or_else(|e| {
         Ok((
@@ -1563,6 +1595,7 @@ fn finish_create(
     file: &str,
     doc: &IssueDoc,
     follow_ups: &[FollowUp],
+    notify: bool,
 ) -> Result<(IssueResult, Vec<String>)> {
     let new_key = new_key.to_string();
     let markup = engine.markup();
@@ -1583,7 +1616,7 @@ fn finish_create(
         error: None,
     }];
     for f in follow_ups {
-        match perform(client, &new_key, &f.action) {
+        match perform(client, &new_key, &f.action, notify) {
             Ok(created) => {
                 if let Some(id) = created {
                     record_upload(engine, &new_key, &f.action, &id)?;
@@ -4102,7 +4135,7 @@ fn execute(
             });
             continue;
         }
-        match perform(client, key, &op.action) {
+        match perform(client, key, &op.action, !args.quiet) {
             Ok(created) => {
                 if let Some(id) = created {
                     record_upload(engine, key, &op.action, &id)?;
@@ -4287,15 +4320,81 @@ fn record_created(
     }
 }
 
+/// Whether `action` goes out as `PUT /issue`: the one call that takes
+/// `notifyUsers`.
+fn edits_issue(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::UpdateFields(_) | Action::UpdateDescription(_)
+    )
+}
+
+/// Put `notifyUsers=false` on a planned `PUT /issue`, so the plan shows the
+/// call [`perform`] will make.
+fn quieten(action: &Action, request: &mut Value) {
+    if edits_issue(action) {
+        if let Some(path) = request.get("path").and_then(Value::as_str) {
+            request["path"] = json!(format!("{path}?notifyUsers=false"));
+        }
+    }
+}
+
+/// Which projects the account may edit quietly, asked once per project in a
+/// push.
+#[derive(Default)]
+struct QuietEdits {
+    asked: BTreeMap<String, bool>,
+}
+
+impl QuietEdits {
+    /// Refuse `key`'s quiet edit unless the account may make it. Refused here,
+    /// before the issue's first call, so nothing of it is sent: a server that
+    /// ignored the parameter would mail everybody, and one that refused it
+    /// would do so after the operations planned ahead of the edit had gone.
+    fn require(&mut self, client: &dyn JiraApi, key: &str) -> Result<()> {
+        let project = key.rsplit_once('-').map_or(key, |(p, _)| p).to_string();
+        self.require_project(client, key, &project)
+    }
+
+    fn require_project(&mut self, client: &dyn JiraApi, key: &str, project: &str) -> Result<()> {
+        let may = match self.asked.get(project) {
+            Some(may) => *may,
+            None => {
+                let may = crate::api::block_on(client.may_edit_quietly(project))?;
+                self.asked.insert(project.to_string(), may);
+                may
+            }
+        };
+        if may {
+            return Ok(());
+        }
+        Err(JiredError::auth(format!(
+            "{key}: editing without notifying needs Administer Projects in {project} \
+             or Administer Jira, and this account has neither"
+        ))
+        .with_detail("issue", key.to_string())
+        .with_detail("project", project.to_string())
+        .with_hint(
+            "push without --no-notify (and with push.notify unset) to send the edit \
+             with notifications, or ask a project administrator to push it",
+        ))
+    }
+}
+
 /// Carry out one operation; for one that makes a comment, a worklog or an
 /// attachment, the id the server gave it.
-fn perform(client: &dyn JiraApi, key: &str, action: &Action) -> Result<Option<String>> {
+fn perform(
+    client: &dyn JiraApi,
+    key: &str,
+    action: &Action,
+    notify: bool,
+) -> Result<Option<String>> {
     crate::api::block_on(async {
         let done: Result<()> = match action {
-            Action::UpdateFields(fields) => client.update_fields(key, fields.clone()).await,
+            Action::UpdateFields(fields) => client.update_fields(key, fields.clone(), notify).await,
             Action::UpdateDescription(rich) => {
                 client
-                    .update_fields(key, json!({ "description": rich.to_field_value() }))
+                    .update_fields(key, json!({ "description": rich.to_field_value() }), notify)
                     .await
             }
             Action::SetChecklist { text } => {

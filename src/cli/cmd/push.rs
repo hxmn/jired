@@ -65,6 +65,9 @@ pub struct PushArgs {
     /// afterwards, and names every difference.
     #[arg(long)]
     pub verify: bool,
+
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
 }
 
 impl PushArgs {
@@ -118,6 +121,7 @@ impl PushArgs {
             resume: self.resume,
             refresh_stale: self.refresh_stale,
             verify: self.verify,
+            quiet: self.notify.no_notify,
         }
     }
 }

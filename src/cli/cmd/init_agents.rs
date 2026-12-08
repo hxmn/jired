@@ -934,6 +934,20 @@ pub fn render() -> String {
          conflict and stays refused; `push --force` sends anyway and overwrites \
          it.\n\n",
     );
+    s.push_str(
+        "Jira e-mails an issue's watchers, assignee and reporter about every \
+         edit. For a bulk change nobody needs to hear about — a fix version \
+         backfilled across closed issues — `push --no-notify`, or `--no-notify` \
+         beside `--push` on any command that pushes, sends each field and \
+         description edit as `PUT /issue/{key}?notifyUsers=false`, which \
+         `--dry-run` shows. Only that call takes the parameter: creating, \
+         assigning, transitioning, comments, worklogs, links, attachments and \
+         sprint moves still notify. Jira honours it only for an account with \
+         Administer Projects in the issue's project or Administer Jira; jired \
+         asks first, and an issue it would not honour fails with nothing sent \
+         (exit 3) rather than going out loud. `push.notify = false` makes it the \
+         workspace's default.\n\n",
+    );
 
     s.push_str("## Finding issues\n\n");
     s.push_str(
@@ -2067,6 +2081,7 @@ mod tests {
             "pending_ops",
             "jired push --resume",
             "--refresh-stale",
+            "--no-notify",
         ] {
             assert!(doc.contains(needle), "generated docs missing {needle:?}");
         }

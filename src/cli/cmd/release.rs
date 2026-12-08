@@ -77,6 +77,8 @@ pub struct CreateArgs {
     /// With --issues, send the edits instead of leaving them staged
     #[arg(long, requires = "issues")]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
 
     /// Show what would be done without creating or sending anything
     #[arg(long, short = 'n')]
@@ -123,6 +125,9 @@ pub struct ShipArgs {
     /// Move the issues that are not done to this version before releasing
     #[arg(long = "move-unfixed-to", value_name = "VERSION")]
     pub move_unfixed_to: Option<String>,
+
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
 
     /// Show the API calls without sending them
     #[arg(long, short = 'n')]
@@ -316,7 +321,7 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     } else {
         let keys = changed_keys(&staged);
         if args.push && !keys.is_empty() {
-            let report = push_these(&mut ctx, &keys, false)?;
+            let report = push_these(&mut ctx, &keys, false, args.notify.no_notify)?;
             report_push(&report, out);
             match report.results.iter().all(|r| r.ok) {
                 true => out.say(format!("added it to {} issue(s)", keys.len())),
@@ -589,7 +594,7 @@ fn ship(g: &GlobalArgs, args: &ShipArgs, out: Out) -> Result<ExitCode> {
         })?;
         let changed = changed_keys(&moved);
         if !changed.is_empty() {
-            let report = push_these(&mut ctx, &changed, false)?;
+            let report = push_these(&mut ctx, &changed, false, args.notify.no_notify)?;
             report_push(&report, out);
             if !report.results.iter().all(|r| r.ok) {
                 out.say(format!(

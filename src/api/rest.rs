@@ -416,6 +416,24 @@ impl Users for Rest {
         Ok(permissions::global_permissions_from_json(&v))
     }
 
+    async fn may_edit_quietly(&self, project: &str) -> Result<bool> {
+        let url = match self.deployment {
+            Deployment::DataCenter => {
+                self.url(&routes::MY_PERMISSIONS, &[], &[("projectKey", project)])
+            }
+            Deployment::Cloud => self.url(
+                &crate::api::cloud::MY_PERMISSIONS,
+                &[],
+                &[
+                    ("projectKey", project),
+                    ("permissions", "ADMINISTER,ADMINISTER_PROJECTS"),
+                ],
+            ),
+        };
+        let v = self.http.get_json(&url).await?;
+        Ok(permissions::may_edit_quietly(&v))
+    }
+
     async fn myself(&self) -> Result<Myself> {
         let v = self.get(&routes::MYSELF, &[], &[]).await?;
         let account_id = ["accountId", "name", "key"]
@@ -704,10 +722,14 @@ impl Issues for Rest {
             .unwrap_or_default())
     }
 
-    async fn update_fields(&self, key: &str, fields: Value) -> Result<()> {
+    async fn update_fields(&self, key: &str, fields: Value, notify: bool) -> Result<()> {
+        let query: &[(&str, &str)] = match notify {
+            true => &[],
+            false => &[("notifyUsers", "false")],
+        };
         self.http
             .put_json(
-                &self.url(&routes::EDIT_ISSUE, &[("issueIdOrKey", key)], &[]),
+                &self.url(&routes::EDIT_ISSUE, &[("issueIdOrKey", key)], query),
                 json!({ "fields": fields }),
             )
             .await?;
@@ -761,7 +783,7 @@ impl Issues for Rest {
         // Cloud grew a REST route for this and Data Center never did, so
         // Cloud's is the ordinary field edit every other field takes; the Move
         // wizard `datacenter::client` drives instead is the other half of this.
-        self.update_fields(key, json!({ "parent": { "key": parent } }))
+        self.update_fields(key, json!({ "parent": { "key": parent } }), true)
             .await
     }
 
@@ -2320,6 +2342,58 @@ mod tests {
                 },
             )
         })
+    }
+
+    /// `--no-notify` is a query parameter on the edit and on nothing else, and
+    /// the permission behind it is asked of the issue's project: by name on
+    /// Cloud, which answers only what is named, and whole on Data Center.
+    #[tokio::test]
+    async fn a_quiet_edit_says_so_on_the_wire_and_asks_the_project_first() {
+        for (deployment, prefix, asked) in [
+            (
+                Deployment::DataCenter,
+                "/rest/api/2",
+                "/rest/api/2/mypermissions?projectKey=DC",
+            ),
+            (
+                Deployment::Cloud,
+                "/rest/api/3",
+                "/rest/api/3/mypermissions?projectKey=DC\
+                 &permissions=ADMINISTER%2CADMINISTER_PROJECTS",
+            ),
+        ] {
+            let (url, seen) = loopback::serve(|r| match r.method.as_str() {
+                "GET" => Reply::Json(
+                    200,
+                    json!({"permissions": {"ADMINISTER_PROJECTS":
+                        {"key": "ADMINISTER_PROJECTS", "havePermission": true}}}),
+                ),
+                _ => Reply::With(204, Vec::new(), String::new()),
+            });
+            let rest = Rest::new(loopback::client(&url, deployment));
+            assert!(rest.may_edit_quietly("DC").await.unwrap());
+            rest.update_fields("DC-1", json!({"labels": ["x"]}), false)
+                .await
+                .unwrap();
+            rest.update_fields("DC-1", json!({"labels": ["y"]}), true)
+                .await
+                .unwrap();
+            let paths: Vec<String> = seen
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|r| r.path.clone())
+                .collect();
+            assert_eq!(
+                paths,
+                [
+                    asked.to_string(),
+                    format!("{prefix}/issue/DC-1?notifyUsers=false"),
+                    format!("{prefix}/issue/DC-1"),
+                ],
+                "{deployment:?}"
+            );
+        }
     }
 
     /// Cloud's search is `search/jql`, paged by the token each page gives:

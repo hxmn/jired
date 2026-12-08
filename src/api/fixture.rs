@@ -838,6 +838,17 @@ impl Users for FixtureClient {
             .unwrap_or_default())
     }
 
+    /// What `mypermissions-{project}.json` says, or `mypermissions.json`;
+    /// no when neither is recorded.
+    async fn may_edit_quietly(&self, project: &str) -> Result<bool> {
+        self.check_fault("GET", &format!("/mypermissions?projectKey={project}"))?;
+        Ok(
+            read_json(&self.dir, &format!("mypermissions-{project}.json"))
+                .or_else(|| read_json(&self.dir, "mypermissions.json"))
+                .is_some_and(|v| crate::api::permissions::may_edit_quietly(&v)),
+        )
+    }
+
     async fn myself(&self) -> Result<Myself> {
         let v = read_json(&self.dir, "myself.json").ok_or_else(|| {
             JiredError::auth("fixture has no myself.json").with_hint(FIXTURE_HINT)
@@ -993,8 +1004,14 @@ impl Issues for FixtureClient {
             .unwrap_or_default())
     }
 
-    async fn update_fields(&self, key: &str, fields: Value) -> Result<()> {
-        let path = format!("/issue/{key}");
+    async fn update_fields(&self, key: &str, fields: Value, notify: bool) -> Result<()> {
+        // The query is part of the path recorded, as it is of the one sent: a
+        // test reads whether the edit went out quietly from the journal, and
+        // a fault scripted for the quiet call is not the loud one's.
+        let path = match notify {
+            true => format!("/issue/{key}"),
+            false => format!("/issue/{key}?notifyUsers=false"),
+        };
         self.record("PUT", &path, json!({ "fields": fields }))?;
         // A server that takes the payload and does nothing leaves `updated`
         // alone too, which is how the reported case was spotted from outside.

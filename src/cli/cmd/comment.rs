@@ -24,6 +24,8 @@ pub struct CommentArgs {
     /// Send the comment immediately instead of leaving it staged
     #[arg(long)]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
     /// Show the API calls a push would make, send nothing, and leave the
     /// files as they were
     #[arg(long)]
@@ -64,7 +66,7 @@ pub fn run(g: &GlobalArgs, args: &CommentArgs, out: Out) -> Result<ExitCode> {
     })?;
 
     let pushed = if args.push || args.dry_run {
-        let report = push_one(&mut ctx, &key, args.dry_run);
+        let report = push_one(&mut ctx, &key, args.dry_run, args.notify.no_notify);
         if let Some(before) = before {
             before.restore(&mut ctx)?;
         }

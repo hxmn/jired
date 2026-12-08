@@ -68,6 +68,8 @@ pub struct AddArgs {
     /// Apply immediately instead of leaving the change staged
     #[arg(long)]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
 
     /// Show the API calls a push would make, send nothing, and leave the
     /// files as they were
@@ -84,6 +86,8 @@ pub struct RemoveArgs {
     /// Apply immediately instead of leaving the change staged
     #[arg(long)]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
 
     /// Show the API calls a push would make, send nothing, and leave the
     /// files as they were
@@ -151,6 +155,9 @@ pub struct CloseArgs {
     #[arg(long = "move-incomplete-to", value_name = "SPRINT")]
     pub move_incomplete_to: Option<String>,
 
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
+
     /// Show the API calls without sending them
     #[arg(long, short = 'n')]
     pub dry_run: bool,
@@ -190,6 +197,8 @@ pub struct CreateArgs {
     /// With --issues, send the moves instead of leaving them staged
     #[arg(long, requires = "issues")]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
 
     /// Fill in the form even when the arguments would have been enough
     #[arg(long, short = 'i')]
@@ -211,13 +220,33 @@ pub fn run(g: &GlobalArgs, cmd: &SprintCmd, out: Out) -> Result<ExitCode> {
             ctx.lock()?;
             let target = resolve_sprint(&ctx, &args.sprint)?;
             let moved = stage_moves(&mut ctx, &args.issues, Some(&target), out)?;
-            finish(&mut ctx, moved, Some(target), args.push, args.dry_run, out)
+            finish(
+                &mut ctx,
+                moved,
+                Some(target),
+                stage::Sending {
+                    push: args.push,
+                    dry_run: args.dry_run,
+                    quiet: args.notify.no_notify,
+                },
+                out,
+            )
         }
         SprintCmd::Remove(args) => {
             let mut ctx = Context::open(g, out)?;
             ctx.lock()?;
             let moved = stage_moves(&mut ctx, &args.issues, None, out)?;
-            finish(&mut ctx, moved, None, args.push, args.dry_run, out)
+            finish(
+                &mut ctx,
+                moved,
+                None,
+                stage::Sending {
+                    push: args.push,
+                    dry_run: args.dry_run,
+                    quiet: args.notify.no_notify,
+                },
+                out,
+            )
         }
     }
 }
@@ -338,8 +367,7 @@ fn finish(
     ctx: &mut Context,
     moved: Vec<Staged>,
     target: Option<SprintRow>,
-    push: bool,
-    dry_run: bool,
+    sending: stage::Sending,
     out: Out,
 ) -> Result<ExitCode> {
     let where_to = target
@@ -354,8 +382,7 @@ fn finish(
             verb: "moved",
             already: &format!("is already in {where_to}"),
         },
-        push,
-        dry_run,
+        sending,
         out,
         serde_json::json!({
             "sprint": target.map(|t| serde_json::json!({
@@ -564,7 +591,7 @@ fn close(g: &GlobalArgs, args: &CloseArgs, out: Out) -> Result<ExitCode> {
             .map(|m| m.key.clone())
             .collect();
         if !changed.is_empty() {
-            let report = push_these(&mut ctx, &changed, false)?;
+            let report = push_these(&mut ctx, &changed, false, args.notify.no_notify)?;
             report_push(&report, out);
             if !report.results.iter().all(|r| r.ok) {
                 out.say(format!(
@@ -899,7 +926,7 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
             .map(|m| m.key.clone())
             .collect();
         if args.push && !keys.is_empty() {
-            let report = push_these(&mut ctx, &keys, false)?;
+            let report = push_these(&mut ctx, &keys, false, args.notify.no_notify)?;
             report_push(&report, out);
             match report.results.iter().all(|r| r.ok) {
                 true => out.say(format!("moved {} issue(s) into it", keys.len())),

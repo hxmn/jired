@@ -148,6 +148,13 @@ pub trait Users: Send + Sync {
     /// Whether the account administers Jira.
     async fn my_global_permissions(&self) -> Result<GlobalPermissions>;
 
+    /// Whether the account may edit `project`'s issues without Jira mailing
+    /// anybody: it administers Jira or the project. Asked rather than left to
+    /// the edit, because Jira's own documentation does not promise a refusal
+    /// for anybody else — an edit that quietly notified after all is the one
+    /// outcome `--no-notify` must never have.
+    async fn may_edit_quietly(&self, project: &str) -> Result<bool>;
+
     /// Users matching `query`, restricted to those `scope` permits.
     async fn search_users(&self, query: &str, scope: UserScope<'_>) -> Result<Vec<UserRef>>;
 }
@@ -183,7 +190,11 @@ pub trait Issues: Send + Sync {
     /// that immediately precedes every write (decision D8).
     async fn issue_updated(&self, key: &str) -> Result<DateTime<Utc>>;
 
-    async fn update_fields(&self, key: &str, fields: serde_json::Value) -> Result<()>;
+    /// `notify: false` sends the edit with `notifyUsers=false`. Jira honours
+    /// that only for an account that administers the project or Jira, which
+    /// [`Users::may_edit_quietly`] asks before anything is sent.
+    async fn update_fields(&self, key: &str, fields: serde_json::Value, notify: bool)
+        -> Result<()>;
 
     /// Returns `(key, id)` of the created issue.
     async fn create_issue(&self, fields: serde_json::Value) -> Result<(String, String)>;

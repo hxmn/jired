@@ -62,6 +62,17 @@ pub fn global_permissions_from_json(v: &Value) -> crate::api::model::GlobalPermi
     }
 }
 
+/// Whether a project-scoped `mypermissions` lets the account send an edit
+/// with `notifyUsers=false`: Jira's rule is *Administer Jira* or *Administer
+/// Projects* in the issue's project.
+pub fn may_edit_quietly(v: &Value) -> bool {
+    ["ADMINISTER", "ADMINISTER_PROJECTS"].iter().any(|key| {
+        v.pointer(&format!("/permissions/{key}/havePermission"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    })
+}
+
 /// Every scheme of `GET permissionscheme`, which both deployments wrap in a
 /// `permissionSchemes` member; sorted by name, ignoring case, then id.
 pub fn scheme_list_from_json(v: &Value) -> Vec<SchemeSummary> {
@@ -525,6 +536,22 @@ mod tests {
             global_permissions_from_json(&json!({})).administers(),
             "none"
         );
+    }
+
+    /// Either administrator may silence an edit; the project's other
+    /// permissions, however many, do not.
+    #[test]
+    fn a_quiet_edit_needs_an_administrator() {
+        let have = |key: &str, yes: bool| {
+            json!({"permissions": {
+                key: {"key": key, "havePermission": yes},
+                "EDIT_ISSUES": {"key": "EDIT_ISSUES", "havePermission": true}}})
+        };
+        assert!(may_edit_quietly(&have("ADMINISTER", true)));
+        assert!(may_edit_quietly(&have("ADMINISTER_PROJECTS", true)));
+        assert!(!may_edit_quietly(&have("ADMINISTER_PROJECTS", false)));
+        assert!(!may_edit_quietly(&have("BROWSE_PROJECTS", true)));
+        assert!(!may_edit_quietly(&json!({})));
     }
 
     #[test]

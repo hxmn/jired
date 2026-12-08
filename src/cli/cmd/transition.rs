@@ -36,6 +36,8 @@ pub struct TransitionArgs {
     /// Apply immediately instead of leaving the change staged
     #[arg(long)]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
     /// Show the API calls a push would make, send nothing, and leave the
     /// files as they were
     #[arg(long)]
@@ -126,7 +128,7 @@ pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> 
     let changed: Vec<&StagedIssue> = staged.iter().filter(|s| s.changed).collect();
     let pushed = if (args.push || args.dry_run) && !changed.is_empty() {
         let keys: Vec<String> = changed.iter().map(|s| s.key.clone()).collect();
-        let report = push_these(&mut ctx, &keys, args.dry_run);
+        let report = push_these(&mut ctx, &keys, args.dry_run, args.notify.no_notify);
         let report = report?;
         report_push(&report, out);
         Some(report)

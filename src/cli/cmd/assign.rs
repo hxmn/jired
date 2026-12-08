@@ -35,6 +35,8 @@ pub struct AssignArgs {
     /// Apply immediately instead of leaving the change staged
     #[arg(long)]
     pub push: bool,
+    #[command(flatten)]
+    pub notify: crate::cli::cmd::edit::NotifyArg,
     /// Show the API calls a push would make, send nothing, and leave the
     /// files as they were
     #[arg(long)]
@@ -67,8 +69,11 @@ pub fn run(g: &GlobalArgs, args: &AssignArgs, out: Out) -> Result<ExitCode> {
             verb: "assigned",
             already: &already,
         },
-        args.push,
-        args.dry_run,
+        stage::Sending {
+            push: args.push,
+            dry_run: args.dry_run,
+            quiet: args.notify.no_notify,
+        },
         out,
         serde_json::json!({ "assignee": assignee }),
     )?;

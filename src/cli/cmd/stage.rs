@@ -113,23 +113,36 @@ pub struct Outcome {
     pub doc: serde_json::Value,
 }
 
+/// What a staging command was asked to do beyond staging: its `--push`,
+/// `--dry-run` and `--no-notify`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sending {
+    pub push: bool,
+    pub dry_run: bool,
+    pub quiet: bool,
+}
+
 /// Report the staged edits, and send them when asked.
 pub fn finish(
     ctx: &mut Context,
     staged: Vec<Staged>,
     wording: &Wording<'_>,
-    push: bool,
-    dry_run: bool,
+    sending: Sending,
     out: Out,
     extra: serde_json::Value,
 ) -> Result<Outcome> {
+    let Sending {
+        push,
+        dry_run,
+        quiet,
+    } = sending;
     // `--dry-run` alone is a dry run of the push: the plan is what it is for.
     let push = push || dry_run;
     let changed: Vec<&Staged> = staged.iter().filter(|s| s.changed).collect();
 
     let pushed: Option<PushReport> = if push && !changed.is_empty() {
         let keys: Vec<String> = changed.iter().map(|s| s.key.clone()).collect();
-        let report = push_these(ctx, &keys, dry_run);
+        let report = push_these(ctx, &keys, dry_run, quiet);
         if dry_run {
             let mut before = Snapshot::default();
             for s in &staged {

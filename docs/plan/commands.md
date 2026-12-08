@@ -323,7 +323,7 @@ names `roles`: JSON `project_roles` —
 `{"file","outcome","added":[{"role","member"}],"removed":[…],"local_edits":N}`.
 
 ### `jired push`
-`jired push [ISSUE…] [-n/--dry-run|--preview] [--show-body] [--force] [--allow-lossy] [--allow-comment-delete] [--allow-worklog-delete] [--resume] [--refresh-stale] [--verify]`
+`jired push [ISSUE…] [-n/--dry-run|--preview] [--show-body] [--force] [--allow-lossy] [--allow-comment-delete] [--allow-worklog-delete] [--resume] [--refresh-stale] [--verify] [--no-notify]`
 Plans ops (D23 order), `--dry-run` prints exact API calls + diffs (human and JSON).
 `--show-body` prints each planned description, comment and worklog note as it
 goes over the wire — wiki markup on Data Center, ADF on Cloud — under the plan,
@@ -445,6 +445,26 @@ server requires) and a removed one as `delete_remote_link`
 both. On a `NEW-*` issue they are follow-ups, like issue links. After a push
 the web links are read back with the issue, so the rewritten file keeps them.
 They merge as a set, like issue links.
+
+`--no-notify` sends every `PUT /issue` the push makes — the `update_fields` and
+`update_description` ops, a created issue's follow-up edit among them — with
+`notifyUsers=false`, so Jira mails nobody about the edit; the planned request's
+`path` reads `/issue/{key}?notifyUsers=false`. `push.notify = false`
+(`JIRED_PUSH_NOTIFY`) makes it the default. No other route a push uses takes the
+parameter: `create_issue`, `assign`, `transition` (and the fields it carries),
+comments, worklogs, links, attachments, `move_sprint` and `move_parent` notify
+as before. Jira honours it only for an account with *Administer Projects* in the
+issue's project or *Administer Jira*, and its documentation does not promise a
+refusal otherwise, so before an issue's first call the account's permissions in
+its project are asked (`GET /mypermissions?projectKey=P`, once per project per
+push; on Cloud with `permissions=ADMINISTER,ADMINISTER_PROJECTS`). An issue whose
+project the account does not administer fails with nothing of it sent — exit 3,
+`error_kind: "auth"`, the message naming the permission — in `--dry-run` too;
+the other issues proceed. For a `NEW-*` issue the question is asked before the
+create. Every command that pushes what it staged (`set`, `label`, `assign`,
+`parent`, `transition`, `comment`, `logwork`, `attach`, `link`/`unlink`, `edit`,
+`create`, `sprint add|remove|create|close`, `release create|ship`) takes the
+same `--no-notify`.
 
 `--verify` reads every issue the push changed back from the server and compares
 what its file asked for, as it was sent, with what the server now holds: every
