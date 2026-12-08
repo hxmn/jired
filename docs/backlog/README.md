@@ -28,12 +28,14 @@ below.
 | [m14-part-two-screen-objects.md](m14-part-two-screen-objects.md) | M14 part two — creating screens and schemes, changing which screen an issue type uses | probe-write-phases; M10.6; on the existing instance, M17 |
 | [m15-workflows-as-files.md](m15-workflows-as-files.md) | M15 — workflows as files; written on Cloud | probe-browser-session (to read a workflow's rules); probe-write-phases (Cloud) |
 | [m16-workflows-on-data-center.md](m16-workflows-on-data-center.md) | M16 — creating and editing workflows on Data Center | probe-write-phases; M15 |
+| [convert-to-subtask.md](convert-to-subtask.md) | Converting an issue to a sub-task and back on Data Center: the Convert wizard, by form posts or a headless browser | P-70, a write on the existing instance with the user's go-ahead; if it fails, M17 too |
 | [unverified-wire-details.md](unverified-wire-details.md) | What M9 and M12–M14 send that no server has been seen to accept | probe-write-phases |
 
 ```
 a person at a desktop ──► probe-browser-session ──► M17 ──┬─► M15 (rules on Data Center)
                                                           ├─► M14 part two, on the existing instance
-                                                          └─► M10.6, seen live
+                                                          ├─► M10.6, seen live
+                                                          └─► convert-to-subtask, if P-70 fails
 a throwaway Data Center ─┬► probe-write-phases ──┬─► M14 part two
 a Cloud sandbox ─────────┘                       ├─► M15 (Cloud) ──► M16
                                                  ├─► M10.6, seen live
