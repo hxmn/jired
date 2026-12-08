@@ -8,6 +8,32 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.47.0] — 2026-12-08
+
+### Added
+
+- **What the instance lets the built-in fields hold, listed.** `jired
+  issue-types [TEXT] [--subtask|--standard] [--for-project KEY]`, `jired
+  statuses [TEXT] [--for-project KEY]`, `jired priorities`, `jired
+  resolutions` and `jired link-types [TEXT]` ask the server for the values
+  `type:`, `priority:`, `resolution:`, `transition --to` and `link` take,
+  including the ones no synced issue uses yet. `--for-project` narrows issue
+  types to those the project can create, and statuses to those its workflows
+  use, with `by_issue_type` saying which type uses which. Each has a `--json`
+  schema (`jired/issue-types/1` and so on).
+- **Instance commands run from the directory that holds the workspaces.**
+  Read-only commands about the instance rather than a project — the five
+  above, `roles`, `groups`, `group show`, `permission-schemes`,
+  `permission-scheme show`, `user show`, `user find`, `filters`, `filter
+  show|run`, `projects` and `fields` — work one level above the workspaces,
+  using the account of a workspace beneath. Workspaces on more than one server
+  exit 7 with `details.servers`; a credential kept in a workspace's own
+  `.jired/session.db` is not lent, and the error says how to move it. Writes
+  still need a workspace. `fields` outside a workspace asks the server instead
+  of the cache.
+- **`init-agents` documents where these values come from**, and tells agents
+  to use the listings rather than reading `state.db`.
+
 ## [0.46.0] — 2026-12-08
 
 ### Added
