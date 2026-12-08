@@ -8,6 +8,28 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.46.0] — 2026-12-08
+
+### Added
+
+- **`jired push --no-notify` edits issues without Jira e-mailing anybody.**
+  Backfilling a fix version across a few hundred closed issues used to mail
+  every watcher, assignee and reporter about each one. With the flag, every
+  field and description edit goes out as `PUT /issue/{key}?notifyUsers=false`,
+  and `--dry-run` shows the parameter on each one. Every command that pushes
+  what it staged (`set`, `label`, `assign`, `transition`, `release create`
+  and the rest) takes the same flag, and `push.notify = false` makes it the
+  workspace's default. Jira honours it only for an account with Administer
+  Projects in the issue's project or Administer Jira, so jired asks first. An
+  issue it would not honour fails with nothing sent (exit 3, the permission
+  named) instead of going out with notifications. Creating, assigning,
+  transitioning, comments, worklogs, links, attachments and sprint moves
+  have no such parameter, and still notify.
+
+### Changed
+
+- serde_json 1.0.157, past three advisories published against 1.0.154.
+
 ## [0.45.3] — 2026-12-05
 
 Nothing in jired itself changed.
