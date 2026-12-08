@@ -12,7 +12,7 @@ use crate::api::filter::Call;
 use crate::api::roles as plan;
 use crate::api::{JiraApi, ProjectRole};
 use crate::cli::cmd::prompt::confirm;
-use crate::cli::cmd::session::{connect, say_calls};
+use crate::cli::cmd::session::{connect, connect_instance, say_calls};
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
@@ -124,7 +124,7 @@ fn not_kept(what: String) -> JiredError {
 // ---- roles -----------------------------------------------------------------
 
 pub fn run_list(g: &GlobalArgs, _args: &RolesArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let roles = all(s.client.as_ref())?;
     let width = roles.iter().map(|r| r.id.len()).max().unwrap_or(0);
     for r in &roles {

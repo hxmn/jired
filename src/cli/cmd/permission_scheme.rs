@@ -14,7 +14,7 @@ use crate::api::filter::Call;
 use crate::api::permissions as plan;
 use crate::api::{JiraApi, PermissionScheme, SchemeSummary};
 use crate::cli::cmd::prompt::confirm;
-use crate::cli::cmd::session::{connect, say_calls};
+use crate::cli::cmd::session::{connect, connect_instance, say_calls};
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
@@ -171,7 +171,7 @@ pub(crate) fn grant_pairs(s: &PermissionScheme) -> Vec<(String, String)> {
 // ---- permission-schemes ----------------------------------------------------
 
 pub fn run_list(g: &GlobalArgs, _args: &PermissionSchemesArgs, out: Out) -> Result<ExitCode> {
-    let mut s = connect(g, out)?;
+    let mut s = connect_instance(g, out)?;
     let client = s.client.as_ref();
     let schemes = all(client)?;
     let project = s.ctx.resolver.get_quiet("workspace.project")?;
@@ -212,7 +212,7 @@ pub fn run_list(g: &GlobalArgs, _args: &PermissionSchemesArgs, out: Out) -> Resu
 // ---- show ------------------------------------------------------------------
 
 fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
-    let mut s = connect(g, out)?;
+    let mut s = connect_instance(g, out)?;
     let client = s.client.as_ref();
     let scheme = match &args.scheme {
         Some(arg) => {

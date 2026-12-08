@@ -21,7 +21,7 @@ use crate::api::ShareInput;
 use crate::api::{Deployment, Filter, FilterInput, FilterListing, FilterUpdate};
 use crate::cli::cmd::prompt::confirm;
 use crate::cli::cmd::search::{answer, ResultArgs};
-use crate::cli::cmd::session::{connect, say_calls, Session};
+use crate::cli::cmd::session::{connect, connect_instance, say_calls, Session};
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
@@ -184,7 +184,7 @@ pub fn run(g: &GlobalArgs, cmd: &FilterCmd, out: Out) -> Result<ExitCode> {
 // ---- filters ---------------------------------------------------------------
 
 pub fn run_list(g: &GlobalArgs, args: &FiltersArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let client = s.client.as_ref();
     let data_center = client.deployment() == Deployment::DataCenter;
     let me = s.me.as_deref().unwrap_or_default();
@@ -291,7 +291,7 @@ fn doc(f: &Filter, base: &str) -> Value {
 // ---- show, run -------------------------------------------------------------
 
 fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let f = find(s.client.as_ref(), &args.filter)?;
     describe(&f, s.me.as_deref(), s.client.base_url(), out);
     out.emit("filter", &json!({ "filter": doc(&f, s.client.base_url()) }));
@@ -331,7 +331,7 @@ fn describe(f: &Filter, me: Option<&str>, base: &str, out: Out) {
 }
 
 fn run_filter(g: &GlobalArgs, args: &RunArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let f = find(s.client.as_ref(), &args.filter)?;
     if f.jql.trim().is_empty() {
         return Err(

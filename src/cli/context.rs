@@ -69,6 +69,19 @@ impl Context {
         Self::build(g, conn, out, Workspace::at(root), false)
     }
 
+    /// Context for an instance command run outside any workspace, at `root`:
+    /// no workspace config is read, and the account comes from elsewhere —
+    /// see `cmd::session::connect_instance`.
+    pub fn open_outside(g: &GlobalArgs, out: Out, root: PathBuf) -> Result<Self> {
+        Self::build(
+            g,
+            &ConnectionArgs::default(),
+            out,
+            Workspace::at(root),
+            false,
+        )
+    }
+
     /// Context for `config`, which has to work before `init` — setting
     /// `creds.storage --global` beforehand is a documented flow — but should
     /// still find the enclosing workspace when there is one.

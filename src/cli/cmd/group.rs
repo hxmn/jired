@@ -8,7 +8,7 @@ use crate::api::directory as plan;
 use crate::api::filter::Call;
 use crate::api::{DirectoryUser, GroupRef, JiraApi};
 use crate::cli::cmd::prompt::confirm;
-use crate::cli::cmd::session::{connect, say_calls};
+use crate::cli::cmd::session::{connect, connect_instance, say_calls};
 use crate::cli::cmd::user::{refuse_yourself, user_doc, user_id, user_line};
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
@@ -128,7 +128,7 @@ pub(crate) fn group_doc(g: &GroupRef) -> Value {
 // ---- groups ----------------------------------------------------------------
 
 pub fn run_list(g: &GlobalArgs, args: &GroupsArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let text = args.text.as_deref().unwrap_or_default();
     let mut groups = crate::api::block_on(s.client.groups(text))?;
     groups.sort_by_key(|g| g.name.to_lowercase());
@@ -154,7 +154,7 @@ pub fn run_list(g: &GlobalArgs, args: &GroupsArgs, out: Out) -> Result<ExitCode>
 // ---- show ------------------------------------------------------------------
 
 fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let client = s.client.as_ref();
     let grp = find(client, &args.group)?;
     let page = crate::api::block_on(client.group_members(&grp, 0, args.limit))?;

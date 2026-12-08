@@ -28,6 +28,24 @@ document a machine reads would be losing it rather than quieting it.
 them. Everywhere else they were accepted and ignored, which read like switching
 servers; every other command uses the account `init` stored.
 
+**Instance commands outside a workspace.** A command that only reads the
+instance — `projects`, `fields`, `roles`, `groups`, `group show`, `user
+show|find`, `filters`, `filter show|run`, `permission-schemes`,
+`permission-scheme show`, `issue-types`, `statuses`, `priorities`,
+`resolutions`, `link-types` — finds its server as every command does, in the
+enclosing workspace (or `--dir`). Where there is none, it looks in the
+directories directly under the current one (or `--dir`): the layout of a
+workspace per project that `init` already reads its neighbours from. When
+their accounts all name one server, the first workspace by name whose
+credential is in the keychain or the user credential file lends its account;
+one kept in a workspace's own `session.db` (`local_db`) belongs to that
+workspace and is not lent — with nothing else there it is exit 3 naming the
+workspaces. Several servers is exit 7 with `details.servers`, each `{"url",
+"workspaces"}`. No workspace anywhere is exit 2. `fields` reads the cached
+definitions inside a workspace and `GET field` outside one. Writes keep
+needing a workspace: a change sent to whichever server the directories
+happen to name is too implicit.
+
 **Env vars:** `JIRED_URL`, `JIRED_EMAIL`, `JIRED_TOKEN`, `JIRED_AUTH`,
 `JIRED_DEPLOYMENT`, `JIRED_PROJECT`, `JIRED_NO_INPUT`, `JIRED_SECRET_KEY`,
 `JIRED_NO_KEYRING`, `JIRED_CREDS_STORAGE`, `JIRED_CA_CERT`, `JIRED_INSECURE`,
@@ -1908,7 +1926,7 @@ JSON: `{"schema":"jired/show/1","key":"PROJ-142","file":"PROJ-0142. Fix login fl
 
 ### `jired fields [TEXT] [--custom]`
 What this instance's fields are called, out of the definitions the last fetch
-cached. `custom:` keys a value by its Jira id, which is the only name stable
+cached — or, run outside a workspace, as `GET field` answers. `custom:` keys a value by its Jira id, which is the only name stable
 across instances and the only one nobody can read; finding out what
 `customfield_10015` is meant opening `state.db` in `sqlite3`. `TEXT` filters on
 the name or the id, `--custom` narrows to the instance's own.

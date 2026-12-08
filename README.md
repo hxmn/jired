@@ -198,6 +198,16 @@ takes the server, the account and the stored token from the workspaces next to
 it. With workspaces for more than one server there, it lists them and asks for
 `--url`.
 
+The commands that only ask about the instance — `projects`, `fields`, `roles`,
+`groups`, `group show`, `user show|find`, `filters`, `filter show|run`,
+`permission-schemes`, `permission-scheme show`, `issue-types`, `statuses`,
+`priorities`, `resolutions`, `link-types` — run from that same directory, the
+one holding a workspace per project, as well as from inside one. They take the
+server and account of the workspaces there; with workspaces for two servers
+they list both and exit 7, and a credential kept in a workspace's own
+`session.db` (`creds.storage = local_db`) is not lent to another directory.
+Writes still need a workspace.
+
 ## For agents
 
 `jired init` writes `CLAUDE.md` and `AGENTS.md` into the workspace documenting

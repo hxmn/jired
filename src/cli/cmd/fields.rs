@@ -7,6 +7,7 @@
 //! answer a question the tool already knows, which is the sort of thing that
 //! becomes a habit and then becomes a bug report about a schema that changed.
 
+use crate::cli::cmd::session;
 use crate::cli::context::Context;
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, Result};
@@ -27,10 +28,24 @@ pub struct FieldsArgs {
 }
 
 pub fn run(g: &GlobalArgs, args: &FieldsArgs, out: Out) -> Result<ExitCode> {
-    let mut ctx = Context::open(g, out)?;
-    let engine = Engine::open(&mut ctx)?;
-
-    let mut fields = engine.state.field_meta()?;
+    // A workspace has the definitions its last fetch cached. Outside one there
+    // is no cache to read, and the instance is asked instead, as the other
+    // instance listings ask it.
+    let here = match &g.dir {
+        Some(dir) => dir.clone(),
+        None => std::env::current_dir()?,
+    };
+    let cached = session::in_workspace(g, &here);
+    let mut fields = match cached {
+        true => {
+            let mut ctx = Context::open(g, out)?;
+            Engine::open(&mut ctx)?.state.field_meta()?
+        }
+        false => {
+            let s = session::connect_instance(g, out)?;
+            crate::api::block_on(s.client.fields())?
+        }
+    };
     fields.sort_by_key(|f| f.name.to_lowercase());
     let wanted: Vec<_> = fields
         .into_iter()
@@ -47,9 +62,12 @@ pub fn run(g: &GlobalArgs, args: &FieldsArgs, out: Out) -> Result<ExitCode> {
     if wanted.is_empty() {
         out.say(match &args.filter {
             Some(text) => format!("no field here is called `{text}`"),
-            None => "this workspace has no field definitions yet".to_string(),
+            None if cached => "this workspace has no field definitions yet".to_string(),
+            None => "the server reported no fields".to_string(),
         });
-        out.hint("run `jired fetch` to pick them up");
+        if cached {
+            out.hint("run `jired fetch` to pick them up");
+        }
     }
     let width = crate::cli::cmd::list::column(wanted.iter().map(|f| f.id.len()), 22);
     for f in &wanted {

@@ -16,7 +16,7 @@ use crate::api::directory as plan;
 use crate::api::filter::Call;
 use crate::api::{Deployment, DirectoryUser, JiraApi, NewUser, UserUpdate};
 use crate::cli::cmd::prompt::confirm;
-use crate::cli::cmd::session::{connect, say_calls};
+use crate::cli::cmd::session::{connect, connect_instance, say_calls};
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
@@ -190,7 +190,7 @@ pub(crate) fn user_line(u: &DirectoryUser) -> String {
 // ---- show ------------------------------------------------------------------
 
 fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let client = s.client.as_ref();
     let id = user_id(&args.user)?;
     let u = crate::api::block_on(client.user(&id))?.ok_or_else(|| no_such_user(&id))?;
@@ -217,7 +217,7 @@ fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
 // ---- find ------------------------------------------------------------------
 
 fn find(g: &GlobalArgs, args: &FindArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let users = crate::api::block_on(s.client.find_users(&args.text, args.limit))?;
     if users.is_empty() {
         out.say(format!("no user matches `{}`", args.text));

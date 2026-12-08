@@ -6,13 +6,20 @@
 //! "you" are — and the way a dry run prints a call, so that every one of them
 //! shows a plan the same way. (Not to be confused with `store::session`, which
 //! keeps the credential this opens a client with.)
+//!
+//! The commands that only read the instance can also run where no workspace
+//! is, from the directory that holds them: see [`connect_instance`].
 
 use crate::api::filter::Call;
 use crate::api::JiraApi;
+use crate::auth::CredStore;
 use crate::cli::context::Context;
 use crate::cli::GlobalArgs;
-use crate::error::Result;
+use crate::error::{JiredError, Result};
 use crate::json::Out;
+use crate::store::session::{Account, SessionStore};
+use crate::workspace::Workspace;
+use std::path::{Path, PathBuf};
 
 /// The workspace, a client, and the signed-in account's id as the session
 /// recorded it.
@@ -32,6 +39,149 @@ pub(crate) fn connect(g: &GlobalArgs, out: Out) -> Result<Session> {
         client,
         me: account.account_id.clone(),
     })
+}
+
+/// [`connect`] for a command that reads the instance and nothing of a
+/// workspace: `roles`, `groups`, `issue-types` and their neighbours.
+///
+/// Inside a workspace it is `connect`. Outside one, in the directory that
+/// holds a workspace per project — the layout `init` already reads its
+/// neighbours from — it borrows the account of the workspaces there, so that
+/// asking about the instance no longer means `cd`-ing into an arbitrary
+/// project first. Writes keep [`connect`]: a change sent to whichever server
+/// the directories happen to name is too implicit.
+pub(crate) fn connect_instance(g: &GlobalArgs, out: Out) -> Result<Session> {
+    let root = root(g)?;
+    if in_workspace(g, &root) {
+        return connect(g, out);
+    }
+    let account = lender(&root, g.dir.is_some())?;
+    let mut ctx = Context::open_outside(g, out, root)?;
+    let client = ctx.client_for(&account)?;
+    Ok(Session {
+        ctx,
+        client,
+        me: account.account_id.clone(),
+    })
+}
+
+/// Where the command was asked to run: `--dir`, or here.
+fn root(g: &GlobalArgs) -> Result<PathBuf> {
+    match &g.dir {
+        Some(dir) => Ok(dir.clone()),
+        None => Ok(std::env::current_dir()?),
+    }
+}
+
+/// Whether [`Context::open`] would find a workspace: `--dir` names one
+/// itself, and without it one encloses the current directory.
+pub(crate) fn in_workspace(g: &GlobalArgs, root: &Path) -> bool {
+    match &g.dir {
+        Some(dir) => Workspace::at(dir).is_initialized(),
+        None => Workspace::discover(root).is_ok(),
+    }
+}
+
+/// The account of the workspaces directly under `root`, when they all name
+/// one server.
+///
+/// The credential has to be one another directory may use: the keychain or
+/// the user's credential file, both kept per account rather than per
+/// workspace. One in a workspace's own `session.db` (`creds.storage =
+/// local_db`) was put there to stay with that workspace, and is not lent.
+/// Where several workspaces could lend one, the first by name does; they
+/// are accounts on the same server.
+fn lender(root: &Path, named: bool) -> Result<Account> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
+        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    dirs.sort();
+    let mut found: Vec<(String, Account)> = Vec::new();
+    for dir in dirs {
+        let ws = Workspace::at(&dir);
+        if !ws.session_db_path().is_file() {
+            continue;
+        }
+        let name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        match SessionStore::open(&ws).and_then(|s| s.account()) {
+            Ok(Some(account)) => found.push((name, account)),
+            Ok(None) => {}
+            // One unreadable workspace is no reason to refuse the others.
+            Err(e) => tracing::warn!("{}: {}", dir.display(), e.message),
+        }
+    }
+
+    if found.is_empty() {
+        let message = match named {
+            true => format!(
+                "no jired workspace in {}, nor in the directories it holds",
+                root.display()
+            ),
+            false => format!(
+                "no jired workspace found in {} or any parent directory, nor in the \
+                 directories it holds",
+                root.display()
+            ),
+        };
+        return Err(JiredError::usage(message)
+            .with_detail("dir", root.display().to_string())
+            .with_hint(
+                "run it from a workspace, or from the directory that holds them; \
+                 `jired init` creates one",
+            ));
+    }
+
+    let mut servers: Vec<(String, Vec<String>)> = Vec::new();
+    for (name, account) in &found {
+        let url = account.base_url.trim_end_matches('/').to_string();
+        match servers.iter_mut().find(|(u, _)| *u == url) {
+            Some((_, names)) => names.push(name.clone()),
+            None => servers.push((url, vec![name.clone()])),
+        }
+    }
+    if servers.len() > 1 {
+        let listed: Vec<serde_json::Value> = servers
+            .iter()
+            .map(|(url, names)| serde_json::json!({ "url": url, "workspaces": names }))
+            .collect();
+        return Err(JiredError::missing_value(format!(
+            "the workspaces here use {} servers: {}",
+            servers.len(),
+            servers
+                .iter()
+                .map(|(url, names)| format!("{url} ({})", names.join(", ")))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ))
+        .with_detail("servers", listed)
+        .with_hint("run it from inside a workspace of the server you mean"));
+    }
+
+    let (kept, lendable): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .partition(|(_, a)| a.secret_location() == CredStore::LocalDb);
+    match lendable.into_iter().next() {
+        Some((name, account)) => {
+            tracing::info!("using the account of {name} for {}", account.base_url);
+            Ok(account)
+        }
+        None => {
+            let names: Vec<String> = kept.into_iter().map(|(n, _)| n).collect();
+            Err(JiredError::auth(format!(
+                "the workspaces here keep their credential in their own .jired/session.db, \
+                 which no other directory may use: {}",
+                names.join(", ")
+            ))
+            .with_detail("workspaces", names)
+            .with_hint(
+                "run it from inside one, or move one's credential to the shared store: \
+                 `jired config set creds.storage user_config` there, then `jired doctor`",
+            ))
+        }
+    }
 }
 
 /// A dry run's plan: each call's method and path, then its body.

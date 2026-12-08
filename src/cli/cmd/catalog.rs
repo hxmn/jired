@@ -9,7 +9,7 @@
 //! `jired roles`, these always ask the server.
 
 use crate::api::{IssueLinkType, IssueType, Priority, Resolution, Status};
-use crate::cli::cmd::session::connect;
+use crate::cli::cmd::session::connect_instance;
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, Result};
 use crate::json::Out;
@@ -102,7 +102,7 @@ fn issue_type_doc(t: &IssueType) -> serde_json::Value {
 }
 
 pub fn run_issue_types(g: &GlobalArgs, args: &IssueTypesArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let all = crate::api::block_on(s.client.issue_types(args.project.as_deref()))?;
     let text = args.text.as_deref();
     let shown: Vec<&IssueType> = all
@@ -153,7 +153,7 @@ fn status_doc(s: &Status) -> serde_json::Value {
 }
 
 pub fn run_statuses(g: &GlobalArgs, args: &StatusesArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let listing = crate::api::block_on(s.client.statuses(args.project.as_deref()))?;
     let text = args.text.as_deref();
     let shown: Vec<&Status> = listing
@@ -220,7 +220,7 @@ fn priority_doc(p: &Priority) -> serde_json::Value {
 }
 
 pub fn run_priorities(g: &GlobalArgs, _args: &PrioritiesArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let all = crate::api::block_on(s.client.priorities())?;
     if all.is_empty() {
         none_found(out, "priority", None, None);
@@ -256,7 +256,7 @@ fn resolution_doc(r: &Resolution) -> serde_json::Value {
 }
 
 pub fn run_resolutions(g: &GlobalArgs, _args: &ResolutionsArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let all = crate::api::block_on(s.client.resolutions())?;
     if all.is_empty() {
         none_found(out, "resolution", None, None);
@@ -299,7 +299,7 @@ fn link_type_doc(t: &IssueLinkType) -> serde_json::Value {
 }
 
 pub fn run_link_types(g: &GlobalArgs, args: &LinkTypesArgs, out: Out) -> Result<ExitCode> {
-    let s = connect(g, out)?;
+    let s = connect_instance(g, out)?;
     let mut all = crate::api::block_on(s.client.link_types())?;
     all.sort_by_key(|t| t.name.to_lowercase());
     let text = args.text.as_deref();

@@ -34,8 +34,7 @@ pub struct SprintsArgs {
 }
 
 pub fn run_projects(g: &GlobalArgs, _args: &ProjectsArgs, out: Out) -> Result<ExitCode> {
-    let mut ctx = Context::open(g, out)?;
-    let client = ctx.client()?;
+    let client = crate::cli::cmd::session::connect_instance(g, out)?.client;
     let projects = crate::api::block_on(client.projects())?;
     if projects.is_empty() {
         out.say("this account cannot see any projects");

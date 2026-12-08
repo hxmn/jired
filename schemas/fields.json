@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "jired/fields/1",
   "title": "jired fields result",
-  "description": "The field definitions this instance published, as the last fetch cached them",
+  "description": "The field definitions this instance published: as the last fetch cached them in a workspace, as the server answers outside one",
   "type": "object",
   "required": [
     "schema",

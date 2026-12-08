@@ -17234,3 +17234,130 @@ fn link_types_list_both_directions_and_match_either() {
     let doc = ws.json(&["link-types", "nothing like it"]);
     assert_eq!(doc["link_types"], json!([]));
 }
+
+// ---- instance commands from the directory that holds the workspaces --------
+
+/// A directory with a workspace per project in it, none of its own: `ws`'s
+/// directory, with one initialized under it for each `(name, url, storage)`.
+fn holding(ws: &Ws, workspaces: &[(&str, &str, &str)]) {
+    for (name, url, storage) in workspaces {
+        std::fs::create_dir_all(ws.path().join(name)).unwrap();
+        let out = ws
+            .cmd(&["init", "--dir", name, "--no-pull"])
+            .env("JIRED_URL", url)
+            .env("JIRED_CREDS_STORAGE", storage)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "init {name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    assert!(!ws.path().join(".jired").exists());
+}
+
+const CORP: &str = "https://jira.corp.example/jira";
+
+#[test]
+fn instance_commands_run_from_the_directory_that_holds_the_workspaces() {
+    let ws = Ws::of(Deployment::DataCenter);
+    with_project_roles(&ws);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+
+    let doc = ws.json(&["roles"]);
+    assert_eq!(doc["roles"].as_array().unwrap().len(), 4, "{doc:#}");
+    let doc = ws.json(&["issue-types"]);
+    assert!(names_in(&doc, "issue_types").contains(&"Bug".to_string()));
+    ws.json(&["projects"]);
+    // No cache to read out here: `fields` asks the server.
+    let doc = ws.json(&["fields", "--custom"]);
+    assert!(doc["count"].as_u64().unwrap() > 0, "{doc:#}");
+    validate_against("fields", &doc);
+
+    // `--dir` names the holding directory as well as the cwd does.
+    let elsewhere = TempDir::new().unwrap();
+    let holder = ws.path().to_str().unwrap();
+    let out = ws
+        .cmd(&["priorities", "--json", "--dir", holder])
+        .current_dir(elsewhere.path())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn workspaces_on_two_servers_leave_the_question_to_the_caller() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+            ("GAMMA", "https://jira.other.example", "user_config"),
+        ],
+    );
+    let err = ws.json_err(&["roles"], 7);
+    assert_eq!(
+        err["details"]["servers"],
+        json!([
+            {"url": CORP, "workspaces": ["ALPHA", "BETA"]},
+            {"url": "https://jira.other.example", "workspaces": ["GAMMA"]},
+        ]),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_credential_kept_in_one_workspace_is_not_lent() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(&ws, &[("ALPHA", CORP, "local_db")]);
+    let err = ws.json_err(&["issue-types"], 3);
+    assert_eq!(err["details"]["workspaces"], json!(["ALPHA"]), "{err}");
+    assert!(
+        err["hint"].as_str().unwrap().contains("creds.storage"),
+        "{err}"
+    );
+
+    // One that can lend beside it is enough.
+    holding(&ws, &[("BETA", CORP, "user_config")]);
+    ws.json(&["issue-types"]);
+}
+
+#[test]
+fn a_write_still_needs_a_workspace() {
+    let ws = Ws::of(Deployment::DataCenter);
+    with_project_roles(&ws);
+    holding(&ws, &[("ALPHA", CORP, "user_config")]);
+    let err = ws.json_err(&["role", "create", "QA"], 2);
+    assert!(
+        err["message"]
+            .as_str()
+            .unwrap()
+            .contains("no jired workspace"),
+        "{err}"
+    );
+}
+
+#[test]
+fn nowhere_near_a_workspace_says_where_it_looked() {
+    let ws = Ws::of(Deployment::DataCenter);
+    let err = ws.json_err(&["roles"], 2);
+    assert!(
+        err["message"]
+            .as_str()
+            .unwrap()
+            .contains("nor in the directories it holds"),
+        "{err}"
+    );
+}
