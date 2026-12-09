@@ -90,7 +90,7 @@ tempfile = "3"
 # Without its default features: they resolve `$ref`s over HTTP through a
 # reqwest built on aws-lc, which put a C and cmake build into every test and
 # clippy run.
-jsonschema = { version = "0.64", default-features = false }
+jsonschema = { version = "0.65", default-features = false }
 # Reads the vendored WADLs in `tests/dc_spec_contract.rs`. Pure Rust with no
 # dependencies of its own, and its `has_tag_name` matches on the local name,
 # which is what lets one parser read both the default-namespace documents a
