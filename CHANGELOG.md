@@ -8,6 +8,37 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.48.0] — 2026-12-09
+
+### Added
+
+- **`--all-workspaces` on `status`, `fetch`, `pull`, `doctor` and
+  `init-agents`.** Run from the directory that holds a workspace per
+  project, the command runs in each workspace under it, one after another,
+  each in its own section, and ends with a line per workspace. A workspace
+  that fails does not stop the rest; the exit code is the highest any gave.
+  `--json` gives one `jired/workspaces-run/1` document holding each
+  workspace's own. Inside a workspace, or with none under the directory, the
+  flag is exit 2; `--project` beside it is exit 2, and the parser refuses it
+  beside issue keys, `--jql`, `--sprint`, `--board` and the connection
+  flags. `push` takes no such flag.
+- **Agent instructions for the directory that holds the workspaces.** `jired
+  init-agents` run there writes its own short `CLAUDE.md` and `AGENTS.md` —
+  a table of the workspaces, `--dir` to reach one, how to add a project,
+  what runs there without `--dir`, `--all-workspaces` — and the same
+  read-only permission files a workspace gets, so an agent started there no
+  longer asks before every `jired status`. The JSON lists the `workspaces`.
+  `jired init` of a new workspace beside them updates the table where jired
+  wrote it, and reports the files in `workspace.root_agent_files`.
+- **`doctor --all-workspaces` checks across the workspaces**: agent docs
+  written by another jired, the root docs out of date (rewritten), a fetch
+  older than a week or never made, edits waiting to be pushed, a credential
+  kept in a workspace's own `session.db` that no other directory can borrow,
+  workspaces on more than one server, and the server's projects with no
+  workspace. Each check's `workspaces` names the ones it is about.
+- The workspace `CLAUDE.md` mentions the directory above and
+  `--all-workspaces`.
+
 ## [0.47.0] — 2026-12-08
 
 ### Added
