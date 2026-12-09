@@ -52,9 +52,13 @@ workspace per project, they run in each workspace directly under it — each
 directory holding a `.jired/config.toml`, listed again on every run, sorted
 by name — one after another, each with its own lock, as if run with `--dir`
 naming it. Nothing is stored at the root. Inside a workspace, or with no
-workspace under the directory, the flag is exit 2 saying where it works;
-bare `jired pull` in the holding directory stays the error it was, since
-choosing every workspace is not something to guess. A workspace that fails
+workspace under the directory, the flag is exit 2 saying where it works.
+Bare `jired pull` in the holding directory stays an error, since choosing
+every workspace is not something to guess: exit 2 saying the directory holds
+N workspaces but is not one itself, with the hint naming them and the two ways
+on — `jired pull --dir KEY`, and `--all-workspaces` for the commands that take
+it — and `details.workspaces` listing them under `--json`. Every command that
+needs a workspace says so there, not `jired init`. A workspace that fails
 does not stop the rest, and the exit code is the highest any of them gave.
 The human output is a `==> DIR (PROJECT)` section per workspace with the
 command's own output, then a line per workspace (`ok` or `exit N (kind)`) and

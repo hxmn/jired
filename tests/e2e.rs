@@ -17344,9 +17344,88 @@ fn a_write_still_needs_a_workspace() {
         err["message"]
             .as_str()
             .unwrap()
-            .contains("no jired workspace"),
+            .ends_with("holds 1 jired workspace but is not one itself"),
         "{err}"
     );
+    // The whole subcommand path, and no `--all-workspaces` it does not take.
+    assert_eq!(
+        err["hint"], "pick one with `jired role create --dir KEY` (ALPHA)",
+        "{err}"
+    );
+}
+
+/// A workspace command in the holding directory names the workspaces, not
+/// `jired init`, which would make one on top of them.
+#[test]
+fn a_workspace_command_in_the_holding_directory_says_which_to_run_it_in() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+            ("GAMMA", CORP, "user_config"),
+            ("DELTA", CORP, "user_config"),
+        ],
+    );
+
+    let err = ws.json_err(&["pull"], 2);
+    assert_eq!(err["kind"], "usage", "{err}");
+    assert!(
+        err["message"]
+            .as_str()
+            .unwrap()
+            .ends_with("holds 4 jired workspaces but is not one itself"),
+        "{err}"
+    );
+    assert_eq!(
+        err["details"]["workspaces"],
+        json!(["ALPHA", "BETA", "DELTA", "GAMMA"])
+    );
+    assert_eq!(
+        err["hint"],
+        "pick one with `jired pull --dir KEY` (ALPHA, BETA, DELTA, ...), or run it on \
+         all of them with `jired pull --all-workspaces`",
+        "{err}"
+    );
+
+    // `push` has no `--all-workspaces` to offer.
+    let err = ws.json_err(&["push"], 2);
+    assert_eq!(
+        err["hint"], "pick one with `jired push --dir KEY` (ALPHA, BETA, DELTA, ...)",
+        "{err}"
+    );
+
+    // `doctor` finds its workspace another way, and fails the same.
+    let err = ws.json_err(&["doctor"], 2);
+    assert!(
+        err["hint"]
+            .as_str()
+            .unwrap()
+            .contains("`jired doctor --all-workspaces`"),
+        "{err}"
+    );
+
+    let out = ws.cmd(&["status"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("holds 4 jired workspaces"), "{stderr}");
+    assert!(
+        stderr.contains("`jired status --all-workspaces`"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("jired init"), "{stderr}");
+
+    // With nothing under it, a directory is told about `jired init` as ever.
+    let empty = ws.path().join("elsewhere");
+    std::fs::create_dir_all(&empty).unwrap();
+    let out = ws
+        .cmd(&["status", "--json"])
+        .current_dir(&empty)
+        .output()
+        .unwrap();
+    let err: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(err["hint"], "run `jired init` to create one", "{err}");
 }
 
 #[test]

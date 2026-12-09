@@ -395,10 +395,29 @@ pub fn run(cli: Cli) -> ExitCode {
     match result {
         Ok(code) => code,
         Err(err) => {
+            let err =
+                cmd::holding::not_one_itself(&cli.global, || invoked(std::env::args_os()), err);
             out.report_error(&err);
             err.exit_code()
         }
     }
+}
+
+/// The subcommand path in `args`, `["sprint", "add"]`, for an error that
+/// repeats it. Parsed again, because the derived [`Command`] cannot name
+/// itself; empty when `args` do not parse.
+fn invoked(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<String> {
+    use clap::CommandFactory;
+    let Ok(matches) = Cli::command().try_get_matches_from(args) else {
+        return Vec::new();
+    };
+    let mut path = Vec::new();
+    let mut at = &matches;
+    while let Some((name, sub)) = at.subcommand() {
+        path.push(name.to_string());
+        at = sub;
+    }
+    path
 }
 
 /// A command whose stdout is what it was run for, rather than an account of
@@ -722,6 +741,19 @@ mod tests {
         }
         assert!(Cli::try_parse_from(["jired", "pull", "--token", "x"]).is_err());
         assert!(Cli::try_parse_from(["jired", "init", "--token", "x"]).is_ok());
+    }
+
+    /// The path a hint repeats is the subcommands', whatever flags sit
+    /// between them.
+    #[test]
+    fn invoked_is_the_subcommand_path() {
+        let path = |args: &[&str]| invoked(args.iter().map(std::ffi::OsString::from));
+        assert_eq!(path(&["jired", "pull"]), ["pull"]);
+        assert_eq!(
+            path(&["jired", "--json", "role", "create", "QA", "-v"]),
+            ["role", "create"]
+        );
+        assert!(path(&["jired", "--no-such-flag"]).is_empty());
     }
 
     /// What names one project or one server cannot go to every workspace.

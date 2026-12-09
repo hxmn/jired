@@ -103,6 +103,56 @@ pub(crate) fn require(g: &GlobalArgs) -> Result<(PathBuf, Vec<Member>)> {
     Ok((root, members))
 }
 
+/// `err`, unless it is [`Workspace::discover`] failing in a directory that
+/// holds workspaces. Its hint there, `jired init`, would make a workspace on
+/// top of the others, when what was meant is one of them — or all of them,
+/// which is never guessed. `command` is the subcommand path, `["sprint",
+/// "add"]`, asked for only when the error is that one.
+pub(crate) fn not_one_itself(
+    g: &GlobalArgs,
+    command: impl FnOnce() -> Vec<String>,
+    err: JiredError,
+) -> JiredError {
+    if g.dir.is_some() {
+        return err;
+    }
+    let Ok(here) = std::env::current_dir() else {
+        return err;
+    };
+    if err.message != Workspace::not_found(&here).message {
+        return err;
+    }
+    let members = workspaces_under(&here);
+    let command = command().join(" ");
+    if members.is_empty() || command.is_empty() {
+        return err;
+    }
+    let names: Vec<String> = members.into_iter().map(|m| m.name).collect();
+    let mut listed = names.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+    if names.len() > 3 {
+        listed.push_str(", ...");
+    }
+    // `--dir` after the subcommand, as the root agent docs write it, so the
+    // command still matches a `jired push:*` permission pattern.
+    let mut hint = format!("pick one with `jired {command} --dir KEY` ({listed})");
+    if FAN_OUT.contains(&command.as_str()) {
+        hint.push_str(&format!(
+            ", or run it on all of them with `jired {command} --all-workspaces`"
+        ));
+    }
+    JiredError::usage(format!(
+        "{} holds {} but is not one itself",
+        here.display(),
+        match names.len() {
+            1 => "1 jired workspace".to_string(),
+            n => format!("{n} jired workspaces"),
+        }
+    ))
+    .with_detail("dir", here.display().to_string())
+    .with_detail("workspaces", names)
+    .with_hint(hint)
+}
+
 /// What one workspace's run came to, as `workspaces-run` reports it.
 #[derive(Debug, Serialize)]
 pub(crate) struct Ran {

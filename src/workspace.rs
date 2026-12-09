@@ -48,15 +48,21 @@ impl Workspace {
             }
             match dir.parent() {
                 Some(p) => dir = p,
-                None => {
-                    return Err(JiredError::usage(format!(
-                        "no jired workspace found in {} or any parent directory",
-                        start.display()
-                    ))
-                    .with_hint("run `jired init` to create one"))
-                }
+                None => return Err(Self::not_found(&start)),
             }
         }
+    }
+
+    /// The error [`Workspace::discover`] fails with from `start`. The CLI
+    /// compares against it to tell this failure from the other usage errors,
+    /// and says something better in a directory that holds workspaces.
+    pub fn not_found(start: &Path) -> JiredError {
+        JiredError::usage(format!(
+            "no jired workspace found in {} or any parent directory",
+            start.display()
+        ))
+        .with_detail("dir", start.display().to_string())
+        .with_hint("run `jired init` to create one")
     }
 
     pub fn root(&self) -> &Path {

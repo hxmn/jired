@@ -212,7 +212,9 @@ From that directory, `jired status --all-workspaces` runs `status` in every
 workspace under it, one after another, and so do `fetch`, `pull`, `doctor`
 and `init-agents` with the same flag: one that fails does not stop the rest,
 and `--json` gives one document holding each workspace's own. `push` takes
-no such flag; push one workspace at a time, `jired push --dir DELTA`.
+no such flag; push one workspace at a time, `jired push --dir DELTA`. Any
+other workspace command run there without `--dir` is an error naming the
+workspaces it could mean.
 
 ## For agents
 
