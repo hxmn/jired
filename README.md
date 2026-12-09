@@ -223,6 +223,12 @@ are machine-readable: stdout carries one versioned result document, stderr
 carries the structured error and nothing else. `--no-input` never prompts and
 exits 7 naming any missing value.
 
+The directory that holds a workspace per project gets its own, much shorter
+pair from `jired init-agents` run there: the workspaces in a table, how to
+reach one with `--dir`, what runs there without one, and `--all-workspaces`,
+with the same read-only permissions, so an agent started there neither asks
+before every `jired status` nor goes looking in `state.db`.
+
 ```sh
 jired pull --json --no-input || test $? -eq 5   # 5 means conflicts; the default strategy wrote nothing
 jired schema pull                               # JSON Schema for that output

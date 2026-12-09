@@ -17,6 +17,10 @@ use crate::workspace::Workspace;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+/// The commands that take `--all-workspaces`, for the root agent docs. `push`
+/// is deliberately not one: a push is reviewed one workspace at a time.
+pub(crate) const FAN_OUT: &[&str] = &["status", "fetch", "pull", "doctor", "init-agents"];
+
 /// A workspace directly under the holding directory, with what its config
 /// file says. Every value is `None` when the file does not parse: such a
 /// workspace is still listed, because `doctor` is how it gets mended.
@@ -251,6 +255,21 @@ mod tests {
         assert_eq!(found[0].dir, root.path().join("ALPHA"));
         assert_eq!(found[1].url, None, "a config that does not parse");
         assert_eq!(found[1].project, None);
+    }
+
+    /// The root docs name these; each has to take the flag they promise.
+    #[test]
+    fn every_fan_out_command_takes_the_flag() {
+        use clap::CommandFactory;
+        let cli = crate::cli::Cli::command();
+        for name in FAN_OUT {
+            let sub = cli.find_subcommand(name).expect("a subcommand");
+            assert!(
+                sub.get_arguments()
+                    .any(|a| a.get_long() == Some("all-workspaces")),
+                "`jired {name}` has no --all-workspaces"
+            );
+        }
     }
 
     #[test]

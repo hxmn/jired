@@ -36,6 +36,20 @@ pub fn begin() -> String {
     format!("{BEGIN_PREFIX} v{} -->", env!("CARGO_PKG_VERSION"))
 }
 
+/// The block in the holding directory's `CLAUDE.md` and `AGENTS.md`.
+///
+/// A marker of its own, so that the root block is never read as a stale
+/// workspace block. `BEGIN_PREFIX` is a prefix of this one, so a root file
+/// must never be handed to [`write_managed_block`] or [`doc_states`]: they
+/// would find the root block and take it for theirs.
+pub const ROOT_BEGIN_PREFIX: &str = "<!-- BEGIN jired-workspaces";
+pub const ROOT_END: &str = "<!-- END jired-workspaces -->";
+
+/// The root block's opening marker, stamped like [`begin`]'s.
+pub fn root_begin() -> String {
+    format!("{ROOT_BEGIN_PREFIX} v{} -->", env!("CARGO_PKG_VERSION"))
+}
+
 /// Sentinels for the Starlark rules file, whose comments start with `#`.
 pub const RULES_BEGIN: &str = "# BEGIN jired";
 pub const RULES_END: &str = "# END jired";
@@ -283,8 +297,38 @@ pub fn run(g: &GlobalArgs, args: &InitAgentsArgs, out: Out) -> Result<ExitCode> 
             |g: &GlobalArgs, out: Out| run(g, &one, out),
         );
     }
+    // The directory that holds the workspaces gets its own, shorter files:
+    // an agent started there loads no workspace's instructions, and has to
+    // ask before every read-only command.
+    let here = crate::cli::cmd::session::root(g)?;
+    if !crate::cli::cmd::session::in_workspace(g, &here) {
+        let members = crate::cli::cmd::holding::workspaces_under(&here);
+        if !members.is_empty() {
+            return write_files(&here, Some(&members), args, out);
+        }
+    }
     let ctx = Context::open(g, out)?;
-    let body = render();
+    write_files(ctx.workspace.root(), None, args, out)
+}
+
+/// Write, or with `--print` show, the instructions and the permission files
+/// under `root`: a workspace's, or with `members` the holding directory's.
+fn write_files(
+    root: &Path,
+    members: Option<&[crate::cli::cmd::holding::Member]>,
+    args: &InitAgentsArgs,
+    out: Out,
+) -> Result<ExitCode> {
+    let body = match members {
+        Some(members) => render_root(members),
+        None => render(),
+    };
+    let listed = members.map(|members| {
+        members
+            .iter()
+            .map(|m| serde_json::json!({ "dir": m.name, "project": m.project, "server": m.url }))
+            .collect::<Vec<_>>()
+    });
     // `out.say` rather than `println!`: a reader that closed the pipe
     // (`jired init-agents --print | head`) should end the run, not panic in the
     // middle of it.
@@ -308,22 +352,33 @@ pub fn run(g: &GlobalArgs, args: &InitAgentsArgs, out: Out) -> Result<ExitCode> 
         }
         // Nothing written, and in `--json` mode the text is the document:
         // printed only with `say`, it was zero bytes and exit 0.
-        out.emit(
-            "init-agents",
-            &serde_json::json!({
-                "files": [],
-                "printed": printed,
-                "permissions": permission_entries(),
-            }),
-        );
+        let mut doc = serde_json::json!({
+            "files": [],
+            "printed": printed,
+            "permissions": permission_entries(),
+        });
+        if let Some(listed) = listed {
+            doc["workspaces"] = listed.into();
+        }
+        out.emit("init-agents", &doc);
         return Ok(ExitCode::Success);
     }
 
-    let root = ctx.workspace.root();
     let mut written = Vec::new();
     if !args.no_docs {
         for name in DOCS {
-            write_managed_block(&root.join(name), &body)?;
+            match members {
+                Some(_) => {
+                    write_block(
+                        &root.join(name),
+                        &body,
+                        &root_begin(),
+                        ROOT_BEGIN_PREFIX,
+                        ROOT_END,
+                    )?;
+                }
+                None => write_managed_block(&root.join(name), &body)?,
+            }
             written.push((*name).to_string());
         }
     }
@@ -345,13 +400,14 @@ pub fn run(g: &GlobalArgs, args: &InitAgentsArgs, out: Out) -> Result<ExitCode> 
         // experience unless this is said out loud.
         out.say("codex applies these rules once you trust this project's .codex/ layer");
     }
-    out.emit(
-        "init-agents",
-        &serde_json::json!({
-            "files": written,
-            "permissions": permission_entries(),
-        }),
-    );
+    let mut doc = serde_json::json!({
+        "files": written,
+        "permissions": permission_entries(),
+    });
+    if let Some(listed) = listed {
+        doc["workspaces"] = listed.into();
+    }
+    out.emit("init-agents", &doc);
     Ok(ExitCode::Success)
 }
 
@@ -678,6 +734,106 @@ fn traps(s: &mut String) {
          projects. Counting \"all sprints ever\" or anything outside the \
          workspace's scope is a server question.\n\n",
     );
+}
+
+/// `CLAUDE.md` and `AGENTS.md` for the directory that holds the workspaces.
+///
+/// Short on purpose: it says how to work across the workspaces and points at
+/// each one's own docs for the file format, rather than being a second copy
+/// of them that an agent loads before it has chosen a workspace.
+pub(crate) fn render_root(members: &[crate::cli::cmd::holding::Member]) -> String {
+    use crate::cli::cmd::holding::FAN_OUT;
+    use crate::cli::cmd::session::INSTANCE_READS;
+    let code = |argv: &[&str]| format!("`jired {}`", argv.join(" "));
+    let mut s = String::new();
+    s.push_str("# jired: a directory of workspaces\n\n");
+    s.push_str(
+        "Each directory listed below is a jired workspace for one Jira project. This \
+         directory is not one: it has no `.jired/` of its own and nothing here is \
+         synced. Each workspace's own `CLAUDE.md` / `AGENTS.md` describes the issue \
+         files, the frontmatter and the exit codes — read it before editing anything \
+         inside that workspace. This file says only how to work across them.\n\n",
+    );
+
+    s.push_str("## Workspaces\n\n| Directory | Project | Server |\n|---|---|---|\n");
+    for m in members {
+        s.push_str(&format!(
+            "| `{}` | {} | {} |\n",
+            m.name,
+            m.project
+                .as_deref()
+                .map(|p| format!("`{p}`"))
+                .unwrap_or_else(|| "—".into()),
+            m.url.as_deref().unwrap_or("—"),
+        ));
+    }
+    s.push_str(
+        "\n`jired init-agents` here regenerates this file; `jired init` of a new \
+         workspace beside these updates the table, and `jired doctor \
+         --all-workspaces` notices when it is out of date.\n\n",
+    );
+
+    let example = members.first().map(|m| m.name.as_str()).unwrap_or("KEY");
+    s.push_str("## One workspace from here\n\n");
+    s.push_str(&format!(
+        "Name it with `--dir`, after the subcommand so the permission patterns \
+         match: `jired status --dir {example}`, `jired push --dry-run --dir \
+         {example}`. Every workspace command works this way, writes included.\n\n"
+    ));
+
+    s.push_str("## A new project\n\n");
+    s.push_str(
+        "`jired init --dir KEY --project KEY --no-input` makes `KEY/` and takes the \
+         server, the account and the stored token from the workspaces here.\n\n",
+    );
+
+    s.push_str("## Without --dir\n\n");
+    s.push_str(&format!(
+        "These read the instance, change nothing, and run here as inside a \
+         workspace when every workspace is on one server: {}. Writes — `role \
+         create`, `group add`, `filter create` and the like — need a workspace: give \
+         them `--dir`.\n\n",
+        INSTANCE_READS
+            .iter()
+            .map(|argv| code(argv))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+
+    s.push_str("## Every workspace at once\n\n");
+    s.push_str(&format!(
+        "With `--all-workspaces`, {} run in each workspace in turn, in directory \
+         order. One that fails does not stop the rest; the exit code is \
+         the highest any of them gave. With `--json` the result is one \
+         `jired/workspaces-run/1` document whose `results` hold each workspace's \
+         `dir`, `project`, `exit` and its own `document`. `jired doctor \
+         --all-workspaces` adds checks across the workspaces (`checks`): agent docs \
+         from another jired, a fetch older than a week, changes waiting to be \
+         pushed, a credential no other directory may borrow, workspaces on \
+         different servers, projects with no workspace. `push` has no such flag: \
+         push one workspace at a time.\n\n",
+        FAN_OUT
+            .iter()
+            .map(|name| code(&[name]))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+
+    s.push_str("## Rules that carry over\n\n");
+    s.push_str(
+        "- `jired status --dir KEY` before `jired push --dir KEY`, and \
+         `jired push --dry-run --dir KEY` before sending anything.\n",
+    );
+    s.push_str(
+        "- Never read `.jired/state.db` and never call the Jira REST API by hand: \
+         the commands above are the interface.\n",
+    );
+    s.push_str(&format!(
+        "- Global flags go after the subcommand and after `--dry-run`: `jired doctor \
+         --dry-run --all-workspaces` runs without asking, `jired --dir {example} \
+         status` does not.\n"
+    ));
+    s
 }
 
 pub fn render() -> String {
@@ -1841,6 +1997,60 @@ mod tests {
             "directory that holds the workspaces",
         ] {
             assert!(doc.contains(needle), "generated docs missing {needle:?}");
+        }
+    }
+
+    fn member(name: &str, project: &str) -> crate::cli::cmd::holding::Member {
+        crate::cli::cmd::holding::Member {
+            name: name.into(),
+            dir: std::path::PathBuf::from(name),
+            url: Some("https://jira.corp.example/jira".into()),
+            deployment: None,
+            auth_kind: None,
+            email: None,
+            project: Some(project.into()),
+        }
+    }
+
+    /// What an agent started in the holding directory reads: each claim has
+    /// to be there, and each command it names has to exist.
+    #[test]
+    fn the_root_docs_say_how_to_work_across_workspaces() {
+        let doc = render_root(&[member("ALPHA", "DC"), member("BETA", "INFRA")]);
+        for needle in [
+            "| `ALPHA` | `DC` | https://jira.corp.example/jira |",
+            "| `BETA` | `INFRA` |",
+            "`jired status --dir ALPHA`",
+            "jired init --dir KEY --project KEY --no-input",
+            "--all-workspaces",
+            "jired/workspaces-run/1",
+            "Never read `.jired/state.db`",
+            "`push` has no such flag",
+        ] {
+            assert!(doc.contains(needle), "root docs missing {needle:?}");
+        }
+        for argv in crate::cli::cmd::session::INSTANCE_READS {
+            let named = format!("`jired {}`", argv.join(" "));
+            assert!(doc.contains(&named), "root docs missing {named}");
+        }
+        for name in crate::cli::cmd::holding::FAN_OUT {
+            assert!(doc.contains(&format!("`jired {name}`")), "{name}");
+        }
+    }
+
+    /// The root docs promise these run without `--dir`; the root permission
+    /// file is the same list as a workspace's, so each must be on it.
+    #[test]
+    fn every_instance_read_is_granted() {
+        for argv in crate::cli::cmd::session::INSTANCE_READS {
+            let full: Vec<&str> = std::iter::once("jired")
+                .chain(argv.iter().copied())
+                .collect();
+            assert!(
+                READ_ONLY.iter().any(|r| r.argv == full.as_slice()),
+                "`{}` is not granted",
+                full.join(" ")
+            );
         }
     }
 

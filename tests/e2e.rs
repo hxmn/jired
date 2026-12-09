@@ -17602,3 +17602,60 @@ fn init_agents_all_workspaces_refreshes_each_workspace() {
         "the root is not written"
     );
 }
+
+// ---- agent docs in the directory that holds the workspaces ------------------
+
+#[test]
+fn init_agents_in_the_holding_directory_writes_the_root_files() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    let doc = ws.json(&["init-agents"]);
+    validate_against("init-agents", &doc);
+    assert_eq!(doc["workspaces"].as_array().unwrap().len(), 2, "{doc:#}");
+    assert_eq!(doc["workspaces"][0]["dir"], "ALPHA");
+    for name in [
+        "CLAUDE.md",
+        "AGENTS.md",
+        ".claude/settings.json",
+        ".codex/rules/default.rules",
+    ] {
+        assert!(ws.path().join(name).is_file(), "{name} was not written");
+    }
+    let claude = ws.read("CLAUDE.md");
+    assert!(
+        claude.contains("`ALPHA`") && claude.contains("`BETA`"),
+        "{claude}"
+    );
+    assert!(
+        claude.starts_with("<!-- BEGIN jired-workspaces v"),
+        "{claude}"
+    );
+    assert!(ws
+        .read(".claude/settings.json")
+        .contains("Bash(jired status:*)"),);
+    // Not a workspace's block, so nothing reads it as a stale one.
+    assert!(!ws.path().join(".jired").exists());
+}
+
+#[test]
+fn init_agents_print_in_the_holding_directory_writes_nothing() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(&ws, &[("ALPHA", CORP, "user_config")]);
+    let doc = ws.json(&["init-agents", "--print"]);
+    validate_against("init-agents", &doc);
+    assert!(
+        doc["printed"]["CLAUDE.md"]
+            .as_str()
+            .unwrap()
+            .contains("`ALPHA`"),
+        "{doc:#}"
+    );
+    assert!(!ws.path().join("CLAUDE.md").exists());
+    assert!(!ws.path().join(".claude").exists());
+}

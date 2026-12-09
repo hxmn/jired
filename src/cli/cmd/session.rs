@@ -65,6 +65,29 @@ pub(crate) fn connect_instance(g: &GlobalArgs, out: Out) -> Result<Session> {
     })
 }
 
+/// The commands [`connect_instance`] lets run from the holding directory, as
+/// argv after `jired`. The root agent docs list them from here, and a test
+/// holds each to the read-only grants.
+pub(crate) const INSTANCE_READS: &[&[&str]] = &[
+    &["projects"],
+    &["fields"],
+    &["issue-types"],
+    &["statuses"],
+    &["priorities"],
+    &["resolutions"],
+    &["link-types"],
+    &["roles"],
+    &["groups"],
+    &["group", "show"],
+    &["user", "show"],
+    &["user", "find"],
+    &["filters"],
+    &["filter", "show"],
+    &["filter", "run"],
+    &["permission-schemes"],
+    &["permission-scheme", "show"],
+];
+
 /// Where the command was asked to run: `--dir`, or here.
 pub(crate) fn root(g: &GlobalArgs) -> Result<PathBuf> {
     match &g.dir {

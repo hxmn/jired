@@ -13,7 +13,7 @@
       "const": "jired/init-agents/1"
     },
     "files": {
-      "description": "Paths written, relative to the workspace root",
+      "description": "Paths written, relative to the workspace root (or to the directory that holds the workspaces)",
       "type": "array",
       "items": {
         "type": "string"
@@ -31,6 +31,33 @@
       "type": "object",
       "additionalProperties": {
         "type": "string"
+      }
+    },
+    "workspaces": {
+      "description": "In the directory that holds the workspaces: the workspaces its files list",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "dir"
+        ],
+        "properties": {
+          "dir": {
+            "type": "string"
+          },
+          "project": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       }
     },
     "warnings": {

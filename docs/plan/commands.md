@@ -2246,5 +2246,19 @@ cannot truncate it. A block whose stamp or body is not this build's is what
 repairs, naming the version that wrote it.
 JSON: `{"schema":"jired/init-agents/1","files":[…],"permissions":[…]}`.
 
+**In the directory that holds the workspaces** — no enclosing workspace, and
+at least one directly under it — it writes that directory's own four files.
+`CLAUDE.md`/`AGENTS.md` are short: a table of the workspaces (directory,
+project, server), how to address one from there (`--dir KEY`, after the
+subcommand so the permission patterns match), how to add a project (`jired
+init --dir KEY --project KEY --no-input`), which instance reads run there
+without `--dir` (`cmd::session::INSTANCE_READS`), the fan-out commands, and
+the rules that carry over; the file format is left to each workspace's own
+docs. The block has its own markers, `<!-- BEGIN jired-workspaces v0.48.0 -->`
+… `<!-- END jired-workspaces -->`, so `status` and `doctor` never read it as a
+stale workspace block. The permission files are the same as a workspace's.
+`--print`, `--no-docs` and `--no-permissions` behave as they do in a
+workspace. The JSON adds `"workspaces":[{"dir","project","server"}]`.
+
 ### `jired schema [name]`
 Prints JSON Schemas: frontmatter, every `jired/*/1` output, the error shape.

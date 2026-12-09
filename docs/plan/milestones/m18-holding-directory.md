@@ -632,10 +632,10 @@ docs cover, `workspaces` in the JSON). README **For agents**: one sentence
 that the holding directory gets its own short instructions from
 `jired init-agents` there.
 
-- [ ] `INSTANCE_READS`, `FAN_OUT`, root markers, `render_root`, `root_doc_states`, `refresh_root_docs`
-- [ ] `init-agents` in the holding directory, `--print`/`--no-docs`/`--no-permissions`
-- [ ] schema field; five unit tests, two e2e tests
-- [ ] commands.md, README
+- [x] `INSTANCE_READS`, `FAN_OUT`, root markers, `render_root` (`root_doc_states` and `refresh_root_docs` moved to M18.6, their first caller, with their two tests: an unused function fails `clippy -D warnings`)
+- [x] `init-agents` in the holding directory, `--print`/`--no-docs`/`--no-permissions`
+- [x] schema field; three unit tests, two e2e tests
+- [x] commands.md, README
 
 ### M18.6 `init` keeps the root table current
 
