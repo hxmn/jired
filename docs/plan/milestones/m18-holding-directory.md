@@ -831,7 +831,7 @@ That is expected: `doctor` repairs them.
 
 Docs: none beyond the generated text.
 
-- [ ] paragraph, test needles
+- [x] paragraph, test needles
 
 ### M18.9 Archive and release 0.48.0
 

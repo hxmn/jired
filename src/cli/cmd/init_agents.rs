@@ -1055,6 +1055,14 @@ pub fn render() -> String {
          directory that holds the workspaces, one per project, when they are all \
          on one server; a write needs a workspace.\n\n",
     );
+    s.push_str(
+        "When this workspace sits beside others, one per project, the directory \
+         holding them has its own short `CLAUDE.md` / `AGENTS.md` (`jired \
+         init-agents` there writes them). From there `jired status \
+         --all-workspaces`, and the same flag on `fetch`, `pull`, `doctor` and \
+         `init-agents`, runs the command in every workspace in turn and reports \
+         each; `push` never takes it.\n\n",
+    );
 
     s.push_str("## Comments\n\n");
     s.push_str("- Existing: `### [c-10812] Jane Doe — 2026-08-15T10:32:00Z`. Edit the body below it to update the comment.\n");
@@ -2060,6 +2068,8 @@ mod tests {
             "`jired link-types`",
             "Never read `.jired/state.db` for these values",
             "directory that holds the workspaces",
+            "--all-workspaces",
+            "its own short `CLAUDE.md`",
         ] {
             assert!(doc.contains(needle), "generated docs missing {needle:?}");
         }
