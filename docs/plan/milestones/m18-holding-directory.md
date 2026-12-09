@@ -248,8 +248,8 @@ Do not test the shaping here: `set_shape` writes a global that other tests'
 
 Docs: none (internal).
 
-- [ ] `capture`, `error_document`, `emit` honours the slot
-- [ ] two unit tests, `GLOBALS` lock on the four tests that park
+- [x] `capture`, `error_document`, `emit` honours the slot
+- [x] two unit tests, `GLOBALS` lock on the four tests that park
 
 ### M18.3 `--all-workspaces`: the fan-out, and `status`
 

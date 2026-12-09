@@ -200,6 +200,44 @@ fn note_write(result: std::io::Result<()>) {
     }
 }
 
+/// While `Some`, [`Out::emit`] keeps its document here instead of writing it;
+/// the inner value is the document, once one was emitted. See [`capture`].
+static CAPTURED: Mutex<Option<Option<serde_json::Value>>> = Mutex::new(None);
+
+/// Run `f`, keeping the document it emits instead of printing it.
+///
+/// For `--all-workspaces`, which runs a command once per workspace and prints
+/// one document holding all of theirs. The kept document has its parked
+/// warnings merged, as a printed one would, and is *not* shaped: `--fields`
+/// and `--json-compact` apply to the document that holds it, so a path into
+/// it is walked once rather than pruned twice. Not reentrant, and it need not
+/// be: a run is never fanned out from inside a fan-out.
+pub fn capture<R>(f: impl FnOnce() -> R) -> (R, Option<serde_json::Value>) {
+    if let Ok(mut slot) = CAPTURED.lock() {
+        *slot = Some(None);
+    }
+    let result = f();
+    let doc = CAPTURED
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+        .flatten();
+    (result, doc)
+}
+
+/// The document [`Out::report_error`] writes to stderr in `--json` mode: the
+/// error, with the warnings parked so far drained into it.
+pub fn error_document(err: &JiredError) -> serde_json::Value {
+    let mut doc = err.to_json();
+    let parked = drain_parked();
+    if !parked.is_empty() {
+        if let serde_json::Value::Object(map) = &mut doc {
+            map.insert("warnings".into(), serde_json::json!(parked));
+        }
+    }
+    doc
+}
+
 /// Verbosity, so the error renderer can decide how much to show.
 static VERBOSE: AtomicBool = AtomicBool::new(false);
 
@@ -283,6 +321,12 @@ impl Out {
         }
         let mut doc = envelope(name, payload);
         merge_parked(&mut doc, drain_parked());
+        if let Ok(mut slot) = CAPTURED.lock() {
+            if let Some(kept) = slot.as_mut() {
+                *kept = Some(doc);
+                return;
+            }
+        }
         // Shaped last, so a warning parked before the projection can still be
         // asked for by name and is still dropped by `--fields` when it was not.
         let doc = shaped(doc);
@@ -337,13 +381,7 @@ impl Out {
 
     pub fn report_error(&self, err: &JiredError) {
         if self.json {
-            let mut doc = err.to_json();
-            let parked = drain_parked();
-            if !parked.is_empty() {
-                if let serde_json::Value::Object(map) = &mut doc {
-                    map.insert("warnings".into(), serde_json::json!(parked));
-                }
-            }
+            let doc = error_document(err);
             let mut stderr = std::io::stderr().lock();
             let _ = serde_json::to_writer(&mut stderr, &doc);
             let _ = stderr.write_all(b"\n");
@@ -439,6 +477,15 @@ fn drain_parked() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The parked warnings and the capture slot are process-wide, and unit
+    /// tests run in parallel: every test that parks takes this first, or one
+    /// drains what another just parked.
+    static GLOBALS: Mutex<()> = Mutex::new(());
+
+    fn globals() -> std::sync::MutexGuard<'static, ()> {
+        GLOBALS.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     #[test]
     fn envelope_tags_schema_and_flattens_payload() {
@@ -596,6 +643,7 @@ mod tests {
     /// rather than corrupting stderr.
     #[test]
     fn json_mode_parks_warnings_instead_of_printing_them() {
+        let _g = globals();
         drain_parked();
         let out = Out::new(true, false);
         out.warn("token stored unencrypted");
@@ -607,6 +655,7 @@ mod tests {
     /// losing it rather than quieting it.
     #[test]
     fn a_silent_run_still_parks_its_warnings_for_the_document() {
+        let _g = globals();
         drain_parked();
         let out = Out::silent(true);
         assert!(
@@ -621,5 +670,35 @@ mod tests {
         let out = Out::silent(false);
         out.warn("token stored unencrypted");
         assert!(drain_parked().is_empty());
+    }
+
+    #[test]
+    fn a_captured_document_is_not_printed_and_keeps_its_warnings() {
+        let _g = globals();
+        drain_parked();
+        let out = Out::new(true, false);
+        let ((), doc) = capture(|| {
+            out.warn("w");
+            out.emit("fetch", &serde_json::json!({"a": 1}));
+        });
+        assert_eq!(
+            doc,
+            Some(serde_json::json!({"schema": "jired/fetch/1", "a": 1, "warnings": ["w"]}))
+        );
+        // The slot is closed again: nothing more is kept.
+        assert!(CAPTURED.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn error_document_drains_the_parked_warnings() {
+        let _g = globals();
+        drain_parked();
+        park("w");
+        let doc = error_document(&JiredError::usage("x"));
+        assert_eq!(doc["schema"], "jired/error/1");
+        assert_eq!(doc["warnings"], serde_json::json!(["w"]));
+        assert!(error_document(&JiredError::usage("x"))
+            .get("warnings")
+            .is_none());
     }
 }
