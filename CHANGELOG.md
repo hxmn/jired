@@ -8,6 +8,15 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.48.1] — 2026-12-09
+
+### Changed
+
+- Dependencies are at their latest compatible releases: comrak 1.4, rand
+  0.10.5 and unicode-segmentation 1.14, with patch releases further down
+  the tree, and jsonschema 0.65 for the tests. Nothing jired reads, writes
+  or sends changes.
+
 ## [0.48.0] — 2026-12-09
 
 ### Added
