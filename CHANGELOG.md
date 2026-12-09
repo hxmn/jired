@@ -8,6 +8,19 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.48.2] — 2026-12-09
+
+### Fixed
+
+- A workspace command run without `--dir` in the directory that holds the
+  workspaces said to run `jired init`, which would have made a workspace on
+  top of them. It now says the directory holds N workspaces but is not one
+  itself, and the hint names them and both ways on: `jired pull --dir KEY`,
+  or `jired pull --all-workspaces` for the commands that take it. Under
+  `--json` the usage error carries the directory and the workspace names as
+  `details.dir` and `details.workspaces`. Anywhere else the message is as it
+  was.
+
 ## [0.48.1] — 2026-12-09
 
 ### Changed
