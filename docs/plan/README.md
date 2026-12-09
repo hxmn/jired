@@ -41,7 +41,7 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | M13 | [m13-permission-schemes.md](archive/m13-permission-schemes.md) | Permission schemes as objects: list, show, create (empty or a copy), rename, assign to a project, delete | done (0.44.0) |
 | M14 | [m14-screens.md](archive/m14-screens.md) | Screens as files under `admin/screens/`: which screen each issue type uses (read-only), and each screen's tabs and fields, edited and pushed. Part two — creating screens and schemes — waits on the probe | part one done (0.45.0); part two blocked ([../backlog/m14-part-two-screen-objects.md](../backlog/m14-part-two-screen-objects.md)) |
 | M15–M17 | [instance-admin.md §6](instance-admin.md#6-milestones) | Workflows read everywhere and written on Cloud (M15), workflows written on Data Center (M16), a session from a browser window (M17) | **planned** — outlined only; each waits on probe answers ([../backlog/](../backlog/README.md)) |
-| M18 | [m18-holding-directory.md](milestones/m18-holding-directory.md) | The directory that holds a workspace per project (#66): its own agent instructions, `--all-workspaces` on `status`, `fetch`, `pull`, `doctor` and `init-agents`, and `doctor`'s checks across workspaces | **planned** — fully specified, nothing built; ships as 0.48.0 |
+| M18 | [m18-holding-directory.md](archive/m18-holding-directory.md) | The directory that holds a workspace per project (#66): its own agent instructions, `--all-workspaces` on `status`, `fetch`, `pull`, `doctor` and `init-agents`, and `doctor`'s checks across workspaces | done (0.48.0) |
 
 ## Where the project stands
 

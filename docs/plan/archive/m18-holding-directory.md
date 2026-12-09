@@ -11,7 +11,9 @@ a new schema, new fields).
 
 ## Status
 
-**Planned.** Nothing built.
+**Done** (0.48.0). Built as planned, except that `run_each` and `finish` were
+split out in M18.3 rather than M18.7, and `root_doc_states` and
+`refresh_root_docs` landed in M18.6, their first caller.
 
 ## How to use this document
 
@@ -100,24 +102,24 @@ building.
 
 ## Acceptance criteria
 
-- [ ] `jired init-agents` in a directory holding two fixture workspaces writes
+- [x] `jired init-agents` in a directory holding two fixture workspaces writes
       `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json` and
       `.codex/rules/default.rules` there; the table lists both; `--print` writes
       nothing. (M18.5)
-- [ ] `jired init --dir NEW …` beside them rewrites the root table, and leaves
+- [x] `jired init --dir NEW …` beside them rewrites the root table, and leaves
       alone a root `CLAUDE.md` that jired did not write. (M18.6)
-- [ ] `status`, `fetch`, `pull`, `doctor` and `init-agents` take
+- [x] `status`, `fetch`, `pull`, `doctor` and `init-agents` take
       `--all-workspaces`. With one workspace failing, the others still run and
       the exit code is the failing one's. `schemas/workspaces-run.json` is
       registered in `cmd::schema::SCHEMAS`. (M18.3, M18.4)
-- [ ] `--all-workspaces` inside a workspace, or in a directory with none under
+- [x] `--all-workspaces` inside a workspace, or in a directory with none under
       it, is exit 2 with a message saying where it works. (M18.3)
-- [ ] `doctor --all-workspaces` reports each cross-workspace check, each with
+- [x] `doctor --all-workspaces` reports each cross-workspace check, each with
       a fixture. (M18.7)
-- [ ] The workspace `CLAUDE.md` mentions the root docs and `--all-workspaces`.
+- [x] The workspace `CLAUDE.md` mentions the root docs and `--all-workspaces`.
       (M18.8)
-- [ ] `docs/plan/commands.md` and `README.md` describe all of it. (each task)
-- [ ] Released as 0.48.0. (M18.9)
+- [x] `docs/plan/commands.md` and `README.md` describe all of it. (each task)
+- [x] Released as 0.48.0. (M18.9)
 
 ## Tasks
 

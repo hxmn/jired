@@ -20,6 +20,7 @@ code; for what is left, [../README.md](../README.md).
 | [m12-roles.md](m12-roles.md) | Roles, and `admin/roles.toml` | 0.44.0 |
 | [m13-permission-schemes.md](m13-permission-schemes.md) | Permission schemes as objects | 0.44.0 |
 | [m14-screens.md](m14-screens.md) | Screens as files, part one; part two is [../../backlog/m14-part-two-screen-objects.md](../../backlog/m14-part-two-screen-objects.md) | 0.45.0 |
+| [m18-holding-directory.md](m18-holding-directory.md) | The directory that holds the workspaces: root agent docs, `--all-workspaces`, `doctor` across workspaces | 0.48.0 |
 | [cloud-run-2026-12-01-report.md](cloud-run-2026-12-01-report.md), [cloud-run-2026-12-01-findings.md](cloud-run-2026-12-01-findings.md) | The one live Cloud campaign, against 0.41.1: totals, observations and findings. Its S1 and S2 findings were fixed in 0.42.1–0.43.1; the S3 ones still open are listed in [../open-items.md](../open-items.md) | 2026-12-01 |
 | [usability-review-2026-08.md](usability-review-2026-08.md) | A review of the CLI's surface and errors, and the phases that answered it | 2026-08-21 |
 
