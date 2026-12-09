@@ -218,6 +218,12 @@ beside an existing workspace, `jired init --dir ../DELTA --project DELTA --no-in
 `init -h` ends with what is filled in when left out — `--dir` created, `--url`,
 `--deployment`, `--auth`, `--email` and `--token` worked out — and a call without
 prompts, because each of those used to be learned by trying it.
+Where the directory holding the new workspace has a root `CLAUDE.md` or
+`AGENTS.md` carrying jired's `jired-workspaces` block (`init-agents`), that
+block is rewritten so its table lists the new workspace too, unless
+`--no-agents`; a file without the block is not jired's and is left alone. The
+rewritten paths are `workspace.root_agent_files`, absent when there were
+none; a refresh that fails is a warning, not a failed `init`.
 
 ### `jired fetch`
 `jired fetch [ISSUES…] [--jql Q] [--sprint S] [--board B] [--issues K1,K2] [--updated-since TS] [--full] [--slim] [--all-workspaces]`

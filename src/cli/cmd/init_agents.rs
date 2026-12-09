@@ -485,6 +485,71 @@ pub fn doc_states(root: &Path) -> Vec<(&'static str, DocState)> {
         .collect()
 }
 
+/// The version stamped into a root block's opening marker.
+fn root_stamped_version(text: &str) -> Option<String> {
+    let start = text.find(ROOT_BEGIN_PREFIX)?;
+    let line = text[start..].lines().next()?;
+    line.strip_prefix(ROOT_BEGIN_PREFIX)?
+        .trim()
+        .strip_suffix("-->")?
+        .trim()
+        .strip_prefix('v')
+        .map(str::to_string)
+}
+
+/// How each root doc under `root` compares with what this build would write
+/// for `members`. `Missing` is a file without the root block: one jired did
+/// not write, or none at all.
+pub(crate) fn root_doc_states(
+    root: &Path,
+    members: &[crate::cli::cmd::holding::Member],
+) -> Vec<(&'static str, DocState)> {
+    let body = render_root(members);
+    let body = body.trim();
+    DOCS.iter()
+        .map(|name| {
+            let text = std::fs::read_to_string(root.join(name)).unwrap_or_default();
+            let state = if !text.contains(ROOT_BEGIN_PREFIX) {
+                DocState::Missing
+            } else if text.contains(body)
+                && root_stamped_version(&text).as_deref() == Some(env!("CARGO_PKG_VERSION"))
+            {
+                DocState::Current
+            } else {
+                DocState::Stale {
+                    generated_by: root_stamped_version(&text),
+                }
+            };
+            (*name, state)
+        })
+        .collect()
+}
+
+/// Rewrite the root block of each doc under `root` that already has one,
+/// returning the names rewritten. A file without the block is somebody
+/// else's, and is left as it is.
+pub(crate) fn refresh_root_docs(
+    root: &Path,
+    members: &[crate::cli::cmd::holding::Member],
+) -> Result<Vec<&'static str>> {
+    let body = render_root(members);
+    let mut rewritten = Vec::new();
+    for (name, state) in root_doc_states(root, members) {
+        if state == DocState::Missing {
+            continue;
+        }
+        write_block(
+            &root.join(name),
+            &body,
+            &root_begin(),
+            ROOT_BEGIN_PREFIX,
+            ROOT_END,
+        )?;
+        rewritten.push(name);
+    }
+    Ok(rewritten)
+}
+
 /// Rewrite the region between `begin` and `end`, leaving the rest of the file
 /// as it was. Returns whether anything on disk changed.
 ///
@@ -2036,6 +2101,57 @@ mod tests {
         for name in crate::cli::cmd::holding::FAN_OUT {
             assert!(doc.contains(&format!("`jired {name}`")), "{name}");
         }
+    }
+
+    /// The root block's marker starts with the workspace one's prefix; each
+    /// reader has to see only its own block.
+    #[test]
+    fn a_root_block_is_not_a_workspace_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let members = [member("ALPHA", "DC")];
+        let body = render_root(&members);
+        write_block(
+            &dir.path().join("CLAUDE.md"),
+            &body,
+            &root_begin(),
+            ROOT_BEGIN_PREFIX,
+            ROOT_END,
+        )
+        .unwrap();
+        let root = root_doc_states(dir.path(), &members);
+        assert_eq!(root[0], ("CLAUDE.md", DocState::Current));
+        assert_eq!(root[1], ("AGENTS.md", DocState::Missing));
+        // A second workspace is a different table: the block is stale.
+        let more = [member("ALPHA", "DC"), member("BETA", "INFRA")];
+        assert!(matches!(
+            root_doc_states(dir.path(), &more)[0].1,
+            DocState::Stale { .. }
+        ));
+    }
+
+    /// A root doc without jired's block is somebody else's file.
+    #[test]
+    fn refresh_leaves_a_hand_written_root_doc_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("CLAUDE.md"), "# my notes\n").unwrap();
+        std::fs::write(
+            dir.path().join("AGENTS.md"),
+            format!("{ROOT_BEGIN_PREFIX} v0.0.1 -->\nold\n{ROOT_END}\n"),
+        )
+        .unwrap();
+        let members = [member("ALPHA", "DC")];
+        assert_eq!(
+            refresh_root_docs(dir.path(), &members).unwrap(),
+            ["AGENTS.md"]
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap(),
+            "# my notes\n"
+        );
+        assert_eq!(
+            root_doc_states(dir.path(), &members)[1],
+            ("AGENTS.md", DocState::Current)
+        );
     }
 
     /// The root docs promise these run without `--dir`; the root permission

@@ -17659,3 +17659,44 @@ fn init_agents_print_in_the_holding_directory_writes_nothing() {
     assert!(!ws.path().join("CLAUDE.md").exists());
     assert!(!ws.path().join(".claude").exists());
 }
+
+#[test]
+fn init_beside_others_updates_a_root_table_jired_wrote() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    ws.json(&["init-agents"]);
+    std::fs::create_dir_all(ws.path().join("GAMMA")).unwrap();
+    let doc = ws.json(&["init", "--dir", "GAMMA", "--no-pull"]);
+    validate_against("init", &doc);
+    assert_eq!(
+        doc["workspace"]["root_agent_files"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2,
+        "{doc:#}"
+    );
+    for name in ["CLAUDE.md", "AGENTS.md"] {
+        assert!(ws.read(name).contains("| `GAMMA` |"), "{name}");
+    }
+}
+
+#[test]
+fn init_leaves_a_root_claude_md_jired_did_not_write() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(&ws, &[("ALPHA", CORP, "user_config")]);
+    ws.write("CLAUDE.md", "# my notes\n");
+    std::fs::create_dir_all(ws.path().join("BETA")).unwrap();
+    let doc = ws.json(&["init", "--dir", "BETA", "--no-pull"]);
+    assert_eq!(ws.read("CLAUDE.md"), "# my notes\n");
+    assert!(
+        doc["workspace"].get("root_agent_files").is_none(),
+        "{doc:#}"
+    );
+}

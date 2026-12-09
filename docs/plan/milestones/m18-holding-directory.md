@@ -686,8 +686,8 @@ Tests (e2e):
 
 Docs: commands.md `### jired init`: one sentence. README: none.
 
-- [ ] refresh in `init`, human line, JSON field, schema
-- [ ] two e2e tests, commands.md
+- [x] refresh in `init`, human line, JSON field, schema (a failed refresh is a warning: undoing a ready workspace over a root doc would be worse)
+- [x] two e2e tests, commands.md; `root_doc_states`, `refresh_root_docs` and their two unit tests from M18.5
 
 ### M18.7 `doctor` across workspaces
 

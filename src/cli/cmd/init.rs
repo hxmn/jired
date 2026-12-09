@@ -103,6 +103,10 @@ pub struct WorkspaceReport {
     pub gitignore_updated: bool,
     /// What `jired init-agents` wrote: instructions, then permission files.
     pub agent_files: Vec<String>,
+    /// The root `CLAUDE.md`/`AGENTS.md` beside the workspace, rewritten
+    /// because they carry jired's block and list the workspaces.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub root_agent_files: Vec<String>,
 }
 
 pub fn run(g: &GlobalArgs, args: &InitArgs, out: Out) -> Result<ExitCode> {
@@ -309,6 +313,21 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     // Creating the state database now means every later command can assume it.
     crate::store::state::StateStore::open(&ctx.workspace)?;
 
+    // The root docs list the workspaces beside this one; a pair jired wrote
+    // is kept in step with them. One without jired's block is somebody
+    // else's file. Done after everything that can fail, so a failed init —
+    // which takes back what it made — leaves no table naming a workspace that
+    // is gone; and a refresh that fails is no reason to undo a workspace that
+    // is ready.
+    let root_agent_files = if args.no_agents {
+        Vec::new()
+    } else {
+        refresh_root_docs(ctx.workspace.root()).unwrap_or_else(|e| {
+            out.warn(format!("the root agent docs were not updated: {e}"));
+            Vec::new()
+        })
+    };
+
     // 5. Report what was set up, then optionally fill the workspace.
     out.say("");
     out.say(format!(
@@ -343,6 +362,9 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     ));
     if !agent_files.is_empty() {
         out.say(format!("  agents     {}", agent_files.join(", ")));
+    }
+    if !root_agent_files.is_empty() {
+        out.say(format!("  root docs  {}", root_agent_files.join(", ")));
     }
 
     // Pulling needs a scope; without a project there is nothing to ask the
@@ -414,12 +436,29 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
             project,
             gitignore_updated,
             agent_files,
+            root_agent_files,
         },
         pulled,
         state,
     };
     out.emit("init", &report);
     Ok(ExitCode::Success)
+}
+
+/// Rewrite the root agent docs in the directory holding `workspace`, where
+/// they carry jired's block, returning the paths rewritten.
+fn refresh_root_docs(workspace: &std::path::Path) -> Result<Vec<String>> {
+    let workspace = std::path::absolute(workspace)?;
+    let Some(parent) = workspace.parent() else {
+        return Ok(Vec::new());
+    };
+    let members = crate::cli::cmd::holding::workspaces_under(parent);
+    Ok(
+        crate::cli::cmd::init_agents::refresh_root_docs(parent, &members)?
+            .into_iter()
+            .map(|name| parent.join(name).display().to_string())
+            .collect(),
+    )
 }
 
 /// A Jira server the workspaces next to this one already use.

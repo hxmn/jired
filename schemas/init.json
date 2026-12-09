@@ -125,6 +125,13 @@
         },
         "config": {
           "type": "string"
+        },
+        "root_agent_files": {
+          "description": "The root CLAUDE.md/AGENTS.md in the directory holding the workspace, rewritten because they carry jired's block and list the workspaces; absent when none were",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
