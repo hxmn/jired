@@ -65,6 +65,13 @@
           "regrouped": {
             "type": "object",
             "description": "What a --regroup rebuild produced; present only on the `groups` check"
+          },
+          "workspaces": {
+            "type": "array",
+            "description": "The workspaces a check across workspaces (doctor --all-workspaces) is about",
+            "items": {
+              "type": "string"
+            }
           }
         }
       }

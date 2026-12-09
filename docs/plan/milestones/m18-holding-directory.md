@@ -806,9 +806,9 @@ listing the seven checks, what each repairs (only `agent-docs`, through each
 workspace's own doctor, and `root-docs`), the 7-day threshold, the exit code,
 and `checks` in the JSON. README: none beyond M18.3's lines.
 
-- [ ] `Check.workspaces`, schemas
-- [ ] `run_each`/`finish` split; `run_across` with seven checks
-- [ ] seven e2e tests, commands.md
+- [x] `Check.workspaces`, schemas
+- [x] `run_each`/`finish` split; `run_across` with seven checks
+- [x] seven e2e tests, commands.md
 
 ### M18.8 The workspace docs point up
 

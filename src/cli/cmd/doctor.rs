@@ -93,6 +93,9 @@ struct Check {
     /// What a grouping rebuild did, when this is the groups check.
     #[serde(skip_serializing_if = "Option::is_none")]
     regrouped: Option<crate::sync::group::GroupReport>,
+    /// The workspaces a check across workspaces is about.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    workspaces: Vec<String>,
 }
 
 impl Check {
@@ -124,13 +127,7 @@ struct DoctorReport {
 
 pub fn run(g: &GlobalArgs, args: &DoctorArgs, out: Out) -> Result<ExitCode> {
     if args.all_workspaces {
-        let one = DoctorArgs {
-            all_workspaces: false,
-            ..args.clone()
-        };
-        return crate::cli::cmd::holding::fan_out(g, out, "doctor", |g: &GlobalArgs, out: Out| {
-            run(g, &one, out)
-        });
+        return run_across(g, args, out);
     }
     // Lenient, so a config file that does not parse is a finding rather than
     // the reason doctor will not start.
@@ -187,6 +184,388 @@ pub fn run(g: &GlobalArgs, args: &DoctorArgs, out: Out) -> Result<ExitCode> {
 
     render(&checks, out);
     finish(checks, args.dry_run && !apply, out)
+}
+
+/// How old a fetch may get before `--all-workspaces` flags it. A constant
+/// rather than a setting: a week is long for a working copy anyone edits, and
+/// short enough to catch the workspace nobody remembers.
+const STALE_FETCH_DAYS: i64 = 7;
+
+/// `doctor --all-workspaces`: each workspace's doctor, then what only shows
+/// across them — docs from different jireds, a workspace left unfetched, a
+/// credential no other directory may borrow, workspaces on two servers, and
+/// projects with no workspace at all.
+fn run_across(g: &GlobalArgs, args: &DoctorArgs, out: Out) -> Result<ExitCode> {
+    use crate::cli::cmd::{holding, init_agents as agents};
+
+    let (root, members) = holding::require(g)?;
+    // Before the workspaces' own doctors run: their `agents` check repairs
+    // exactly this, and afterwards there would be nothing left to report.
+    let before: Vec<_> = members.iter().map(|m| agents::doc_states(&m.dir)).collect();
+    let one = DoctorArgs {
+        all_workspaces: false,
+        ..args.clone()
+    };
+    let (ran, worst) = holding::run_each(g, out, &members, |g: &GlobalArgs, out: Out| {
+        run(g, &one, out)
+    });
+
+    let surveys: Vec<Survey> = members.iter().map(|m| survey(g, m, out)).collect();
+    let lending = across_lending(&surveys);
+    let servers = across_servers(&surveys);
+    let unasked = match (lending.status, servers.status) {
+        (_, Status::Problem) => Some("the workspaces are on more than one server"),
+        (Status::Problem, _) => Some("no workspace here lends a credential"),
+        _ => None,
+    };
+    let checks = vec![
+        across_agent_docs(&members, &before, args.dry_run),
+        across_root_docs(&root, &members, args.dry_run)?,
+        across_last_fetch(&surveys),
+        across_outstanding(&surveys),
+        lending,
+        servers,
+        across_coverage(g, &root, &members, unasked, out),
+    ];
+
+    let problems = checks
+        .iter()
+        .filter(|c| c.status == Status::Problem)
+        .count();
+    let pending = checks
+        .iter()
+        .filter(|c| c.status == Status::WouldFix)
+        .count();
+    out.say(style::out(BOLD, "==> across workspaces"));
+    render(&checks, out);
+    let (color, verdict) = match (problems, pending) {
+        (0, 0) => (
+            GREEN,
+            "nothing across the workspaces needs attention".to_string(),
+        ),
+        (0, n) => (
+            YELLOW,
+            format!("{n} thing(s) to repair — re-run without --dry-run"),
+        ),
+        (p, _) => (
+            RED,
+            format!("{p} thing(s) across the workspaces need attention"),
+        ),
+    };
+    out.say(style::out(color, verdict));
+    out.say("");
+    holding::finish(out, "doctor", &ran, Some(serde_json::to_value(&checks)?));
+
+    Ok(
+        if problems > 0 && worst.as_i32() < ExitCode::Generic.as_i32() {
+            ExitCode::Generic
+        } else {
+            worst
+        },
+    )
+}
+
+/// What `run_across` reads of one workspace once its doctor has run.
+#[derive(Default)]
+struct Survey {
+    name: String,
+    /// The stored account's server, without a trailing slash.
+    base_url: Option<String>,
+    identity: Option<String>,
+    secret: Option<crate::auth::CredStore>,
+    /// `None` when the workspace could not be read: its own doctor has
+    /// already said why, and the checks below leave it out.
+    clean: Option<bool>,
+    fetch_age: Option<i64>,
+}
+
+fn survey(g: &GlobalArgs, m: &crate::cli::cmd::holding::Member, out: Out) -> Survey {
+    let mut found = Survey {
+        name: m.name.clone(),
+        ..Default::default()
+    };
+    let mut inner = g.clone();
+    inner.dir = Some(m.dir.clone());
+    // Silent: the workspace's own doctor just said whatever opening it says.
+    let quiet = Out::silent(out.json);
+    let Ok(mut ctx) =
+        Context::open_with_lenient(&inner, &crate::cli::ConnectionArgs::default(), quiet)
+    else {
+        return found;
+    };
+    if let Ok(Some(account)) = SessionStore::open(&ctx.workspace).and_then(|s| s.account()) {
+        found.base_url = Some(account.base_url.trim_end_matches('/').to_string());
+        found.identity = account.identity.clone();
+        found.secret = Some(account.secret_location());
+    }
+    if let Ok(report) = crate::sync::status::run(&mut ctx, &Default::default()) {
+        found.clean = Some(report.is_clean());
+        found.fetch_age = report.workspace.last_fetch_age_seconds;
+    }
+    found
+}
+
+fn across_agent_docs(
+    members: &[crate::cli::cmd::holding::Member],
+    before: &[Vec<(&'static str, crate::cli::cmd::init_agents::DocState)>],
+    dry_run: bool,
+) -> Check {
+    use crate::cli::cmd::init_agents::{doc_states, DocState};
+    const NAME: &str = "agent-docs";
+    let stale = |states: &[(&str, DocState)]| -> Vec<String> {
+        states
+            .iter()
+            .filter_map(|(file, state)| match state {
+                DocState::Stale { generated_by } => Some(format!(
+                    "{file} by jired {}",
+                    generated_by.as_deref().unwrap_or("an earlier version")
+                )),
+                // Not written is not out of date, as `status` has it.
+                DocState::Current | DocState::Missing => None,
+            })
+            .collect()
+    };
+    let mut said = Vec::new();
+    let mut names = Vec::new();
+    let mut still = false;
+    for (m, states) in members.iter().zip(before) {
+        let docs = stale(states);
+        if docs.is_empty() {
+            continue;
+        }
+        said.push(format!("{}: {}", m.name, docs.join(", ")));
+        names.push(m.name.clone());
+        still |= !dry_run && !stale(&doc_states(&m.dir)).is_empty();
+    }
+    let mut check = match (said.is_empty(), still) {
+        (true, _) => ok(
+            NAME,
+            format!(
+                "every workspace's docs are jired {}'s",
+                env!("CARGO_PKG_VERSION")
+            ),
+        ),
+        (false, true) => problem(NAME, format!("still out of date: {}", said.join("; "))),
+        (false, false) => repaired(NAME, dry_run, said.join("; ")),
+    };
+    check.workspaces = names;
+    check
+}
+
+fn across_root_docs(
+    root: &std::path::Path,
+    members: &[crate::cli::cmd::holding::Member],
+    dry_run: bool,
+) -> Result<Check> {
+    use crate::cli::cmd::init_agents::{refresh_root_docs, root_doc_states, DocState};
+    const NAME: &str = "root-docs";
+    let states = root_doc_states(root, members);
+    let present: Vec<&str> = states
+        .iter()
+        .filter(|(_, s)| *s != DocState::Missing)
+        .map(|(n, _)| *n)
+        .collect();
+    if present.is_empty() {
+        return Ok(ok(
+            NAME,
+            "no root agent docs; `jired init-agents` here writes them",
+        ));
+    }
+    let stale: Vec<&str> = states
+        .iter()
+        .filter(|(_, s)| matches!(s, DocState::Stale { .. }))
+        .map(|(n, _)| *n)
+        .collect();
+    if stale.is_empty() {
+        return Ok(ok(
+            NAME,
+            format!("{} list every workspace", present.join(", ")),
+        ));
+    }
+    if !dry_run {
+        refresh_root_docs(root, members)?;
+    }
+    Ok(repaired(
+        NAME,
+        dry_run,
+        format!("refreshing {}", stale.join(", ")),
+    ))
+}
+
+fn across_last_fetch(surveys: &[Survey]) -> Check {
+    const NAME: &str = "last-fetch";
+    let mut late = Vec::new();
+    let mut names = Vec::new();
+    for s in surveys.iter().filter(|s| s.clean.is_some()) {
+        let said = match s.fetch_age {
+            None => format!("{}: never fetched", s.name),
+            Some(age) if age > STALE_FETCH_DAYS * 86_400 => {
+                format!("{}: last fetched {} days ago", s.name, age / 86_400)
+            }
+            Some(_) => continue,
+        };
+        late.push(said);
+        names.push(s.name.clone());
+    }
+    if late.is_empty() {
+        return ok(
+            NAME,
+            format!("every workspace fetched within {STALE_FETCH_DAYS} days"),
+        );
+    }
+    let mut check = problem(
+        NAME,
+        format!("{} — `jired fetch --all-workspaces`", late.join("; ")),
+    );
+    check.workspaces = names;
+    check
+}
+
+/// Never a problem: edits waiting to be pushed are work in progress. Said
+/// because otherwise it takes a `status` in every workspace to find them.
+fn across_outstanding(surveys: &[Survey]) -> Check {
+    const NAME: &str = "outstanding";
+    let names: Vec<String> = surveys
+        .iter()
+        .filter(|s| s.clean == Some(false))
+        .map(|s| s.name.clone())
+        .collect();
+    if names.is_empty() {
+        return ok(NAME, "nothing waiting to be pushed");
+    }
+    let mut check = ok(
+        NAME,
+        format!(
+            "waiting to be pushed or resolved: {} — `jired status --dir NAME`",
+            names.join(", ")
+        ),
+    );
+    check.workspaces = names;
+    check
+}
+
+/// Whether the instance commands here can borrow a credential, and which
+/// workspaces keep theirs to themselves.
+fn across_lending(surveys: &[Survey]) -> Check {
+    use crate::auth::CredStore;
+    const NAME: &str = "lending";
+    let kept: Vec<String> = surveys
+        .iter()
+        .filter(|s| s.secret == Some(CredStore::LocalDb))
+        .map(|s| s.name.clone())
+        .collect();
+    let lends = surveys
+        .iter()
+        .any(|s| s.secret.is_some_and(|c| c != CredStore::LocalDb));
+    let said = match kept.as_slice() {
+        [] => None,
+        [one] => Some(format!(
+            "{one} keeps its credential in its own .jired/session.db and lends it to no \
+             other directory; to share it: `jired config set creds.storage user_config` \
+             (or `keychain`) there, then `jired doctor`"
+        )),
+        many => Some(format!(
+            "{} keep their credentials in their own .jired/session.db and lend them to no \
+             other directory; to share one: `jired config set creds.storage user_config` \
+             (or `keychain`) in it, then `jired doctor`",
+            many.join(", ")
+        )),
+    };
+    let mut check = match (lends, said) {
+        (true, None) => ok(NAME, "the instance commands here can borrow a credential"),
+        (true, Some(said)) => ok(NAME, said),
+        (false, Some(said)) => problem(NAME, said),
+        (false, None) => problem(NAME, "no workspace here has a stored account"),
+    };
+    check.workspaces = kept;
+    check
+}
+
+fn across_servers(surveys: &[Survey]) -> Check {
+    const NAME: &str = "servers";
+    let group = |key: fn(&Survey) -> Option<&String>| {
+        let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+        for s in surveys {
+            let Some(k) = key(s) else { continue };
+            match groups.iter_mut().find(|(u, _)| u == k) {
+                Some((_, names)) => names.push(s.name.clone()),
+                None => groups.push((k.clone(), vec![s.name.clone()])),
+            }
+        }
+        groups
+    };
+    let listed = |groups: &[(String, Vec<String>)]| {
+        groups
+            .iter()
+            .map(|(k, names)| format!("{k} ({})", names.join(", ")))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    let servers = group(|s| s.base_url.as_ref());
+    match servers.as_slice() {
+        [] => ok(NAME, "no stored account to compare"),
+        [(url, _)] => {
+            let accounts = group(|s| s.identity.as_ref());
+            match accounts.len() {
+                0 | 1 => ok(NAME, format!("one server: {url}")),
+                _ => ok(NAME, format!("one server; accounts: {}", listed(&accounts))),
+            }
+        }
+        _ => {
+            let mut check = problem(
+                NAME,
+                format!(
+                    "{} — the instance commands here refuse to choose",
+                    listed(&servers)
+                ),
+            );
+            check.workspaces = servers.into_iter().flat_map(|(_, names)| names).collect();
+            check
+        }
+    }
+}
+
+/// Informational: which of the server's projects have no workspace here.
+fn across_coverage(
+    g: &GlobalArgs,
+    root: &std::path::Path,
+    members: &[crate::cli::cmd::holding::Member],
+    unasked: Option<&str>,
+    out: Out,
+) -> Check {
+    const NAME: &str = "coverage";
+    if let Some(why) = unasked {
+        return ok(NAME, format!("not asked: {why}"));
+    }
+    let mut here = g.clone();
+    here.dir = Some(root.to_path_buf());
+    let projects = crate::cli::cmd::session::connect_instance(&here, Out::silent(out.json))
+        .and_then(|s| crate::api::block_on(s.client.projects()));
+    let projects = match projects {
+        Ok(projects) => projects,
+        Err(e) => return ok(NAME, format!("cannot ask the server: {}", e.message)),
+    };
+    let have: std::collections::BTreeSet<&str> = members
+        .iter()
+        .filter_map(|m| m.project.as_deref())
+        .collect();
+    let without: Vec<&str> = projects
+        .iter()
+        .map(|p| p.key.as_str())
+        .filter(|k| !have.contains(k))
+        .collect();
+    if without.is_empty() {
+        return ok(NAME, "every project on the server has a workspace");
+    }
+    ok(
+        NAME,
+        format!(
+            "{} project(s) on the server, {} with a workspace; without one: {}",
+            projects.len(),
+            projects.len() - without.len(),
+            without.join(", ")
+        ),
+    )
 }
 
 /// Run every check, repairing as it goes unless `args.dry_run`.
@@ -288,6 +667,7 @@ fn ok(name: &'static str, detail: impl Into<String>) -> Check {
         detail: detail.into(),
         changes: Vec::new(),
         regrouped: None,
+        workspaces: Vec::new(),
     }
 }
 
@@ -302,6 +682,7 @@ fn repaired(name: &'static str, dry_run: bool, detail: impl Into<String>) -> Che
         detail: detail.into(),
         changes: Vec::new(),
         regrouped: None,
+        workspaces: Vec::new(),
     }
 }
 
@@ -312,6 +693,7 @@ fn problem(name: &'static str, detail: impl Into<String>) -> Check {
         detail: detail.into(),
         changes: Vec::new(),
         regrouped: None,
+        workspaces: Vec::new(),
     }
 }
 

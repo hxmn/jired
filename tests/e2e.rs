@@ -17553,7 +17553,8 @@ fn fetch_all_workspaces_touches_no_file() {
 #[test]
 fn doctor_all_workspaces_runs_each_doctor() {
     let ws = Ws::of(Deployment::DataCenter);
-    holding(
+    // Pulled, or the check across them flags a workspace never fetched.
+    pulled_holding(
         &ws,
         &[
             ("ALPHA", CORP, "user_config"),
@@ -17699,4 +17700,198 @@ fn init_leaves_a_root_claude_md_jired_did_not_write() {
         doc["workspace"].get("root_agent_files").is_none(),
         "{doc:#}"
     );
+}
+
+// ---- doctor across workspaces -----------------------------------------------
+
+/// A holding directory whose workspaces are each pulled, so that a check
+/// other than the one under test has nothing to say.
+fn pulled_holding(ws: &Ws, workspaces: &[(&str, &str, &str)]) {
+    holding(ws, workspaces);
+    for (name, _, _) in workspaces {
+        ws.json(&["pull", "--dir", name]);
+    }
+}
+
+/// The check across workspaces named `name`.
+fn across(doc: &Value, name: &str) -> Value {
+    doc["checks"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no checks: {doc:#}"))
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no {name} check: {doc:#}"))
+        .clone()
+}
+
+#[test]
+fn doctor_across_reports_stale_agent_docs() {
+    let ws = Ws::of(Deployment::DataCenter);
+    pulled_holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    let stale = "<!-- BEGIN jired v0.0.1 -->\nold\n<!-- END jired -->\n";
+    ws.write("BETA/CLAUDE.md", stale);
+    let doc = ws.json(&["doctor", "--dry-run", "--all-workspaces"]);
+    validate_against("workspaces-run", &doc);
+    let check = across(&doc, "agent-docs");
+    assert_eq!(check["status"], "would_fix", "{check}");
+    assert_eq!(check["workspaces"], json!(["BETA"]));
+    assert!(
+        check["detail"].as_str().unwrap().contains("0.0.1"),
+        "{check}"
+    );
+
+    let doc = ws.json(&["doctor", "-y", "--all-workspaces"]);
+    validate_against("workspaces-run", &doc);
+    assert_eq!(across(&doc, "agent-docs")["status"], "fixed", "{doc:#}");
+    assert!(!ws.read("BETA/CLAUDE.md").contains("v0.0.1"));
+}
+
+#[test]
+fn doctor_across_flags_an_old_fetch() {
+    let ws = Ws::of(Deployment::DataCenter);
+    pulled_holding(&ws, &[("ALPHA", CORP, "user_config")]);
+    holding(&ws, &[("BETA", CORP, "user_config")]);
+    let db = rusqlite::Connection::open(ws.path().join("ALPHA/.jired/state.db")).unwrap();
+    db.execute(
+        "UPDATE workspace SET value = ?1 WHERE key = 'last_fetch_at'",
+        [(chrono::Utc::now() - chrono::Duration::days(10))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)],
+    )
+    .unwrap();
+    drop(db);
+
+    let doc = ws.json_code(&["doctor", "--dry-run", "--all-workspaces"], 1);
+    validate_against("workspaces-run", &doc);
+    let check = across(&doc, "last-fetch");
+    assert_eq!(check["status"], "problem", "{check}");
+    assert_eq!(check["workspaces"], json!(["ALPHA", "BETA"]));
+    let detail = check["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("ALPHA: last fetched 10 days ago"),
+        "{detail}"
+    );
+    assert!(detail.contains("BETA: never fetched"), "{detail}");
+}
+
+#[test]
+fn doctor_across_lists_what_waits_to_be_pushed() {
+    let ws = Ws::of(Deployment::DataCenter);
+    pulled_holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    let file = format!("ALPHA/{}", ws.issue_file());
+    let line = ws.deployment.editable_line();
+    let text = ws.read(&file);
+    assert!(text.contains(line), "{text}");
+    ws.write(&file, &text.replace(line, "An edit waiting to be pushed."));
+
+    let doc = ws.json(&["doctor", "--dry-run", "--all-workspaces"]);
+    let check = across(&doc, "outstanding");
+    assert_eq!(check["status"], "ok", "{check}");
+    assert_eq!(check["workspaces"], json!(["ALPHA"]));
+}
+
+#[test]
+fn doctor_across_names_a_credential_it_cannot_lend() {
+    let ws = Ws::of(Deployment::DataCenter);
+    pulled_holding(
+        &ws,
+        &[("ALPHA", CORP, "local_db"), ("BETA", CORP, "user_config")],
+    );
+    let doc = ws.json(&["doctor", "--dry-run", "--all-workspaces"]);
+    validate_against("workspaces-run", &doc);
+    let check = across(&doc, "lending");
+    assert_eq!(check["status"], "ok", "{check}");
+    assert_eq!(check["workspaces"], json!(["ALPHA"]));
+    assert!(
+        check["detail"]
+            .as_str()
+            .unwrap()
+            .contains("creds.storage user_config"),
+        "{check}"
+    );
+
+    let alone = Ws::of(Deployment::DataCenter);
+    pulled_holding(&alone, &[("ALPHA", CORP, "local_db")]);
+    let doc = alone.json_code(&["doctor", "--dry-run", "--all-workspaces"], 1);
+    assert_eq!(across(&doc, "lending")["status"], "problem", "{doc:#}");
+}
+
+#[test]
+fn doctor_across_sees_two_servers() {
+    let ws = Ws::of(Deployment::DataCenter);
+    pulled_holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+            ("GAMMA", "https://jira.other.example", "user_config"),
+        ],
+    );
+    let doc = ws.json_code(&["doctor", "--dry-run", "--all-workspaces"], 1);
+    validate_against("workspaces-run", &doc);
+    let check = across(&doc, "servers");
+    assert_eq!(check["status"], "problem", "{check}");
+    assert_eq!(check["workspaces"], json!(["ALPHA", "BETA", "GAMMA"]));
+    assert!(
+        across(&doc, "coverage")["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("not asked"),
+        "{doc:#}"
+    );
+}
+
+#[test]
+fn doctor_across_lists_projects_without_a_workspace() {
+    let ws = Ws::of(Deployment::DataCenter);
+    pulled_holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    let doc = ws.json(&["doctor", "--dry-run", "--all-workspaces"]);
+    let check = across(&doc, "coverage");
+    assert_eq!(check["status"], "ok", "{check}");
+    assert_eq!(
+        check["detail"],
+        "2 project(s) on the server, 1 with a workspace; without one: INFRA"
+    );
+}
+
+#[test]
+fn doctor_across_refreshes_a_stale_root_doc() {
+    let ws = Ws::of(Deployment::DataCenter);
+    pulled_holding(&ws, &[("ALPHA", CORP, "user_config")]);
+    ws.json(&["init-agents"]);
+    let doc = ws.json(&["doctor", "--dry-run", "--all-workspaces"]);
+    assert_eq!(across(&doc, "root-docs")["status"], "ok", "{doc:#}");
+
+    let current = format!("jired-workspaces v{}", env!("CARGO_PKG_VERSION"));
+    let text = ws.read("AGENTS.md");
+    ws.write(
+        "AGENTS.md",
+        &text.replace(&current, "jired-workspaces v0.0.1"),
+    );
+    let doc = ws.json(&["doctor", "--dry-run", "--all-workspaces"]);
+    validate_against("workspaces-run", &doc);
+    let check = across(&doc, "root-docs");
+    assert_eq!(check["status"], "would_fix", "{check}");
+    assert_eq!(check["detail"], "refreshing AGENTS.md");
+
+    let doc = ws.json(&["doctor", "-y", "--all-workspaces"]);
+    assert_eq!(across(&doc, "root-docs")["status"], "fixed", "{doc:#}");
+    assert!(ws.read("AGENTS.md").contains(&current));
 }

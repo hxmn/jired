@@ -1469,7 +1469,25 @@ removed.
 ### `jired doctor [--dry-run] [--regroup] [--all-workspaces] [connection flags]`
 `--all-workspaces` runs each workspace's doctor under the holding directory
 (Global contract); the connection flags conflict with it, since each
-workspace keeps its own server.
+workspace keeps its own server. Then it checks what only shows across them,
+in an `==> across workspaces` section and under `checks` in the
+`workspaces-run` document, each check shaped as a doctor check plus
+`workspaces`, the ones it is about:
+`agent-docs` (a workspace's `CLAUDE.md`/`AGENTS.md` written by another jired,
+as found before the workspaces' doctors ran; their `agents` check is the
+repair, so it reads `would_fix`, `fixed`, or `problem` if one is still stale),
+`root-docs` (the holding directory's own block, when it has one, no longer
+this build's or no longer listing the workspaces; rewritten unless
+`--dry-run`), `last-fetch` (a workspace never fetched, or not for more than 7
+days: a problem), `outstanding` (workspaces with something to push or
+resolve: said, never a problem), `lending` (workspaces whose credential is in
+their own `session.db` and cannot serve the instance commands, with the
+`creds.storage` move that shares it; a problem only when no workspace can
+lend), `servers` (more than one server is a problem, since the instance
+commands refuse to choose; several accounts on one is said), and `coverage`
+(the server's projects with no workspace, one `GET project`; not asked when
+`servers` or `lending` is a problem, and a server that cannot be asked is
+said). A problem across them makes the exit code at least 1.
 
 Its `administration` check reports and repairs nothing and is always `ok`:
 whether the account administers Jira (`mypermissions`), and on Data Center
