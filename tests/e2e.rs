@@ -17361,3 +17361,140 @@ fn nowhere_near_a_workspace_says_where_it_looked() {
         "{err}"
     );
 }
+
+// ---- --all-workspaces ------------------------------------------------------
+
+#[test]
+fn status_runs_in_every_workspace_and_reports_each() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    let doc = ws.json(&["status", "--all-workspaces"]);
+    validate_against("workspaces-run", &doc);
+    assert_eq!(doc["command"], "status");
+    let results = doc["results"].as_array().unwrap();
+    let dirs: Vec<&str> = results.iter().map(|r| r["dir"].as_str().unwrap()).collect();
+    assert_eq!(dirs, ["ALPHA", "BETA"], "{doc:#}");
+    for r in results {
+        assert_eq!(r["exit"], 0, "{doc:#}");
+        assert_eq!(r["project"], "DC");
+        assert_eq!(r["document"]["schema"], "jired/status/1");
+        validate_against("status", &r["document"]);
+    }
+}
+
+#[test]
+fn one_failing_workspace_does_not_stop_the_others() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    std::fs::write(ws.path().join("BETA/.jired/state.db"), "not a database").unwrap();
+    ws.json_err(&["status", "--dir", "BETA"], 9);
+
+    let doc = ws.json_code(&["status", "--all-workspaces"], 9);
+    validate_against("workspaces-run", &doc);
+    assert_eq!(doc["results"][0]["exit"], 0, "{doc:#}");
+    assert_eq!(doc["results"][0]["document"]["schema"], "jired/status/1");
+    assert_eq!(doc["results"][1]["exit"], 9, "{doc:#}");
+    assert_eq!(doc["results"][1]["document"]["schema"], "jired/error/1");
+}
+
+#[test]
+fn all_workspaces_inside_a_workspace_says_where_it_works() {
+    let ws = Ws::of(Deployment::DataCenter);
+    ws.init();
+    let err = ws.json_err(&["status", "--all-workspaces"], 2);
+    assert!(
+        err["message"]
+            .as_str()
+            .unwrap()
+            .contains("directory that holds the workspaces"),
+        "{err}"
+    );
+}
+
+#[test]
+fn all_workspaces_with_none_under_it_says_so() {
+    let ws = Ws::of(Deployment::DataCenter);
+    let err = ws.json_err(&["status", "--all-workspaces"], 2);
+    assert!(
+        err["message"]
+            .as_str()
+            .unwrap()
+            .contains("found no workspace"),
+        "{err}"
+    );
+}
+
+#[test]
+fn all_workspaces_refuses_a_project_flag() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(&ws, &[("ALPHA", CORP, "user_config")]);
+    let err = ws.json_err(&["status", "--all-workspaces", "--project", "DC"], 2);
+    assert!(
+        err["message"].as_str().unwrap().contains("--project"),
+        "{err}"
+    );
+}
+
+#[test]
+fn fields_shape_the_outer_document() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(&ws, &[("ALPHA", CORP, "user_config")]);
+    let doc = ws.json(&["status", "--all-workspaces", "--fields", "results.exit"]);
+    assert_eq!(
+        doc,
+        json!({"schema": "jired/workspaces-run/1", "results": [{"exit": 0}]})
+    );
+}
+
+/// Shaped by the same paths inside as well as outside, the inner document
+/// would have kept only its `schema`, and the outer projection would find no
+/// `workspace` in it.
+#[test]
+fn fields_reach_into_each_document_once() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(&ws, &[("ALPHA", CORP, "user_config")]);
+    let doc = ws.json(&[
+        "status",
+        "--all-workspaces",
+        "--fields",
+        "results.document.workspace",
+    ]);
+    assert!(
+        doc["results"][0]["document"]["workspace"]["root"].is_string(),
+        "{doc:#}"
+    );
+}
+
+#[test]
+fn human_output_has_a_section_and_a_summary_per_workspace() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    let out = ws
+        .cmd(&["status", "--all-workspaces", "--color", "never"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("==> ALPHA (DC)"), "{text}");
+    assert!(text.contains("==> BETA (DC)"), "{text}");
+    assert!(text.lines().any(|l| l.trim() == "ALPHA  ok"), "{text}");
+    assert!(text.contains("2 workspace(s)"), "{text}");
+}

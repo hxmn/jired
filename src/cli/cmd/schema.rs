@@ -232,6 +232,10 @@ pub const SCHEMAS: &[(&str, &str)] = &[
     ("version", include_str!("../../../schemas/version.json")),
     ("watch", include_str!("../../../schemas/watch.json")),
     ("whoami", include_str!("../../../schemas/whoami.json")),
+    (
+        "workspaces-run",
+        include_str!("../../../schemas/workspaces-run.json"),
+    ),
 ];
 
 pub fn get(name: &str) -> Option<&'static str> {

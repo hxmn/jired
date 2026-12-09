@@ -7,8 +7,14 @@
 //! run, so a workspace made or removed by hand is seen at once and there is
 //! no root file to drift from the directories it describes.
 
+use crate::cli::cmd::session;
+use crate::cli::GlobalArgs;
 use crate::config::file::ConfigFile;
+use crate::error::{ExitCode, JiredError, Result};
+use crate::json::Out;
+use crate::style::{self, BOLD, GREEN, RED};
 use crate::workspace::Workspace;
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// A workspace directly under the holding directory, with what its config
@@ -55,6 +61,166 @@ pub(crate) fn workspaces_under(root: &Path) -> Vec<Member> {
             }
         })
         .collect()
+}
+
+/// The holding directory `--all-workspaces` was asked for in, and its
+/// workspaces; or exit 2 saying where the flag works.
+pub(crate) fn require(g: &GlobalArgs) -> Result<(PathBuf, Vec<Member>)> {
+    // A project named on the command line outranks every workspace's own, and
+    // would point all of them at one project.
+    if g.project.is_some() {
+        return Err(JiredError::usage(
+            "`--project` cannot be combined with `--all-workspaces`: each workspace keeps \
+             its own project",
+        ));
+    }
+    let root = session::root(g)?;
+    if session::in_workspace(g, &root) {
+        return Err(JiredError::usage(format!(
+            "`--all-workspaces` runs from the directory that holds the workspaces, and {} \
+             is inside one",
+            root.display()
+        ))
+        .with_detail("dir", root.display().to_string())
+        .with_hint("run it from the directory above the workspace"));
+    }
+    let members = workspaces_under(&root);
+    if members.is_empty() {
+        return Err(JiredError::usage(format!(
+            "`--all-workspaces` found no workspace in the directories under {}",
+            root.display()
+        ))
+        .with_detail("dir", root.display().to_string())
+        .with_hint(
+            "run it from the directory that holds one workspace per project; \
+             `jired init --dir KEY --project KEY` makes one",
+        ));
+    }
+    Ok((root, members))
+}
+
+/// What one workspace's run came to, as `workspaces-run` reports it.
+#[derive(Debug, Serialize)]
+pub(crate) struct Ran {
+    pub(crate) dir: String,
+    pub(crate) project: Option<String>,
+    pub(crate) exit: i32,
+    /// The command's own document, or the error document when it failed.
+    /// `null` outside `--json`, where nothing is kept.
+    pub(crate) document: serde_json::Value,
+}
+
+/// Run `run` once per workspace under the holding directory and report each,
+/// as one `workspaces-run` document under `--json`.
+pub(crate) fn fan_out(
+    g: &GlobalArgs,
+    out: Out,
+    command: &'static str,
+    run: impl Fn(&GlobalArgs, Out) -> Result<ExitCode>,
+) -> Result<ExitCode> {
+    let (_, members) = require(g)?;
+    let (ran, worst) = run_each(g, out, &members, run);
+    finish(out, command, &ran, None);
+    Ok(worst)
+}
+
+/// Run `run` in each of `members`, one after another, in their own section
+/// of the human output. A workspace that fails does not stop the rest.
+/// Returns what each came to and the highest exit code among them: exit codes
+/// have no order of severity, and the highest is one the docs can state.
+pub(crate) fn run_each(
+    g: &GlobalArgs,
+    out: Out,
+    members: &[Member],
+    run: impl Fn(&GlobalArgs, Out) -> Result<ExitCode>,
+) -> (Vec<Ran>, ExitCode) {
+    // The variable outranks a workspace's config in the resolver, so it
+    // quietly points every workspace at one project; it cannot be refused,
+    // having other uses, but it can be said.
+    if let Ok(env) = std::env::var("JIRED_PROJECT") {
+        for m in members {
+            if let Some(own) = m.project.as_deref().filter(|p| *p != env) {
+                out.warn(format!(
+                    "JIRED_PROJECT={env} overrides {}'s own project {own}",
+                    m.name
+                ));
+            }
+        }
+    }
+
+    let mut ran = Vec::new();
+    let mut worst = ExitCode::Success;
+    for m in members {
+        let mut inner = g.clone();
+        inner.dir = Some(m.dir.clone());
+        let (code, document) = if out.json {
+            let (result, doc) = crate::json::capture(|| run(&inner, out));
+            match result {
+                Ok(code) => (code, doc.unwrap_or(serde_json::Value::Null)),
+                Err(e) => (e.exit_code(), crate::json::error_document(&e)),
+            }
+        } else {
+            out.say(style::out(
+                BOLD,
+                format!("==> {} ({})", m.name, m.project.as_deref().unwrap_or("—")),
+            ));
+            let code = match run(&inner, out) {
+                Ok(code) => code,
+                Err(e) => {
+                    out.report_error(&e);
+                    e.exit_code()
+                }
+            };
+            out.say("");
+            (code, serde_json::Value::Null)
+        };
+        if code.as_i32() > worst.as_i32() {
+            worst = code;
+        }
+        ran.push(Ran {
+            dir: m.name.clone(),
+            project: m.project.clone(),
+            exit: code.as_i32(),
+            document,
+        });
+    }
+    (ran, worst)
+}
+
+/// The closing summary, a line per workspace, and the `workspaces-run`
+/// document. `checks` are `doctor`'s checks across the workspaces.
+pub(crate) fn finish(
+    out: Out,
+    command: &'static str,
+    ran: &[Ran],
+    checks: Option<serde_json::Value>,
+) {
+    let width = ran.iter().map(|r| r.dir.chars().count()).max().unwrap_or(0);
+    for r in ran {
+        let verdict = match r.exit {
+            0 => style::out(GREEN, "ok"),
+            n => {
+                let kind = ExitCode::ALL
+                    .iter()
+                    .find(|(c, _, _)| c.as_i32() == n)
+                    .and_then(|(_, kind, _)| *kind)
+                    .unwrap_or("error");
+                style::out(RED, format!("exit {n} ({kind})"))
+            }
+        };
+        out.say(format!("{:<width$}  {verdict}", r.dir));
+    }
+    let failed = ran.iter().filter(|r| r.exit != 0).count();
+    out.say(match failed {
+        0 => format!("{} workspace(s)", ran.len()),
+        f => format!("{} workspace(s), {f} failed", ran.len()),
+    });
+
+    let mut doc = serde_json::json!({ "command": command, "results": ran });
+    if let Some(checks) = checks {
+        doc["checks"] = checks;
+    }
+    out.emit("workspaces-run", &doc);
 }
 
 #[cfg(test)]

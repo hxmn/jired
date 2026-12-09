@@ -11,6 +11,14 @@ pub struct StatusArgs {
     /// Include unchanged issues in the listing
     #[arg(long)]
     pub all: bool,
+
+    /// Run in every workspace under this directory, one after another
+    ///
+    /// Only in the directory that holds a workspace per project, never inside
+    /// one. With `--json`, one `workspaces-run` document holds each
+    /// workspace's own.
+    #[arg(long)]
+    pub all_workspaces: bool,
 }
 
 impl StatusArgs {
@@ -20,6 +28,15 @@ impl StatusArgs {
 }
 
 pub fn run(g: &GlobalArgs, args: &StatusArgs, out: Out) -> Result<ExitCode> {
+    if args.all_workspaces {
+        let one = StatusArgs {
+            all_workspaces: false,
+            ..args.clone()
+        };
+        return crate::cli::cmd::holding::fan_out(g, out, "status", |g: &GlobalArgs, out: Out| {
+            run(g, &one, out)
+        });
+    }
     let mut ctx = Context::open(g, out)?;
     let mut report = crate::sync::status::run(&mut ctx, &args.options())?;
     report.stale_agent_docs = stale_agent_docs(ctx.workspace.root());

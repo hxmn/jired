@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/workspaces-run/1",
+  "title": "jired --all-workspaces result",
+  "description": "One command run in every workspace directly under the directory that holds them, one after another, in directory order",
+  "type": "object",
+  "required": [
+    "schema",
+    "command",
+    "results"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/workspaces-run/1"
+    },
+    "command": {
+      "type": "string",
+      "enum": [
+        "status",
+        "fetch",
+        "pull",
+        "doctor",
+        "init-agents"
+      ]
+    },
+    "results": {
+      "description": "One entry per workspace, in directory order; a workspace that failed did not stop the rest",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "dir",
+          "project",
+          "exit",
+          "document"
+        ],
+        "properties": {
+          "dir": {
+            "description": "The workspace's directory name, as `--dir` takes it from here",
+            "type": "string"
+          },
+          "project": {
+            "description": "The project its config names",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exit": {
+            "description": "The exit code the command gave in that workspace; the run's own is the highest of these",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "document": {
+            "description": "The command's own jired/<command>/1 document for that workspace, or a jired/error/1 document when it failed",
+            "type": "object"
+          }
+        }
+      }
+    },
+    "checks": {
+      "description": "doctor only: the checks across workspaces, each shaped as a jired/doctor/1 check",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "status",
+          "detail"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "agent-docs, root-docs, last-fetch, outstanding, lending, servers, coverage"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "fixed",
+              "would_fix",
+              "problem"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "workspaces": {
+            "description": "The workspaces the check is about",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

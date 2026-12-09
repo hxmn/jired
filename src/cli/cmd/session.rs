@@ -66,7 +66,7 @@ pub(crate) fn connect_instance(g: &GlobalArgs, out: Out) -> Result<Session> {
 }
 
 /// Where the command was asked to run: `--dir`, or here.
-fn root(g: &GlobalArgs) -> Result<PathBuf> {
+pub(crate) fn root(g: &GlobalArgs) -> Result<PathBuf> {
     match &g.dir {
         Some(dir) => Ok(dir.clone()),
         None => Ok(std::env::current_dir()?),

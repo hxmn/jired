@@ -46,6 +46,32 @@ definitions inside a workspace and `GET field` outside one. Writes keep
 needing a workspace: a change sent to whichever server the directories
 happen to name is too implicit.
 
+**Every workspace at once.** `status`, `fetch`, `pull`, `doctor` and
+`init-agents` take `--all-workspaces`: run from the directory that holds a
+workspace per project, they run in each workspace directly under it — each
+directory holding a `.jired/config.toml`, listed again on every run, sorted
+by name — one after another, each with its own lock, as if run with `--dir`
+naming it. Nothing is stored at the root. Inside a workspace, or with no
+workspace under the directory, the flag is exit 2 saying where it works;
+bare `jired pull` in the holding directory stays the error it was, since
+choosing every workspace is not something to guess. A workspace that fails
+does not stop the rest, and the exit code is the highest any of them gave.
+The human output is a `==> DIR (PROJECT)` section per workspace with the
+command's own output, then a line per workspace (`ok` or `exit N (kind)`) and
+a count. With `--json` it is one document,
+`{"schema":"jired/workspaces-run/1","command":"status","results":[{"dir","project","exit","document"}]}`,
+`document` being the command's own document for that workspace or the
+`jired/error/1` document it failed with; `--fields` and `--json-compact` apply
+to this outer document, so `results.document.dirty` reaches into each. Flags
+pass through to every workspace, except what names one project or one
+server: `--project` is exit 2 with it (it, and `JIRED_PROJECT`, outrank each
+workspace's own project — the variable cannot be refused, so a warning names
+each workspace it overrides), and the parser refuses it beside issue keys,
+`--jql`, `--sprint` and `--board` on `fetch`/`pull` and the connection flags
+on `doctor`. A prompt — `doctor`'s repairs, `pull --force`'s overwrite — is
+asked in each workspace's section, as it would be there. `push` has no such
+flag: a push is reviewed one workspace at a time.
+
 **Env vars:** `JIRED_URL`, `JIRED_EMAIL`, `JIRED_TOKEN`, `JIRED_AUTH`,
 `JIRED_DEPLOYMENT`, `JIRED_PROJECT`, `JIRED_NO_INPUT`, `JIRED_SECRET_KEY`,
 `JIRED_NO_KEYRING`, `JIRED_CREDS_STORAGE`, `JIRED_CA_CERT`, `JIRED_INSECURE`,
@@ -835,7 +861,7 @@ rendering before it makes its edit, so the drift never becomes part of one. A fi
 still in an older rendering keeps the drift; `jired reset` before the edit
 avoids it.
 
-### `jired status [--all]`
+### `jired status [--all] [--all-workspaces]`
 One-screen overview: dirty files, new local issues, staged transitions (incl. board
 moves), conflicts, last fetch age, pending push journal, and a git-style trailer
 saying what to run next. Staged transitions say how to send them and how to drop
@@ -843,7 +869,8 @@ one: set `status:` back, or move the link back (`doctor --regroup` puts every ca
 back). A board move is never staged to the status the issue already has, and two
 boards sharing a name get a folder each, `<name> (<id>)`, so neither judges the
 other's cards. `--all` additionally lists the unchanged issues. JSON
-mirrors it. Offline. Visible alias `st`.
+mirrors it. Offline. Visible alias `st`. `--all-workspaces` runs it in every
+workspace under the holding directory (Global contract).
 
 `stale_agent_docs` names any `CLAUDE.md`/`AGENTS.md` whose generated block was
 written by a different jired than the one running, with the version stamped in

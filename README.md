@@ -208,6 +208,12 @@ they list both and exit 7, and a credential kept in a workspace's own
 `session.db` (`creds.storage = local_db`) is not lent to another directory.
 Writes still need a workspace.
 
+From that directory, `jired status --all-workspaces` runs `status` in every
+workspace under it, one after another, and so do `fetch`, `pull`, `doctor`
+and `init-agents` with the same flag: one that fails does not stop the rest,
+and `--json` gives one document holding each workspace's own. `push` takes
+no such flag; push one workspace at a time, `jired push --dir DELTA`.
+
 ## For agents
 
 `jired init` writes `CLAUDE.md` and `AGENTS.md` into the workspace documenting

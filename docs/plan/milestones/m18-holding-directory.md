@@ -386,11 +386,11 @@ Docs, in this commit:
   three lines, with the example `jired status --all-workspaces` and `push`
   having no such flag.
 
-- [ ] `holding::require`, `holding::fan_out`, `Ran`
-- [ ] `status --all-workspaces`
-- [ ] `schemas/workspaces-run.json` registered
-- [ ] eight e2e tests
-- [ ] commands.md and README
+- [x] `holding::require`, `holding::fan_out`, `Ran`
+- [x] `status --all-workspaces`
+- [x] `schemas/workspaces-run.json` registered
+- [x] eight e2e tests
+- [x] commands.md and README
 
 ### M18.4 `--all-workspaces` on `fetch`, `pull`, `doctor` and `init-agents`
 
@@ -712,7 +712,8 @@ gains the optional property on its check items. The `workspaces-run` schema's
 again (schemas do not `$ref` each other in this repo).
 
 `fan_out` has to hand the per-workspace results back so that `run_across` can
-add its checks before the document is emitted. Split it: `holding::run_each(g, out, run) -> Result<(Vec<Ran>, ExitCode)>`
+add its checks before the document is emitted. (Built in M18.3 already, with
+`run_each` also taking the `&[Member]` that `require` returned.) Split it: `holding::run_each(g, out, run) -> Result<(Vec<Ran>, ExitCode)>`
 does steps 1–3 and the per-workspace sections, and `holding::finish(out, command, ran, checks: Option<serde_json::Value>)`
 does steps 4–5. With `checks: Some`, it puts them into the emitted document
 under `checks`. `fan_out` becomes `run_each` followed by `finish(…, None)`, so
