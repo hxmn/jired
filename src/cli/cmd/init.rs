@@ -448,49 +448,27 @@ fn neighbours(root: &std::path::Path) -> Vec<Neighbour> {
     let Some(parent) = root.parent() else {
         return Vec::new();
     };
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return Vec::new();
-    };
     let mut found: Vec<Neighbour> = Vec::new();
-    let mut dirs: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| *p != root)
-        .collect();
-    dirs.sort();
-    for dir in dirs {
-        let config = crate::workspace::Workspace::at(&dir).config_path();
-        if !config.is_file() {
+    for member in crate::cli::cmd::holding::workspaces_under(parent) {
+        if member.dir == root {
             continue;
         }
-        let Ok(cfg) = crate::config::file::ConfigFile::load(&config) else {
+        let Some(url) = member.url.as_deref().map(normalize_url) else {
             continue;
         };
-        let Some(url) = cfg.get("server.url").map(|u| normalize_url(&u)) else {
-            continue;
-        };
-        let name = dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let (deployment, auth_kind, email) = (
-            cfg.get("server.deployment"),
-            cfg.get("auth.kind"),
-            cfg.get("auth.email"),
-        );
         match found.iter_mut().find(|n| n.url == url) {
             Some(n) => {
-                agree(&mut n.deployment, deployment);
-                agree(&mut n.auth_kind, auth_kind);
-                agree(&mut n.email, email);
-                n.workspaces.push(name);
+                agree(&mut n.deployment, member.deployment);
+                agree(&mut n.auth_kind, member.auth_kind);
+                agree(&mut n.email, member.email);
+                n.workspaces.push(member.name);
             }
             None => found.push(Neighbour {
                 url,
-                deployment,
-                auth_kind,
-                email,
-                workspaces: vec![name],
+                deployment: member.deployment,
+                auth_kind: member.auth_kind,
+                email: member.email,
+                workspaces: vec![member.name],
             }),
         }
     }

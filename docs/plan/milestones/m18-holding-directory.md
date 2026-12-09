@@ -190,8 +190,8 @@ Tests (unit, in `holding.rs`):
 
 Docs: none.
 
-- [ ] `holding.rs` with `Member` and `workspaces_under`
-- [ ] `neighbours` and `lender` use it; existing tests pass
+- [x] `holding.rs` with `Member` and `workspaces_under`
+- [x] `neighbours` and `lender` use it; existing tests pass
 
 ### M18.2 Capturing a command's document
 

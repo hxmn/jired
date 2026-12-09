@@ -92,25 +92,17 @@ pub(crate) fn in_workspace(g: &GlobalArgs, root: &Path) -> bool {
 /// Where several workspaces could lend one, the first by name does; they
 /// are accounts on the same server.
 fn lender(root: &Path, named: bool) -> Result<Account> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
-        .map(|entries| entries.flatten().map(|e| e.path()).collect())
-        .unwrap_or_default();
-    dirs.sort();
     let mut found: Vec<(String, Account)> = Vec::new();
-    for dir in dirs {
-        let ws = Workspace::at(&dir);
+    for member in crate::cli::cmd::holding::workspaces_under(root) {
+        let ws = Workspace::at(&member.dir);
         if !ws.session_db_path().is_file() {
             continue;
         }
-        let name = dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
         match SessionStore::open(&ws).and_then(|s| s.account()) {
-            Ok(Some(account)) => found.push((name, account)),
+            Ok(Some(account)) => found.push((member.name, account)),
             Ok(None) => {}
             // One unreadable workspace is no reason to refuse the others.
-            Err(e) => tracing::warn!("{}: {}", dir.display(), e.message),
+            Err(e) => tracing::warn!("{}: {}", member.dir.display(), e.message),
         }
     }
 
