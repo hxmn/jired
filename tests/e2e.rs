@@ -17498,3 +17498,107 @@ fn human_output_has_a_section_and_a_summary_per_workspace() {
     assert!(text.lines().any(|l| l.trim() == "ALPHA  ok"), "{text}");
     assert!(text.contains("2 workspace(s)"), "{text}");
 }
+
+#[test]
+fn pull_all_workspaces_writes_into_each() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    let doc = ws.json(&["pull", "--all-workspaces"]);
+    validate_against("workspaces-run", &doc);
+    for (r, dir) in doc["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(["ALPHA", "BETA"])
+    {
+        assert_eq!(r["exit"], 0, "{doc:#}");
+        assert_eq!(r["document"]["schema"], "jired/pull/1");
+        assert!(
+            ws.path().join(dir).join(ws.issue_file()).is_file(),
+            "{dir} has no issue file"
+        );
+    }
+}
+
+#[test]
+fn fetch_all_workspaces_touches_no_file() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    let doc = ws.json(&["fetch", "--all-workspaces"]);
+    validate_against("workspaces-run", &doc);
+    for (r, dir) in doc["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(["ALPHA", "BETA"])
+    {
+        assert_eq!(r["exit"], 0, "{doc:#}");
+        assert_eq!(r["document"]["schema"], "jired/fetch/1");
+        assert!(!ws.path().join(dir).join(ws.issue_file()).exists());
+    }
+}
+
+#[test]
+fn doctor_all_workspaces_runs_each_doctor() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    let doc = ws.json(&["doctor", "--dry-run", "--all-workspaces"]);
+    validate_against("workspaces-run", &doc);
+    let results = doc["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2, "{doc:#}");
+    for r in results {
+        assert_eq!(r["document"]["schema"], "jired/doctor/1", "{doc:#}");
+    }
+}
+
+#[test]
+fn init_agents_all_workspaces_refreshes_each_workspace() {
+    let ws = Ws::of(Deployment::DataCenter);
+    holding(
+        &ws,
+        &[
+            ("ALPHA", CORP, "user_config"),
+            ("BETA", CORP, "user_config"),
+        ],
+    );
+    ws.write(
+        "BETA/CLAUDE.md",
+        "<!-- BEGIN jired v0.0.1 -->\nold\n<!-- END jired -->\n",
+    );
+    let doc = ws.json(&["init-agents", "--all-workspaces"]);
+    validate_against("workspaces-run", &doc);
+    assert_eq!(
+        doc["results"][1]["document"]["schema"],
+        "jired/init-agents/1"
+    );
+    let text = ws.read("BETA/CLAUDE.md");
+    assert!(
+        text.starts_with(&format!(
+            "<!-- BEGIN jired v{} -->",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{text}"
+    );
+    assert!(
+        !ws.path().join("CLAUDE.md").exists(),
+        "the root is not written"
+    );
+}

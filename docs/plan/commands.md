@@ -220,7 +220,10 @@ beside an existing workspace, `jired init --dir ../DELTA --project DELTA --no-in
 prompts, because each of those used to be learned by trying it.
 
 ### `jired fetch`
-`jired fetch [ISSUES…] [--jql Q] [--sprint S] [--board B] [--issues K1,K2] [--updated-since TS] [--full] [--slim]`
+`jired fetch [ISSUES…] [--jql Q] [--sprint S] [--board B] [--issues K1,K2] [--updated-since TS] [--full] [--slim] [--all-workspaces]`
+`--all-workspaces` fetches in every workspace under the holding directory
+(Global contract); it conflicts with the issue keys and the three scopes, each
+of which names something in one project.
 Incremental by default (`updated >= last_fetch − 5min` skew buffer); paginated
 (100/page, 4 parallel); 429/`Retry-After` aware (D26). Updates remote snapshot only —
 never touches files. Resumable after network failure.
@@ -265,7 +268,9 @@ the project with its members — `GET …/project/{key}/role`, then one `GET
 `project_roles`, in the same shape.
 
 ### `jired pull`
-`jired pull [ISSUES…] [--no-fetch] [--strategy abort|merge|ours|theirs] [--force] [-n/--dry-run] [fetch scopes…]`
+`jired pull [ISSUES…] [--no-fetch] [--strategy abort|merge|ours|theirs] [--force] [-n/--dry-run] [fetch scopes…] [--all-workspaces]`
+`--all-workspaces` pulls in every workspace under the holding directory, with
+the same conflicts as `fetch`'s (Global contract).
 Fetch (unless `--no-fetch`) + three-way merge ([sync-algorithm.md](sync-algorithm.md)).
 Default: abort-on-conflict — exit 5, list conflicting files/fields, write nothing.
 `merge` writes git-style markers, records conflicts, **and still exits 5**: a
@@ -1455,7 +1460,11 @@ asks before deleting. Rebuilding the grouping folders is `jired doctor --regroup
 `clean --regroup` existed, returned before ever looking for orphans, and has been
 removed.
 
-### `jired doctor [--dry-run] [--regroup] [connection flags]`
+### `jired doctor [--dry-run] [--regroup] [--all-workspaces] [connection flags]`
+`--all-workspaces` runs each workspace's doctor under the holding directory
+(Global contract); the connection flags conflict with it, since each
+workspace keeps its own server.
+
 Its `administration` check reports and repairs nothing and is always `ok`:
 whether the account administers Jira (`mypermissions`), and on Data Center
 what the credential reaches of the web pages — two requests for
@@ -2212,7 +2221,9 @@ shell wants the script. Config keys, schema names and enum values complete; issu
 keys do not, because completion must not open the database.
 
 ### `jired init-agents`
-`jired init-agents [--print] [--no-docs] [--no-permissions]`
+`jired init-agents [--print] [--no-docs] [--no-permissions] [--all-workspaces]`
+`--all-workspaces` rewrites each workspace's files under the holding directory
+(Global contract), and not the directory's own.
 Rewrites `CLAUDE.md`/`AGENTS.md` and the two permission files that let an agent run
 the read-only commands without asking: `.claude/settings.json` (`permissions.allow`
 entries, merged into whatever else the file holds) and `.codex/rules/default.rules`

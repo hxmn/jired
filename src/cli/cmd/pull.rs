@@ -80,6 +80,18 @@ impl PullArgs {
 }
 
 pub fn run(g: &GlobalArgs, args: &PullArgs, out: Out) -> Result<ExitCode> {
+    if args.scope.all_workspaces {
+        let one = PullArgs {
+            scope: crate::cli::cmd::fetch::FetchArgs {
+                all_workspaces: false,
+                ..args.scope.clone()
+            },
+            ..args.clone()
+        };
+        return crate::cli::cmd::holding::fan_out(g, out, "pull", |g: &GlobalArgs, out: Out| {
+            run(g, &one, out)
+        });
+    }
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
 

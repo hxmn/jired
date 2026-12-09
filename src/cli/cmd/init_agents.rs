@@ -257,9 +257,32 @@ pub struct InitAgentsArgs {
     /// Only refresh the permission files, not CLAUDE.md and AGENTS.md
     #[arg(long)]
     pub no_docs: bool,
+
+    /// Run in every workspace under this directory, one after another
+    ///
+    /// Only in the directory that holds a workspace per project, never inside
+    /// one. With `--json`, one `workspaces-run` document holds each
+    /// workspace's own.
+    ///
+    /// The workspaces' files only: `jired init-agents` without it writes the
+    /// directory's own.
+    #[arg(long)]
+    pub all_workspaces: bool,
 }
 
 pub fn run(g: &GlobalArgs, args: &InitAgentsArgs, out: Out) -> Result<ExitCode> {
+    if args.all_workspaces {
+        let one = InitAgentsArgs {
+            all_workspaces: false,
+            ..args.clone()
+        };
+        return crate::cli::cmd::holding::fan_out(
+            g,
+            out,
+            "init-agents",
+            |g: &GlobalArgs, out: Out| run(g, &one, out),
+        );
+    }
     let ctx = Context::open(g, out)?;
     let body = render();
     // `out.say` rather than `println!`: a reader that closed the pipe

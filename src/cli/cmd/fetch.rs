@@ -44,6 +44,20 @@ pub struct FetchArgs {
     /// Skip changelogs to keep the state database small
     #[arg(long)]
     pub slim: bool,
+
+    /// Run in every workspace under this directory, one after another
+    ///
+    /// Only in the directory that holds a workspace per project, never inside
+    /// one. With `--json`, one `workspaces-run` document holds each
+    /// workspace's own.
+    ///
+    /// Not with issues, `--jql`, `--sprint` or `--board`: each names
+    /// something in one project.
+    #[arg(
+        long,
+        conflicts_with_all = ["positional_issues", "issues", "jql", "sprint", "board"]
+    )]
+    pub all_workspaces: bool,
 }
 
 impl FetchArgs {
@@ -68,6 +82,15 @@ impl FetchArgs {
 }
 
 pub fn run(g: &GlobalArgs, args: &FetchArgs, out: Out) -> Result<ExitCode> {
+    if args.all_workspaces {
+        let one = FetchArgs {
+            all_workspaces: false,
+            ..args.clone()
+        };
+        return crate::cli::cmd::holding::fan_out(g, out, "fetch", |g: &GlobalArgs, out: Out| {
+            run(g, &one, out)
+        });
+    }
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
     let report = crate::sync::fetch::run(&mut ctx, &args.options())?;

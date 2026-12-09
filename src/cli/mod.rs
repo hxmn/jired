@@ -724,6 +724,37 @@ mod tests {
         assert!(Cli::try_parse_from(["jired", "init", "--token", "x"]).is_ok());
     }
 
+    /// What names one project or one server cannot go to every workspace.
+    #[test]
+    fn all_workspaces_refuses_what_names_one_project_or_server() {
+        for argv in [
+            &["jired", "fetch", "PROJ-1", "--all-workspaces"][..],
+            &["jired", "fetch", "--issues", "PROJ-1", "--all-workspaces"],
+            &["jired", "pull", "--jql", "x", "--all-workspaces"],
+            &["jired", "pull", "--sprint", "s", "--all-workspaces"],
+            &["jired", "pull", "--board", "b", "--all-workspaces"],
+            &[
+                "jired",
+                "doctor",
+                "--url",
+                "https://x.example",
+                "--all-workspaces",
+            ],
+            &["jired", "doctor", "--token", "t", "--all-workspaces"],
+        ] {
+            assert!(Cli::try_parse_from(argv).is_err(), "{argv:?} was accepted");
+        }
+        for argv in [
+            &["jired", "pull", "--force", "--all-workspaces"][..],
+            &["jired", "fetch", "--full", "--all-workspaces"],
+            &["jired", "doctor", "--dry-run", "--all-workspaces"],
+            &["jired", "init-agents", "--print", "--all-workspaces"],
+            &["jired", "status", "--all", "--all-workspaces"],
+        ] {
+            assert!(Cli::try_parse_from(argv).is_ok(), "{argv:?} was refused");
+        }
+    }
+
     /// `jired pull PROJ-1` used to fail while `jired push PROJ-1` worked.
     #[test]
     fn issues_are_positional_everywhere() {

@@ -444,9 +444,9 @@ Docs: commands.md: add `[--all-workspaces]` to the headings of `fetch`,
 Global contract paragraph. For `doctor`, also say that the connection flags
 conflict with it; for `init-agents`, that it does not write the root files.
 
-- [ ] the field on `FetchArgs`, `DoctorArgs`, `InitAgentsArgs`; four `run`s fan out
-- [ ] parser test, four e2e tests
-- [ ] commands.md
+- [x] the field on `FetchArgs`, `DoctorArgs`, `InitAgentsArgs`; four `run`s fan out
+- [x] parser test, four e2e tests
+- [x] commands.md
 
 ### M18.5 Agent instructions in the holding directory
 

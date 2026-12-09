@@ -30,6 +30,19 @@ pub struct DoctorArgs {
     #[arg(long)]
     pub regroup: bool,
 
+    /// Run in every workspace under this directory, one after another
+    ///
+    /// Only in the directory that holds a workspace per project, never inside
+    /// one. With `--json`, one `workspaces-run` document holds each
+    /// workspace's own.
+    ///
+    /// Not with the connection flags: each workspace keeps its own server.
+    #[arg(
+        long,
+        conflicts_with_all = ["url", "token", "email", "auth", "deployment"]
+    )]
+    pub all_workspaces: bool,
+
     #[command(flatten)]
     pub conn: crate::cli::ConnectionArgs,
 }
@@ -110,6 +123,15 @@ struct DoctorReport {
 }
 
 pub fn run(g: &GlobalArgs, args: &DoctorArgs, out: Out) -> Result<ExitCode> {
+    if args.all_workspaces {
+        let one = DoctorArgs {
+            all_workspaces: false,
+            ..args.clone()
+        };
+        return crate::cli::cmd::holding::fan_out(g, out, "doctor", |g: &GlobalArgs, out: Out| {
+            run(g, &one, out)
+        });
+    }
     // Lenient, so a config file that does not parse is a finding rather than
     // the reason doctor will not start.
     let mut ctx = Context::open_with_lenient(g, &args.conn, out)?;
@@ -919,11 +941,7 @@ fn check_custom_fields(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
 /// the ones a push then misreads, so changing it took a second command that
 /// is never optional. Each rewritten file comes back with what was done to it.
 pub(crate) fn apply_custom_fields(ctx: &mut Context) -> Result<Vec<(String, String)>> {
-    let args = DoctorArgs {
-        dry_run: false,
-        regroup: false,
-        conn: Default::default(),
-    };
+    let args = DoctorArgs::default();
     let check = check_custom_fields(ctx, &args)?;
     Ok(check.changes.into_iter().map(|c| (c.from, c.to)).collect())
 }
