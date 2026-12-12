@@ -8,6 +8,15 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.48.3] — 2026-12-12
+
+### Changed
+
+- Dependencies are at their latest releases: rusqlite 0.44, which bundles
+  SQLite 3.55.0 (was 3.54.1), and rustls 0.23.49, tokio 1.54.2 and chrono
+  0.4.46, with patch releases further down the tree. Nothing jired reads,
+  writes or sends changes; the local database is opened as before.
+
 ## [0.48.2] — 2026-12-09
 
 ### Fixed
