@@ -69,7 +69,12 @@ pub fn inspect(host: &str, port: u16) -> Result<ServerCert> {
         .cloned()
         .unwrap_or_else(|| Arc::new(super::http::ring_provider()));
 
-    let config = rustls::ClientConfig::builder()
+    let config = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| {
+            JiredError::network(format!("cannot start a TLS handshake: {e}"))
+                .with_hint("this is a local TLS setup problem, not the server's")
+        })?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(AcceptAnything(provider)))
         .with_no_client_auth();
