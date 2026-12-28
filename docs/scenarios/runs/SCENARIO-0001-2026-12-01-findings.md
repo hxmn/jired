@@ -35,7 +35,7 @@ Severity counts: **S1 4 · S2 10 · S3 23 · DOC 1**.
 
 - Tests: F-06 (repro in `ws/fresh/d12`, steps F-06x-*)
 - Command: `jired fetch --updated-since "2026-12-01 11:48" --json`
-- Expected: a partial read. It neither moves `last_fetch` nor marks issues outside the result deleted (commands.md §fetch: `--updated-since` "read part of it"; sprint/board fetches "no longer mark the issues outside it deleted").
+- Expected: a partial read. It neither moves `last_fetch` nor marks issues outside the result deleted (SPEC-0001-commands.md §fetch: `--updated-since` "read part of it"; sprint/board fetches "no longer mark the issues outside it deleted").
 - Actual: `"fetched":0,"deleted":31`. `state.db` sets `deleted_remote=1` on every issue. `status`/`clean --dry-run` list them all as "(gone from the server)". `pull` reports 27 in `deleted[]`, and `clean` offers to remove the files. An incremental fetch doesn't heal it; only `fetch --full` does.
 - Evidence: steps/F-06c.out (29 deleted in ws/main), steps/F-06x-fetch.out, F-06x-pull2.out
 - Repro: any workspace → `jired fetch --updated-since "<a minute ago>"` → `jired clean --dry-run`.
@@ -51,7 +51,7 @@ Severity counts: **S1 4 · S2 10 · S3 23 · DOC 1**.
   - `jired doctor` (fix mode) renames the file back to `NEW-3010cc. lt j10 create 1.md`. `pull` then writes the real `PROJ-0171…` beside it, and `status` now lists `NEW-3010cc` as a new issue.
   - `push --dry-run` plans `create_issue` → a **duplicate** issue on the next push.
   - (H-10 went the same way via a disk error.)
-- Expected: commands.md §push, pending create: a create that reached the server is never sent twice. Recovery is resolved by the journal and the summary search.
+- Expected: SPEC-0001-commands.md §push, pending create: a create that reached the server is never sent twice. Recovery is resolved by the journal and the summary search.
 - Evidence: steps/J-10*, steps/H-10*, the `sqlite3 pending_op` dumps in the run log
 - Repro: stage 10 `create`s, `push -y &`, `kill -9` as soon as one `PROJ-` file appears; then `doctor`, `pull`, `push --dry-run`.
 - Suspected area: the rename after create happens before the frontmatter identity is written and the journal is cleared in one transaction. `doctor`'s filename rule trusts the frontmatter key.
@@ -122,7 +122,7 @@ Severity counts: **S1 4 · S2 10 · S3 23 · DOC 1**.
 
 - Tests: G-22
 - Actual: `- [ ] brand new child` under `## Children` plus `push` → no sub-task is created and there's no warning. The line is gone from the file afterwards, so the user's text is lost. (Ticking an existing box with `children.done_transition` set did work.)
-- Expected: format-conversion.md §Checklists (a): "new unprefixed lines create subtasks". Failing that, refuse and keep the line.
+- Expected: SPEC-0002-markdown-format.md §Checklists (a): "new unprefixed lines create subtasks". Failing that, refuse and keep the line.
 
 ## F-022 — `create --epic KEY` sets no parent on Cloud   [S2] [BUG]
 
@@ -137,7 +137,7 @@ Severity counts: **S1 4 · S2 10 · S3 23 · DOC 1**.
   - `pull PROJ-92` right after the create → `key in (PROJ-92)` → fetched 0, exit 0, nothing written, no warning. One case came back empty even after our own search had already seen the key.
   - `fetch PROJ-999999` → exit 0, fetched 0.
   - Cloud's `/search/jql` answers a nonexistent key with an empty page, not an error.
-- Expected: commands.md §fetch: named issues "are read whatever their `updated`". Use `GET /issue/{key}` (consistent immediately), and report keys that aren't found (warning plus a non-zero exit when none were).
+- Expected: SPEC-0001-commands.md §fetch: named issues "are read whatever their `updated`". Use `GET /issue/{key}` (consistent immediately), and report keys that aren't found (warning plus a non-zero exit when none were).
 
 ## F-029 — editing `key:` in a file isn't an error, and `doctor` acts on it   [S2] [BUG]
 
@@ -153,7 +153,7 @@ Severity counts: **S1 4 · S2 10 · S3 23 · DOC 1**.
 ## S3
 
 - **F-001** — `make ci` fails at `cargo deny`: `sha2 0.11.2` is yanked. Not Cloud-specific; fmt, clippy and all 1,188 tests are green.
-- **F-006** — A custom datetime is written in the profile zone (`2026-11-20T15:30:00.000+0100`), while `created`/`updated` are UTC `Z`. A profile-zone change would rewrite it. The runbook expected UTC; commands.md is silent.
+- **F-006** — A custom datetime is written in the profile zone (`2026-11-20T15:30:00.000+0100`), while `created`/`updated` are UTC `Z`. A profile-zone change would rewrite it. The runbook expected UTC; SPEC-0001-commands.md is silent.
 - **F-007** — `boards/<board>/` folders list every workspace issue, whatever the board's filter. *LT board 2* (filter `labels = lt-b2`, which matches nothing) held all 27, and a board move then shows up in both boards.
 - **F-008** — `list` sorts keys as text: PROJ-1, PROJ-10…19, PROJ-2.
 - **F-009** — `custom:` carries empty JSM/Statuspage fields on every issue (`customfield_10002` Organizations `[]`, `customfield_10038` Status pages `[]`). Deleting the line would send a clear.
@@ -161,12 +161,12 @@ Severity counts: **S1 4 · S2 10 · S3 23 · DOC 1**.
   - An unknown priority isn't checked at plan time. Cloud's 400 ("Specify the Priority (name) in the string format") surfaces as exit 1 kind generic.
   - An unknown component name is **auto-created** by Cloud (admin bot) and the push reports ok.
 - **F-014** — `set --field customfield_10043 --value ""` → "changed: true, differs: false", nothing is sent, and the server keeps 8. Probably the same root as F-002.
-- **F-018** — `sprint add <sub-task>` stages a sprint change (exit 0, file dirty) that push then plans nothing for, silently. The runbook expected exit 2 naming the parent; commands.md doesn't say.
+- **F-018** — `sprint add <sub-task>` stages a sprint change (exit 0, file dirty) that push then plans nothing for, silently. The runbook expected exit 2 naming the parent; SPEC-0001-commands.md doesn't say.
 - **F-020** — Every staging command with `--dry-run` reports `"pushed": true` in its JSON (label, link, comment, logwork, transition, set, sprint add, attach), although `push.dry_run` is true and nothing was sent.
 - **F-023** — Description round trip (H-09) isn't byte-identical: nested bullets come back with blank lines between levels (`- a\n\n  - b\n\n    - c`), which turns a tight list loose. It's stable afterwards. A bare issue key stays plain text.
 - **F-025** — `filter create --share project:PROJ --share authenticated`: both `POST …/permission` succeed, but Cloud keeps only `loggedin`, and jired doesn't say the project share was dropped. `filter share --add global` is refused by Cloud ("cannot be shared with the public anymore") → exit 1 generic.
 - **F-026** (DOC) — `pull --strategy merge` with a frontmatter conflict leaves `priority: Highest` in the file. There's no `field: {ours, theirs}  # jired-conflict` as sync-algorithm.md says; the conflict lives only in state.db. Body conflicts do get markers.
-- **F-027** — `clean --dry-run --force` still keeps dirty orphans ("gone from the server", dirty). commands.md §clean: "never dirty files without `--force`".
+- **F-027** — `clean --dry-run --force` still keeps dirty orphans ("gone from the server", dirty). SPEC-0001-commands.md §clean: "never dirty files without `--force`".
 - **F-028** — Pushing to an issue deleted on the server:
   - It exits 2 with kind `usage`, and the message leaks the query string ("PROJ-106?fields=updated: Issue does not exist…").
   - Incremental fetch/pull never notices the deletion; only `fetch --full` does.
@@ -175,7 +175,7 @@ Severity counts: **S1 4 · S2 10 · S3 23 · DOC 1**.
   - `decisionList` (no decision text); a table with a header column or merged cells (no cells); `emoji` (no character); `date` (epoch ms).
   - `inlineCard`/`blockCard`/`embedCard` (no URL).
   - Text with underline/colour/sub/sup: shown as "[jired: text — read-only]", and the words themselves vanish from the file.
-  - The media label shows the media UUID, not the file name (format-conversion.md shows "media login-trace.png").
+  - The media label shows the media UUID, not the file name (SPEC-0002-markdown-format.md shows "media login-trace.png").
 - **F-031** (DOC) — Editing one paragraph rewrites the whole description. An untouched converted table loses `colwidth`, and an untouched paragraph's marks are reordered. Raw regions stay byte-identical.
 - **F-032** — An exit-6 push result has only `error`/`error_kind`/`hint`: the `issue`/`regions`/`node_types` details that `push.rs:606` attaches never reach the JSON. With `--allow-lossy`, jired's own label is pushed into Jira: the edited panel became a blockquote reading "⚠️ **[jired: Jira panel (info) — read-only]** info panel EDITED".
 - **F-033** — Attachments the lazy pull downloads are recorded `downloaded=0` with no sha256. So `attachments list` says `downloaded:false`, and `attachments prune` keeps them as "unverified" (only explicitly pulled files are pruned).
@@ -197,7 +197,7 @@ Severity counts: **S1 4 · S2 10 · S3 23 · DOC 1**.
   - `jired config list --global` doesn't exist (R-03).
   - D-16 expects a connectivity check that doctor doesn't have.
   - E-10 lists `assignee_id` as a column (it's a JSON field).
-  - H-06's follow-up order contradicts D23 (jired sends sprint before the transition, which is what D23 says).
+  - H-06's follow-up order contradicts ADR-0023 (jired sends sprint before the transition, which is what ADR-0023 says).
   - J-08/J-09 expect `push --resume` to finish everything, but it only replays the journal; untouched dirty issues need a plain push.
   - G-21 doesn't need a peer (the bot can remove itself as watcher).
   - Template `gh-simplified-agility-kanban` made a team-managed project without any story-point field on its screens.

@@ -23,7 +23,7 @@ by this project's rules; only the new `--name` form refuses one (M8.5).
 The by-hand pass against a real Data Center project under *Verification* has
 not been run.
 
-Before this milestone there was one policy, D5: on `pull`, an attachment up to
+Before this milestone there was one policy, ADR-0005: on `pull`, an attachment up to
 `attachments.auto_download_max` (256 KiB) is downloaded, and a larger one
 becomes `<name>.jiredstub`, a JSON file in the issue's dot-folder. That is lazy,
 not attachless. Setting the threshold to `0` does not get there either: every
@@ -31,7 +31,7 @@ attachment still gets a stub and every issue with one still gets a hidden
 folder, a zero-byte attachment is still fetched, and a bare
 `jired attachments pull` still downloads everything the workspace knows about.
 On a project of ten thousand issues with pasted screenshots that is thousands
-of requests at 4 rps on Data Center (D26), and thousands of folders nobody
+of requests at 4 rps on Data Center (ADR-0026), and thousands of folders nobody
 asked for.
 
 What planning turned up, each one a task below:
@@ -71,13 +71,13 @@ What planning turned up, each one a task below:
   is here; `author` and `created` are in `state.db` and nowhere in its output.
   Without stubs they would be out of reach (M8.4).
 - **Content can be asked for by issue, never by file**, and never previewed:
-  `attachments pull` has no `--dry-run` (`usability-review-2026-08.md` §F says so too). For
+  `attachments pull` has no `--dry-run` (`PLAN-0020-usability-review.md` §F says so too). For
   "only what I need" the grain has to be one file, and the cost has to be
   visible before it is paid (M8.5).
 - **Content cannot be given back.** Nothing removes a downloaded copy. A
   workspace that turns attachless after a year keeps its gigabytes (M8.7,
   M8.8).
-- **`format-conversion.md`'s example file shows a note jired never wrote**:
+- **`SPEC-0002-markdown-format.md`'s example file shows a note jired never wrote**:
   `(stub — run jired attachments pull PROJ-142)`. The line carries the size
   and nothing else (M8.9).
 
@@ -96,7 +96,7 @@ What planning turned up, each one a task below:
 
 ## The two modes
 
-| | `lazy` (default, D5) | `attachless` |
+| | `lazy` (default, ADR-0005) | `attachless` |
 |---|---|---|
 | `pull` | downloads ≤ `auto_download_max`, stubs the rest | no request, no folder, no stub |
 | `## Attachments` lines, images and `[^file]` links in the text | written from the payload | the same bytes |
@@ -164,7 +164,7 @@ or follow as its own minor.
 - **Done when:** the three tests pass, and removing the gate fails the first with a `cannot download` warning.
 
 ### M8.4 Metadata without the stub
-- [x] `attachments list` rows gain `author`, `created` (UTC, D22) and `file`: the content's path relative to the workspace when it is here, `null` when not. `schemas/attachments.json` gains the three; `downloaded` stays
+- [x] `attachments list` rows gain `author`, `created` (UTC, ADR-0022) and `file`: the content's path relative to the workspace when it is here, `null` when not. `schemas/attachments.json` gains the three; `downloaded` stays
 - [x] Human output: `not downloaded` where there is no stub file, `stub` where there is one, `downloaded` otherwise, and a last line with the count and total size of what is not here
 - [x] `list` stays offline: a test runs it with the fixture directory removed
 - **Done when:** in an attachless workspace `attachments list PROJ-142 --json` validates against the schema and carries every field `Stub` had.
@@ -198,12 +198,12 @@ or follow as its own minor.
 - **Done when:** after `prune --all -y` in a workspace holding a download, a staged file and a locally changed download, only the first is gone, and `attachments pull` brings it back byte for byte.
 
 ### M8.9 Docs, contract, plan, version
-- [x] `docs/plan/commands.md`: `attach` / `attachments` rewritten for `list`'s fields, `pull --name/--all/--dry-run`, `prune`; the mode in the configuration section
-- [x] `docs/plan/format-conversion.md` §Attachments: both modes; the example file's attachment line as jired writes it
-- [x] `docs/plan/architecture.md`: the `attachment` table as it is now (`content_url`, `deleted_remote`), and that `pull`'s attachment pass depends on the mode
+- [x] `docs/specs/SPEC-0001-commands.md`: `attach` / `attachments` rewritten for `list`'s fields, `pull --name/--all/--dry-run`, `prune`; the mode in the configuration section
+- [x] `docs/specs/SPEC-0002-markdown-format.md` §Attachments: both modes; the example file's attachment line as jired writes it
+- [x] `docs/architecture.md`: the `attachment` table as it is now (`content_url`, `deleted_remote`), and that `pull`'s attachment pass depends on the mode
 - [x] `src/cli/cmd/init_agents.rs`: the dot-folder row and the section rules say a link or image may point at content that is not here, that `jired attachments list KEY --json` says which, and that `jired attachments pull KEY --name FILE` fetches one — true in both modes, so the generated text does not depend on the workspace. The command table there says what `attachments pull` writes and what `attachments prune` deletes, beside `attachments list`, which stays read-only. The agent-docs drift test passes
 - [x] `README.md`: an Attachments subsection under Commands (the two modes, turning attachless on, fetching one file, freeing space), a paragraph under Configuration, the commands table
-- [x] `docs/plan/README.md`: this row's status, D5 and D28 as built, the ⚠ items below settled or removed
+- [x] `docs/plans/README.md`: this row's status, ADR-0005 and ADR-0028 as built, the ⚠ items below settled or removed
 - [x] `CHANGELOG.md` and `Cargo.toml`: the fix under **Fixed** in its patch release; the mode, the flags, the new `--json` fields and `prune` under **Added** in the minor. Nothing is **Breaking**: the default is `lazy` and every existing field and flag keeps its meaning
 - **Done when:** the verification list below passes and no document describes stubs as the only way a workspace holds attachments.
 

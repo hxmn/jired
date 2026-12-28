@@ -1,8 +1,8 @@
 # M16 — creating and editing workflows on Data Center
 
 **Status:** blocked; outline only. The largest and least certain part of the
-administration plan. **Blocked on:** [M15](m15-workflows-as-files.md) (the
-file format) and [probe-write-phases.md](probe-write-phases.md) (Phases D and
+administration plan. **Blocked on:** [M15](BACKLOG-0006-workflows-as-files.md) (the
+file format) and [BACKLOG-0002-probe-write-phases.md](BACKLOG-0002-probe-write-phases.md) (Phases D and
 G: P-05's write side, P-32…P-37).
 
 ## What it would be
@@ -16,7 +16,7 @@ same way. XML import stays a way to create a workflow whole, for a system
 administrator.
 
 The designer's routes are described by the server itself and vendored:
-`specs/datacenter/10.7.4/…-workflowDesigner-1.0.wadl` (31 methods) and
+`docs/specs/datacenter/10.7.4/…-workflowDesigner-1.0.wadl` (31 methods) and
 `…-projectconfig-1.wadl` (14).
 
 ## What is known

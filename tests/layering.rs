@@ -1,4 +1,4 @@
-//! The layering `docs/plan/architecture.md` draws, held to by the source.
+//! The layering `docs/architecture.md` draws, held to by the source.
 //!
 //! Nothing in the compiler stops a lower module from reaching up: a `use
 //! crate::cli::…` in the engine builds as happily as any other. It had, until
@@ -10,18 +10,11 @@ use std::path::{Path, PathBuf};
 
 /// A module, and the modules nothing in it may name.
 const RULES: &[(&str, &[&str])] = &[
-    // The engine is driven through options structs and a `Context` that live
-    // outside the command line, and its reports are drawn there: colour is not
-    // the engine's to choose.
+    // Why each layer is barred from these modules: ADR-0070.
     ("sync", &["cli", "style"]),
     ("rules", &["cli"]),
-    // The client is handed a finished connection; where it was looked up is
-    // the composing layer's business.
     ("api", &["cli", "store", "config", "doc"]),
-    // The wire model and the file model share their values through `value`,
-    // not through each other.
     ("doc", &["api", "cli", "sync"]),
-    // A setting is checked when it is set, which must not need a terminal.
     ("config", &["tui", "cli", "sync"]),
 ];
 
@@ -62,7 +55,6 @@ fn lower_modules_do_not_name_the_ones_above_them() {
         for file in files {
             let text = std::fs::read_to_string(&file).unwrap();
             for (n, line) in text.lines().enumerate() {
-                // Prose may mention a module; only code may depend on one.
                 let code = line.split("//").next().unwrap_or("");
                 for b in *banned {
                     if names(code, b) {

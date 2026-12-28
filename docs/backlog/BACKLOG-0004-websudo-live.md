@@ -2,11 +2,11 @@
 
 **Status:** specified, and buildable against the loopback server; **its
 success has not been seen on any live Jira.** **Blocked on (for that):**
-[probe-write-phases.md](probe-write-phases.md) (Phase B on the throwaway
-instance), or [M17](m17-browser-session.md).
+[BACKLOG-0002-probe-write-phases.md](BACKLOG-0002-probe-write-phases.md) (Phase B on the throwaway
+instance), or [M17](BACKLOG-0003-browser-session.md).
 
 The task is in
-[../plan/milestones/m10-admin-foundation.md](../plan/milestones/m10-admin-foundation.md).
+[PLAN-0010-admin-foundation.md](../plans/PLAN-0010-admin-foundation.md).
 
 ## What is known
 

@@ -27,7 +27,7 @@ redesign the format or the behaviour; if a decision below cannot be implemented
 as written, stop and say which one and why.
 
 **The whole of this milestone is M9 done a second time for a simpler object.**
-Read [m9-permission-scheme.md](m9-permission-scheme.md) from top to bottom
+Read [PLAN-0009-permission-scheme.md](PLAN-0009-permission-scheme.md) from top to bottom
 first, then the code it produced:
 
 | File | What to copy from it |
@@ -633,12 +633,12 @@ Commit: `docs: roles`
 
 `README.md` (a `### Roles` section: the commands, the file, `admin.sync`, who
 can use it — changing members needs *Administer Projects*; creating a role
-needs Jira administration), `docs/plan/commands.md` (the commands; `pull`,
-`push`, `status`, `fetch` gain the field), `docs/plan/architecture.md` (the two
-`workspace` keys; a line in each data flow), `docs/plan/sync-algorithm.md` (one
+needs Jira administration), `docs/specs/SPEC-0001-commands.md` (the commands; `pull`,
+`push`, `status`, `fetch` gain the field), `docs/architecture.md` (the two
+`workspace` keys; a line in each data flow), `docs/sync-algorithm.md` (one
 sentence: roles merge as grants do), `init_agents.rs` (a row for
 `admin/roles.toml`; a short section; pinned-text tests), this file's Status,
-the rows in `instance-admin.md` §6 and `docs/plan/README.md`.
+the rows in `PLAN-0019-instance-administration.md` §6 and `docs/plans/README.md`.
 
 Then `make ci`, and by hand against the fixtures: `init`, `config add
 admin.sync roles`, `pull`, edit the file, `status`, `push -n`, `push`,

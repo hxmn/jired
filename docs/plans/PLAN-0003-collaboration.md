@@ -28,7 +28,7 @@ either given a reason to exist or removed. Checked against 0.45.2.
 ## Tasks
 
 ### M3.1 Comments — pull & render
-- [x] Fetch comments into `comment` table (own `updated` versioning, D21)
+- [x] Fetch comments into `comment` table (own `updated` versioning, ADR-0021)
 - [x] Render `### [c-ID] Author — timestamp` sections; comment bodies through the same conversion pipeline (raw blocks in `comment:<id>` containers)
 - [x] Three-way merge treats each comment as a field
 - **Done when:** comment corpora render and re-parse losslessly on both deployments.
@@ -51,15 +51,15 @@ either given a reason to exist or removed. Checked against 0.45.2.
 ### M3.4 Checklists (cases a + b)
 - [x] (a) Subtasks rendered `- [ ] KEY Title` under `## Children`
 - [ ] Subtask title edits push the summary; new unprefixed lines create subtasks — neither is built: a title edited under `## Children` is not sent, and a new line makes push refuse the issue (exit 2, since 0.43.0)
-- [x] Checkbox → `children.done_transition` mapping, **off by default** (D12); preview in `push --dry-run`
+- [x] Checkbox → `children.done_transition` mapping, **off by default** (ADR-0012); preview in `push --dry-run`
 - [x] (b) ADF taskList in description round-trips as GFM task list; checked-state pushes (`src/convert/adf.rs`, the property test in `tests/roundtrip.rs`; ids stable since 0.30.0)
 - **Done when:** both cases pass fixture tests; unchecked default confirmed by test.
 
 ### M3.5 `jired create`
-- [x] Template Markdown files (`.jired/templates/`, `--template`), `NEW-<6hex>` keys (D14)
+- [x] Template Markdown files (`.jired/templates/`, `--template`), `NEW-<6hex>` keys (ADR-0014)
 - [x] Push: create API → real key → file+folder rename → `new_key` in `jired/push/1` output
 - [x] Locally created issues push before existing ones, so a parent or epic reference resolves to a real key
-- **Done when:** creating an epic + child in one push links them correctly. *Not shown:* nothing orders one `NEW-` issue before another or rewrites a `NEW-` key another file names, and no test covers the pair ([../open-items.md](../open-items.md)).
+- **Done when:** creating an epic + child in one push links them correctly. *Not shown:* nothing orders one `NEW-` issue before another or rewrites a `NEW-` key another file names, and no test covers the pair ([the backlog](../backlog/README.md)).
 
 ### M3.6 `jired transition` / `jired assign`
 - [x] `transition --to NAME [--fields k=v]`: validate against `transition_cache` (refresh on miss); missing required fields → exit 2 with machine-readable list

@@ -4,7 +4,7 @@
 //! repository, and anything jired prints. Both are checked mechanically here
 //! rather than by review, because a review only has to miss once.
 //!
-//! The vendored API descriptions under `specs/` are held to the same rule.
+//! The vendored API descriptions under `docs/specs/` are held to the same rule.
 //! They were recorded from a real instance, which is exactly why: a WADL names
 //! the server it came from in its `base` URL and again in the link it offers
 //! to its own detailed form.
@@ -29,8 +29,10 @@ const FORBIDDEN_IN_FIXTURES: &[&str] = &[
     "Bearer ",
     "Basic ",
     "api_token=",
-    "ATATT",      // Atlassian API token prefix
-    "avatarUrls", // signed URLs, and the recorder drops them
+    // `ATATT` is the prefix of an Atlassian API token (SPEC-0017).
+    "ATATT",
+    // Avatar URLs are signed, and the recorder drops them (ADR-0070).
+    "avatarUrls",
 ];
 
 /// Hosts that name an XML vocabulary rather than a server.
@@ -45,7 +47,7 @@ const XML_NAMESPACES: &[&str] = &["wadl.dev.java.net", "www.w3.org", "jersey.jav
 /// replay, and the API descriptions the Data Center routes are checked against.
 fn recorded_files() -> Vec<PathBuf> {
     let mut out = walk(&repo().join("tests/fixtures"));
-    out.extend(walk(&repo().join("specs")));
+    out.extend(walk(&repo().join("docs/specs")));
     out
 }
 
@@ -72,8 +74,7 @@ fn committed_fixtures_carry_no_credentials_or_real_hosts() {
 
 #[test]
 fn fixture_hosts_are_reserved_names() {
-    // `.invalid` and `.example` are reserved by RFC 2606, so a fixture URL can
-    // never accidentally resolve to something real.
+    // Reserved names never resolve: https://www.rfc-editor.org/rfc/rfc2606
     for entry in recorded_files() {
         let text = std::fs::read_to_string(&entry).unwrap();
         for line in text.lines() {
@@ -110,7 +111,9 @@ fn the_vendored_specs_are_scanned() {
         "expected the vendored descriptions and the fixture copies, found {specs:?}"
     );
     assert!(
-        specs.iter().any(|p| p.starts_with(repo().join("specs"))),
+        specs
+            .iter()
+            .any(|p| p.starts_with(repo().join("docs/specs"))),
         "the specs directory was not walked: {specs:?}"
     );
 }
@@ -139,8 +142,6 @@ fn no_command_output_or_config_contains_the_token() {
             .env("JIRED_EMAIL", "ilya@example.invalid")
             .env("JIRED_TOKEN", TOKEN)
             .env("JIRED_PROJECT", "PROJ")
-            // Maximum verbosity: if a log line would ever print the credential,
-            // this is where it shows up.
             .env("JIRED_LOG", "trace")
             .args(args)
             .arg("--no-input")
@@ -167,8 +168,6 @@ fn no_command_output_or_config_contains_the_token() {
         "a credential reached command output:\n{output}"
     );
 
-    // And nothing readable on disk holds it either, apart from the encrypted
-    // blob in session.db.
     let config = std::fs::read_to_string(dir.path().join(".jired/config.toml")).unwrap();
     assert!(!config.contains(TOKEN), "credential in config.toml");
 
@@ -187,7 +186,6 @@ fn no_command_output_or_config_contains_the_token() {
 #[test]
 fn generated_agent_files_only_reference_the_token_by_variable() {
     let docs = std::fs::read_to_string(repo().join("README.md")).unwrap();
-    // A doc example that pastes a literal token teaches the habit of doing it.
     for line in docs.lines().filter(|l| l.contains("--token")) {
         assert!(line.contains('$'), "README shows a literal token: {line}");
     }
@@ -276,7 +274,6 @@ fn the_session_database_is_private() {
     );
     assert_eq!(mode(&dir.path().join(".jired")), 0o700);
 
-    // A careless chmod is corrected on the next open, not tolerated.
     std::fs::set_permissions(&session, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert!(run(&["whoami"]).status.success());
     assert_eq!(mode(&session), 0o600, "a loosened mode must be repaired");

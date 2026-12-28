@@ -66,12 +66,12 @@ Auditing every path against the 10.7.4 description found:
 - [x] A field the edit or create screen lacks is refused at plan time on Data Center, exit 2, naming the field
 - [x] `MIN_DC_MAJOR == 10`; a 9.x server is refused at `init` with exit 10
 - [x] Data Center worklogs are fetched in one call, with no paging parameters
-- [x] README, `docs/plan/commands.md`, `docs/plan/architecture.md`, `docs/plan/README.md`, the `init-agents` prose, `schemas/push.json`, CHANGELOG 0.6.0 and `Cargo.toml`/`Cargo.lock` updated
+- [x] README, `docs/specs/SPEC-0001-commands.md`, `docs/architecture.md`, `docs/plans/README.md`, the `init-agents` prose, `schemas/push.json`, CHANGELOG 0.6.0 and `Cargo.toml`/`Cargo.lock` updated
 - [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets` and `cargo deny check` clean on Linux, macOS and Windows
 
 ## Design
 
-### D27 — a hand-written route table, checked against the server's WADL
+### ADR-0027 — a hand-written route table, checked against the server's WADL
 
 `src/api/datacenter/routes.rs`:
 
@@ -311,13 +311,13 @@ Each task lands green: `cargo test --all-targets`, `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`.
 
 ### M6.1 Vendor the 10.7.4 description, retire the 9.12.4 stubs
-- [x] Copy the three WADLs to `specs/datacenter/10.7.4/jira.corp.example-datacenter-10.7.4-{api-2,agile-1.0,auth-1}.wadl`, replacing the recording host with `jira.corp.example` (two occurrences per file: `base=` and the `?detail=true` hint). No other edit — the files are the server's words
+- [x] Copy the three WADLs to `docs/specs/datacenter/10.7.4/jira.corp.example-datacenter-10.7.4-{api-2,agile-1.0,auth-1}.wadl`, replacing the recording host with `jira.corp.example` (two occurrences per file: `base=` and the `?detail=true` hint). No other edit — the files are the server's words
 - [x] Replace `tests/fixtures/datacenter/spec-api-2.wadl` and `spec-agile-1.0.wadl` with byte-identical copies; keep `spec-auth-1.wadl` absent (the e2e for a module the server does not serve)
 - [x] `tests/fixtures/datacenter/serverInfo.json` → `10.7.4` / `[10, 7, 4]` — before M6.6, or every Data Center e2e fails at `init`
 - [x] `tests/e2e.rs::fetch_spec_writes_one_file_per_described_rest_module`: `9.12.4` → `10.7.4` in the report and both file names; the content check `path="api/2/search"` → `id="searchUsingSearchRequest"` (Jersey 2 puts the module in `base` and nests the paths, so the old string does not occur)
 - [x] `tests/no_secrets.rs`: `walk` collects `.wadl` as well as `.json`; both fixture scans also walk `specs/`; `fixture_hosts_are_reserved_names` accepts the XML namespace identifiers (`wadl.dev.java.net`, `www.w3.org`, `jersey.java.net`) with the comment that a parser never contacts them
 - [x] `.gitattributes`: `*.wadl -text`, so a Windows checkout keeps the bytes the byte-equality test compares
-- [x] `docs/plan/commands.md` `fetch-spec` sample file names → 10.7.4; open `## [0.6.0] — <date>` in `CHANGELOG.md` (never `Unreleased`)
+- [x] `docs/specs/SPEC-0001-commands.md` `fetch-spec` sample file names → 10.7.4; open `## [0.6.0] — <date>` in `CHANGELOG.md` (never `Unreleased`)
 - **Done when:** `cargo test --test e2e fetch_spec` and `cargo test --test no_secrets` pass with the real WADLs in place.
 
 ### M6.2 Split `datacenter.rs` into a module
@@ -348,30 +348,30 @@ Each task lands green: `cargo test --all-targets`, `cargo fmt --check`,
 ### M6.6 The floor: Data Center 10.0 (Breaking)
 - [x] `MIN_DC_MAJOR = 10` in `src/api/mod.rs`; the hint says the routes are checked against the 10.x description; `old_data_center_is_refused_with_exit_10` refuses 9.4.0 and accepts 10.3.2
 - [x] e2e `a_data_center_below_ten_is_refused_before_anything_is_stored`: `serverInfo.json` at 9.12.4 → `init --no-pull` exits 10, `kind == "unsupported_server"`, `details.minimum == "10.0"`, no `session.db`
-- [x] README exit-10 row; `docs/plan/README.md` D20 and the open item; `grep -rn '9\.0' README.md docs src` names no floor
+- [x] README exit-10 row; `docs/plans/README.md` ADR-0020 and the open item; `grep -rn '9\.0' README.md docs src` names no floor
 - **Done when:** unit and e2e pass and no document names 9.0 as the floor.
 
 ### M6.7 Assignable-user search
 - [x] `UserScope` and the new `search_users` signature; `Rest` Cloud-shaped; `DataCenter` on `findUsers`/`findAssignableUsers`; a pure `user_search_url()` with unit `assignable_search_is_scoped_by_issue_or_project`
 - [x] `assign.rs` passes `UserScope::Issue(&key)` into `resolve_assignee`
 - [x] Fixture fallback chain; e2e `assign_searches_the_users_who_can_be_assigned_the_issue` (Data Center: `users.json` = jane, bob; `assignable-DC-77.json` = jane; `--user bo` exits 2 "no user matches"; `--user ja` stages)
-- [x] Docs: `commands.md` `jired assign`, README, the `init-agents` prose; CHANGELOG **Added** — Cloud now finds only assignable users too, which is Added rather than Breaking since no command surface changes
+- [x] Docs: `SPEC-0001-commands.md` `jired assign`, README, the `init-agents` prose; CHANGELOG **Added** — Cloud now finds only assignable users too, which is Added rather than Breaking since no command surface changes
 - **Done when:** the e2e passes, and fails when the scope is ignored (bob found).
 
 ### M6.8 The assignee route (Breaking)
 - [x] `JiraApi::assign`, `assignee_body`, `Action::Assign`, the `assign` op, `perform`, `unapplied`, the fixture, `schemas/push.json`
 - [x] e2e: `assign_none_clears_the_field_and_pushes_a_null` now reads `ops[0].kind == "assign"`, `request.path == "/issue/{key}/assignee"`, `request.body == {"accountId": null}`; new `an_assignee_edit_is_its_own_call_on_the_assignee_route` (both deployments; the journal shows `PUT /issue/{key}/assignee` and no `PUT` carrying `body.fields.assignee`), `an_assignee_the_server_did_not_apply_fails_the_push` (`ignored.json` → exit 10, "the assignee is still"), `a_mixed_edit_sends_the_fields_then_the_assignee` (kinds `["update_fields", "assign"]`)
-- [x] Docs: `commands.md` push section after the `parent` paragraph; README push `--dry-run` paragraph and `assign` row; `init-agents` push prose; CHANGELOG **Breaking** — a script reading `--dry-run` for the assignee under `body.fields` must read the `assign` op
+- [x] Docs: `SPEC-0001-commands.md` push section after the `parent` paragraph; README push `--dry-run` paragraph and `assign` row; `init-agents` push prose; CHANGELOG **Breaking** — a script reading `--dry-run` for the assignee under `body.fields` must read the `assign` op
 - **Done when:** schema contract, e2e and unit tests are green and every `"assignee"` assertion in `tests/e2e.rs` points at the new op.
 
 ### M6.9 Screen checks
 - [x] Model types, trait methods, `Rest` (v3) and `DataCenter` implementations, `normalize::screen_from_json` with a unit test on a trimmed real editmeta payload, fixture files, `src/sync/screen.rs` with units `a_payload_field_missing_from_the_screen_is_named` and `a_screen_nobody_described_refuses_nothing`, push wiring (gated; `run()` owns the createmeta cache)
 - [x] e2e on Data Center: `a_field_the_edit_screen_lacks_is_refused_before_the_server_sees_it` (editmeta without `priority`; edit `priority:`; dry-run exits 2 naming it; the journal shows no `PUT /issue/DC-77`; the edit stays in the file), `a_field_the_create_screen_lacks_is_refused_before_the_issue_is_made` (`createmeta-DC-Task.json`; `create … --priority High`; no `POST /issue`), `a_description_edit_is_checked_against_the_edit_screen`
-- [x] Docs: `commands.md` push and `create --push`; README push section; `init-agents` prose; CHANGELOG **Added**, with a **Breaking** line that a push which used to fail on the server's 400 (exit 1) now exits 2 at plan time
+- [x] Docs: `SPEC-0001-commands.md` push and `create --push`; README push section; `init-agents` prose; CHANGELOG **Added**, with a **Breaking** line that a push which used to fail on the server's 400 (exit 1) now exits 2 at plan time
 - **Done when:** the three Data Center e2e tests pass and every Cloud test is unaffected.
 
 ### M6.10 Docs, plan, version
-- [x] This file ticked; `docs/plan/README.md` status; `architecture.md`'s component graph names the route table and the vendored description, with a short "Specs" paragraph; README gets a "Specs" note under the `fetch-spec` section
+- [x] This file ticked; `docs/plans/README.md` status; `architecture.md`'s component graph names the route table and the vendored description, with a short "Specs" paragraph; README gets a "Specs" note under the `fetch-spec` section
 - [x] `Cargo.toml` 0.6.0, `cargo build` for the lock; CHANGELOG 0.6.0 ordered **Breaking** (floor 10.0; the `assign` op; the screen refusal) → **Added** (assignable search; complete comments; the route table and its contract test; the vendored description) → **Fixed** (Data Center worklogs fetched in one call, as the API declares)
 - **Done when:** the verification list below passes on Linux, macOS and Windows CI.
 

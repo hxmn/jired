@@ -25,7 +25,7 @@ repository works* and this document wins for *what the feature does*. If a
 decision below cannot be implemented as written, stop and say which one and
 why.
 
-Read first: `CLAUDE.md`; [m9-permission-scheme.md](m9-permission-scheme.md)
+Read first: `CLAUDE.md`; [PLAN-0009-permission-scheme.md](PLAN-0009-permission-scheme.md)
 (the sections *Pull* and *Push*); `src/api/permissions.rs`;
 `impl Permissions for Rest` in `src/api/rest.rs` and `impl Permissions for
 FixtureClient` in `src/api/fixture.rs`; `src/sync/permissions.rs` (`to_doc`,
@@ -213,9 +213,9 @@ than a recording:
   `edit` is what catches it;
 - the status and wording a server gives for deleting a scheme in use.
 
-The probe's step E-06 ([admin-probe.md](../admin-probe.md), Phase E) sends
+The probe's step E-06 ([SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md), Phase E) sends
 all three on a throwaway instance. If it has run by the time this is built, its answers are in
-[instance-admin.md](../instance-admin.md#answers-so-far): read them first and
+[PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md#answers-so-far): read them first and
 correct this section. If it has not, build as written — the checks make a
 wrong guess loud, not harmful.
 
@@ -505,11 +505,11 @@ Commit: `docs: permission schemes as objects`
 
 `README.md` (under the permission scheme section: the commands, the warning
 that `assign` changes a project's permissions at once, who can use them — Jira
-administration), `docs/plan/commands.md`, `init_agents.rs` (the two read-only
+administration), `docs/specs/SPEC-0001-commands.md`, `init_agents.rs` (the two read-only
 commands in the generated docs; the writers named as needing a person's
-go-ahead; pinned-text tests), `m9-permission-scheme.md` (*Not in scope* loses
+go-ahead; pinned-text tests), `PLAN-0009-permission-scheme.md` (*Not in scope* loses
 renaming and assigning, with a pointer here), this file's Status, the rows in
-`instance-admin.md` §6 and `docs/plan/README.md`.
+`PLAN-0019-instance-administration.md` §6 and `docs/plans/README.md`.
 
 Then `make ci`, and by hand against the fixtures: list, `show`, `create
 --copy-of`, `edit`, `assign`, `status`, `pull`, `delete`.

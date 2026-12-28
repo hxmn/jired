@@ -1,12 +1,12 @@
 # M14 part two — screens and screen schemes as objects
 
 **Status:** blocked; outline only. **Blocked on:**
-[probe-write-phases.md](probe-write-phases.md) (P-40, P-41, P-42's write
-side: D-00, F-01, F-03, F-04, F-05) and [M10.6](m10.6-websudo-live.md). To be
-*used* on the existing instance it also needs [M17](m17-browser-session.md).
+[BACKLOG-0002-probe-write-phases.md](BACKLOG-0002-probe-write-phases.md) (P-40, P-41, P-42's write
+side: D-00, F-01, F-03, F-04, F-05) and [M10.6](BACKLOG-0004-websudo-live.md). To be
+*used* on the existing instance it also needs [M17](BACKLOG-0003-browser-session.md).
 
 Part one — reading the project's screens and editing their tabs and fields —
-shipped in 0.45.0: [m14-screens.md](../plan/archive/m14-screens.md).
+shipped in 0.45.0: [PLAN-0014-screens.md](../plans/PLAN-0014-screens.md).
 
 ## What it would be
 
@@ -27,7 +27,7 @@ prompt.
 ## What is not known
 
 - The fields each form sends on 10.7.4. The candidates in
-  [../plan/admin-probe.md](../plan/admin-probe.md) Phase D are from published
+  [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md) Phase D are from published
   sources, none seen on this version.
 - How the id of a newly created screen is learned — a redirect, or by
   listing again.
@@ -38,6 +38,6 @@ prompt.
 ## Ready when
 
 P-40 and P-41 have answers in
-[../plan/instance-admin.md](../plan/instance-admin.md) §4 and the recorded
+[PLAN-0019-instance-administration.md](../plans/PLAN-0019-instance-administration.md) §4 and the recorded
 forms are saved as fixtures. Then the *Part two* section of the milestone
 file is replaced by tasks.

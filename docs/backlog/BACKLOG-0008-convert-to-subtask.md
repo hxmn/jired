@@ -3,7 +3,7 @@
 **Status:** blocked; investigated, outline only. **Blocked on:** one write
 on the existing instance (P-70 below): does the Convert wizard keep its
 state between steps for a stored credential? If it does not, also on
-[M17](m17-browser-session.md).
+[M17](BACKLOG-0003-browser-session.md).
 
 **Asked for by:** a user, 2026-12-08, in TAU. They wanted TAU-993 and TAU-994
 (type `Backend`) under the Story TAU-997, and today that cannot be done from
@@ -43,7 +43,7 @@ to try except the Jira UI.
 
 ## Why this instance makes it hard
 
-From [../plan/instance-admin.md](../plan/instance-admin.md) §4, 2026-12-02:
+From [PLAN-0019-instance-administration.md](../plans/PLAN-0019-instance-administration.md) §4, 2026-12-02:
 **this server keeps no session for a credential sent in a header.** Every
 PAT or basic request gets a new `JSESSIONID`, and that cookie sent back on
 its own is anonymous. A wizard that keeps state in the session should then
@@ -108,7 +108,7 @@ with those cookies instead, and the browser only opens the session.
 
 ## Ready when
 
-P-70 is answered in [../plan/instance-admin.md](../plan/instance-admin.md) §4.
+P-70 is answered in [PLAN-0019-instance-administration.md](../plans/PLAN-0019-instance-administration.md) §4.
 If it passes, a milestone file is written and the item leaves this folder.
 If it fails, this item waits for M17 and P-71 as well. It is tested against a
 loopback server that serves recorded wizard pages, and by hand on a live

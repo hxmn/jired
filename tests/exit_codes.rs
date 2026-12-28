@@ -59,7 +59,7 @@ fn the_readme_table_is_the_table() {
 
 #[test]
 fn the_specification_names_every_code() {
-    let spec = read("docs/plan/commands.md");
+    let spec = read("docs/specs/SPEC-0001-commands.md");
     let line = spec
         .lines()
         .skip_while(|l| !l.starts_with("**Exit codes:**"))

@@ -12,7 +12,7 @@
 - Attachments live in a hidden sibling folder: `.PROJ-0142. Fix login flow/`;
   the folder rename tracks file renames.
 - Grouping folders (`by-parent/`, `sprints/`, `boards/`) are visible and can never
-  collide with dot-prefixed attachment folders (D13). Sprint/board name collisions
+  collide with dot-prefixed attachment folders (ADR-0013). Sprint/board name collisions
   disambiguate with ` (id)`.
 
 ## Example file — `PROJ-0142. Fix login flow.md`
@@ -66,7 +66,7 @@ Fixed by rotating the IdP cert — see attached HAR.
 
 Fixed section order, parseable by heading: `# summary` → `## Description` →
 `## Checklist` → `## Children` → `## Comments` → `## Worklogs` → `## Attachments`.
-Frontmatter `summary` is the source of truth over the `#` heading (D6).
+Frontmatter `summary` is the source of truth over the `#` heading (ADR-0006).
 
 Rich text keeps its own headings at their own levels — Jira's `h2.` is `## ` in
 the file too. Inside `## Description`, and inside a comment or a worklog body,
@@ -79,7 +79,7 @@ represent h5 and h6, and without it a file reads as the issue does.
 
 ## Conversion pipeline
 
-`ADF ⇄ JiredAst ⇄ Markdown ⇄ JiredAst ⇄ wiki` — one internal AST (D25).
+`ADF ⇄ JiredAst ⇄ Markdown ⇄ JiredAst ⇄ wiki` — one internal AST (ADR-0025).
 
 Bidirectionally supported: paragraphs; headings 1–6, at their own levels; bold/italic/strike/code/links;
 bullet/ordered lists; task lists (ADF `taskList`; wiki has none → lossy); code
@@ -139,23 +139,23 @@ editing text inside it makes `push` fail with
 - New comment: `### [new] optional-note`; heading rewritten with the real ID after push.
 - Deletion requires `--allow-comment-delete`; otherwise a deleted section is
   restored on pull and push warns.
-- Inline (not sidecar) chosen (D2): one issue = one file is the agent-usability
+- Inline (not sidecar) chosen (ADR-0002): one issue = one file is the agent-usability
   contract; a sidecar doubles rename tracking and splits context.
 
 ## Checklists (three cases)
 
 | Case | Behavior |
 |---|---|
-| (a) Subtasks | Rendered `- [ ] KEY Title` under `## Children` — they are issues of their own, not lines of a list. Checking a box maps to the configured done-transition — **off** until `children.done_transition` is set (D12). A sub-task's title here is not sent — rename it in its own file; new unprefixed lines are meant to create subtasks — until push can, it refuses the issue (exit 2, the line named, `jired create --parent` as the hint) and the line stays in the file. |
+| (a) Subtasks | Rendered `- [ ] KEY Title` under `## Children` — they are issues of their own, not lines of a list. Checking a box maps to the configured done-transition — **off** until `children.done_transition` is set (ADR-0012). A sub-task's title here is not sent — rename it in its own file; new unprefixed lines are meant to create subtasks — until push can, it refuses the issue (exit 2, the line named, `jired create --parent` as the hint) and the line stays in the file. |
 | (b) ADF task lists in description (Cloud) | Round-trip in place as GFM task lists; checked state pushes. |
 | (c) Plugin checklists (Smart Checklist and the like) | Fields found by display name (`Checklist`, `Checklist Text`, `Checklist Progress`), parsed by `api::checklist` from whichever form the server sends — the Data Center `toString()` dump, the plugin's text syntax, or JSON — and rendered read-only under `## Checklist` as `- [ ] `STATUS` Title`. The fields stay out of `custom:`; an edit to the section is warned about by push, never sent. |
 
 ## Attachments
 
 - `attachments.mode` decides what a pull leaves in the dot-folder.
-  `lazy`, the default (D5): metadata stubs (`<name>.jiredstub` JSON) until
+  `lazy`, the default (ADR-0005): metadata stubs (`<name>.jiredstub` JSON) until
   `jired attachments pull`; eager auto-download only ≤ `attachments.auto_download_max`
-  (default 256 KiB). `attachless` (D28): no download, no stub, no folder;
+  (default 256 KiB). `attachless` (ADR-0028): no download, no stub, no folder;
   `jired attachments list` reports the metadata and `attachments pull ISSUE
   [--name FILE]` fetches on request.
 - Each `## Attachments` line is the name, the link into the dot-folder and the

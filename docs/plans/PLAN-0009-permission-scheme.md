@@ -247,7 +247,7 @@ Warnings (reported, never blocking):
 
 Renaming a scheme or editing its description; assigning a different scheme to
 the project; creating or deleting schemes — all since done, as commands, in
-[m13-permission-schemes.md](m13-permission-schemes.md); `jired diff` and `jired reset` for
+[PLAN-0013-permission-schemes.md](PLAN-0013-permission-schemes.md); `jired diff` and `jired reset` for
 this file (to discard edits: delete the file and `jired pull`); naming the file
 on `jired pull`; `jired-record` support; issue-security and notification
 schemes.
@@ -263,7 +263,7 @@ is what catches either being wrong on a real server — keep that step honest:
   sent as its key. *Half confirmed, 2026-12-02:* a 10.7.4 **reads** a user
   grant back as `parameter` = the key with `user: {name, key, …}` beside it.
   Whether a grant is *accepted* by key is still to be sent
-  ([instance-admin.md](../instance-admin.md#answers-so-far), P-23).
+  ([PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md#answers-so-far), P-23).
 - Cloud accepts `parameter` for every holder and prefers `value` (the group id)
   for groups.
 
@@ -275,7 +275,7 @@ sub-objects (`projectRole`, `group`, `user`, `field`) may be absent.
 ### M9.0 Commit this plan
 
 `docs(plan): M9 — the permission scheme as a file`. This file, and an M9 row in
-the table in `docs/plan/README.md` (status: in progress).
+the table in `docs/plans/README.md` (status: in progress).
 
 ### M9.1 API: read the scheme and what its holders need
 
@@ -899,11 +899,11 @@ Everything `CLAUDE.md` lists under "Everything a change touches":
   the shared-scheme warning and `permissions.sync`. Add it to the Contents
   list, mention it in the `pull` and `push` rows of the command table, and in
   the "More than issues" cell.
-- `docs/plan/commands.md`: the `pull`, `push`, `status` and `fetch` sections —
+- `docs/specs/SPEC-0001-commands.md`: the `pull`, `push`, `status` and `fetch` sections —
   the new JSON fields and the rules above, in that document's voice.
-- `docs/plan/architecture.md`: the three `workspace` keys, and a line each in
+- `docs/architecture.md`: the three `workspace` keys, and a line each in
   the fetch / pull / push data flows.
-- `docs/plan/sync-algorithm.md`: the set merge and why it has no conflicts.
+- `docs/sync-algorithm.md`: the set merge and why it has no conflicts.
 - `src/cli/cmd/init_agents.rs`: a row for `permission-scheme.toml` in the
   "Files and folders" table, and a short `## Permission scheme` section (the
   holder spellings; edit → `jired push permission-scheme.toml --dry-run` →
@@ -911,7 +911,7 @@ Everything `CLAUDE.md` lists under "Everything a change touches":
   meanings). Every sentence there is a promise the code keeps — write only
   what M9.4–M9.6 implemented. Update the tests in that file and in
   `tests/e2e.rs` that pin the generated text.
-- This file's **Status** → done; the M9 row in `docs/plan/README.md` → done.
+- This file's **Status** → done; the M9 row in `docs/plans/README.md` → done.
 
 ### M9.8 Check the whole
 

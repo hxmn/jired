@@ -118,7 +118,7 @@ building.
       a fixture. (M18.7)
 - [x] The workspace `CLAUDE.md` mentions the root docs and `--all-workspaces`.
       (M18.8)
-- [x] `docs/plan/commands.md` and `README.md` describe all of it. (each task)
+- [x] `docs/specs/SPEC-0001-commands.md` and `README.md` describe all of it. (each task)
 - [x] Released as 0.48.0. (M18.9)
 
 ## Tasks
@@ -377,7 +377,7 @@ Tests (e2e, new section `// ---- --all-workspaces` after the holding tests):
   (after trimming) and `2 workspace(s)`.
 
 Docs, in this commit:
-- `docs/plan/commands.md`, Global contract: a new paragraph
+- `docs/specs/SPEC-0001-commands.md`, Global contract: a new paragraph
   **Every workspace at once** after **Instance commands outside a
   workspace**. It states Decisions 1–7 as behaviour: which commands, where it
   works, the exit-2 cases, one at a time in directory order, the highest exit
@@ -392,7 +392,7 @@ Docs, in this commit:
 - [x] `status --all-workspaces`
 - [x] `schemas/workspaces-run.json` registered
 - [x] eight e2e tests
-- [x] commands.md and README
+- [x] SPEC-0001-commands.md and README
 
 ### M18.4 `--all-workspaces` on `fetch`, `pull`, `doctor` and `init-agents`
 
@@ -441,14 +441,14 @@ Tests:
     current `<!-- BEGIN jired v` marker, and no root `CLAUDE.md` was written
     (`!ws.path().join("CLAUDE.md").exists()`).
 
-Docs: commands.md: add `[--all-workspaces]` to the headings of `fetch`,
+Docs: SPEC-0001-commands.md: add `[--all-workspaces]` to the headings of `fetch`,
 `pull`, `doctor` and `init-agents`, with one sentence each pointing to the
 Global contract paragraph. For `doctor`, also say that the connection flags
 conflict with it; for `init-agents`, that it does not write the root files.
 
 - [x] the field on `FetchArgs`, `DoctorArgs`, `InitAgentsArgs`; four `run`s fan out
 - [x] parser test, four e2e tests
-- [x] commands.md
+- [x] SPEC-0001-commands.md
 
 ### M18.5 Agent instructions in the holding directory
 
@@ -468,7 +468,7 @@ pub(crate) const INSTANCE_READS: &[&[&str]] = &[
 ];
 ```
 
-This is exactly the list `docs/plan/commands.md` gives under **Instance
+This is exactly the list `docs/specs/SPEC-0001-commands.md` gives under **Instance
 commands outside a workspace**. Before committing, check it against every
 `connect_instance(` call (`grep -rn "connect_instance(" src/cli/cmd`).
 
@@ -628,7 +628,7 @@ Tests:
     `["init-agents","--print"]`; `printed["CLAUDE.md"]` contains `` `ALPHA` ``;
     no root `CLAUDE.md` exists afterwards.
 
-Docs: commands.md `### jired init-agents`: a paragraph on the holding
+Docs: SPEC-0001-commands.md `### jired init-agents`: a paragraph on the holding
 directory (where it applies, the four files, the separate markers, what the
 docs cover, `workspaces` in the JSON). README **For agents**: one sentence
 that the holding directory gets its own short instructions from
@@ -637,7 +637,7 @@ that the holding directory gets its own short instructions from
 - [x] `INSTANCE_READS`, `FAN_OUT`, root markers, `render_root` (`root_doc_states` and `refresh_root_docs` moved to M18.6, their first caller, with their two tests: an unused function fails `clippy -D warnings`)
 - [x] `init-agents` in the holding directory, `--print`/`--no-docs`/`--no-permissions`
 - [x] schema field; three unit tests, two e2e tests
-- [x] commands.md, README
+- [x] SPEC-0001-commands.md, README
 
 ### M18.6 `init` keeps the root table current
 
@@ -686,10 +686,10 @@ Tests (e2e):
   `# my notes\n` to the root `CLAUDE.md`; `init --dir BETA --no-pull`; the
   file is still exactly `# my notes\n`; `root_agent_files` is absent.
 
-Docs: commands.md `### jired init`: one sentence. README: none.
+Docs: SPEC-0001-commands.md `### jired init`: one sentence. README: none.
 
 - [x] refresh in `init`, human line, JSON field, schema (a failed refresh is a warning: undoing a ready workspace over a root doc would be worse)
-- [x] two e2e tests, commands.md; `root_doc_states`, `refresh_root_docs` and their two unit tests from M18.5
+- [x] two e2e tests, SPEC-0001-commands.md; `root_doc_states`, `refresh_root_docs` and their two unit tests from M18.5
 
 ### M18.7 `doctor` across workspaces
 
@@ -803,14 +803,14 @@ from `doc["checks"]`:
   `-y` it is `fixed`, and the file's stamp is the current version.
 - `validate_against("workspaces-run", &doc)` in each of these.
 
-Docs: commands.md `### jired doctor`: a paragraph on `--all-workspaces`
+Docs: SPEC-0001-commands.md `### jired doctor`: a paragraph on `--all-workspaces`
 listing the seven checks, what each repairs (only `agent-docs`, through each
 workspace's own doctor, and `root-docs`), the 7-day threshold, the exit code,
 and `checks` in the JSON. README: none beyond M18.3's lines.
 
 - [x] `Check.workspaces`, schemas
 - [x] `run_each`/`finish` split; `run_across` with seven checks
-- [x] seven e2e tests, commands.md
+- [x] seven e2e tests, SPEC-0001-commands.md
 
 ### M18.8 The workspace docs point up
 
@@ -839,10 +839,10 @@ Docs: none beyond the generated text.
 
 Two commits, in this order, then one push:
 
-1. `docs(plan): M18 done` — move this file to `docs/plan/archive/`, tick its
-   acceptance criteria, set its row in `docs/plan/README.md` to
+1. `docs(plan): M18 done` — move this file to `docs/plans/`, tick its
+   acceptance criteria, set its row in `docs/plans/README.md` to
    `done (0.48.0)` with the archive path, and add a line to
-   `docs/plan/archive/README.md` like the others there.
+   `docs/plans/README.md` like the others there.
 2. `release: 0.48.0` — `Cargo.toml` version, a dated `## [0.48.0] — <date>`
    section in `CHANGELOG.md` (headings as the 0.47.0 section uses them:
    **Added** for `--all-workspaces`, the root docs, `doctor`'s checks across

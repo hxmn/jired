@@ -4,7 +4,7 @@
 
 - Primary: OS keychain via `keyring` (`service="jired"`, `user="<host>:<identity>"`);
   `session.db` stores only `secret_ref`.
-- Headless fallback (D11): scrypt(`JIRED_SECRET_KEY`) → XChaCha20-Poly1305 blob in
+- Headless fallback (ADR-0011): scrypt(`JIRED_SECRET_KEY`) → XChaCha20-Poly1305 blob in
   `session.db`. If the env var is absent, refuse unless `--insecure-store`
   (then 0600 plaintext with a loud warning).
 - **Threat model of the fallback blob:** protects against casual file exfiltration
@@ -38,14 +38,14 @@
 |---|---|
 | Unit | Config resolver precedence matrix; filename sanitizer; frontmatter parse/serialize; lock handling; exit-code mapping |
 | Property-based (`proptest`) | Random `JiredAst` → MD → parse → AST-equal. Random ADF from node-type grammar → AST → back → byte-equal JSON (raw-block escape hatch for unknown nodes). Same for wiki markup. **Core investment.** |
-| Recorded fixtures | `JiraApi` trait mocked by a fixture player; fixtures written by hand, and the Data Center ones replay the vendored 10.7.4 description (D27); `jired-record` can record from a live Cloud site but writes only part of what the fixture client reads (M7.4). Cover: pagination, 429/Retry-After, stale-update, partial push failure, ADF vs wiki payloads |
+| Recorded fixtures | `JiraApi` trait mocked by a fixture player; fixtures written by hand, and the Data Center ones replay the vendored 10.7.4 description (ADR-0027); `jired-record` can record from a live Cloud site but writes only part of what the fixture client reads (M7.4). Cover: pagination, 429/Retry-After, stale-update, partial push failure, ADF vs wiki payloads |
 | E2E CLI | `assert_cmd` over stdout/stderr/exit codes for init→pull→edit→diff→push --dry-run→push against the fixture client (`tests/e2e.rs`); JSON validated against shipped schemas (`jsonschema`, `tests/schema_contract.rs`) |
 | Interactive | `rexpect` drives the forms and prompts through a pseudo-terminal (`tests/interactive.rs`, Unix only) |
 | Contract | Every Data Center route checked against the vendored WADL (`tests/dc_spec_contract.rs`); exit codes, error schema, README and this plan kept in step (`tests/exit_codes.rs`) |
 
 ## The gate: `make ci`
 
-`make ci` — `fmt-check lint test-all audit` — is what a push must pass; there
+`make ci` — `fmt-check lint test-all e2e-all audit` — is what a push must pass; there
 is no CI service. A GitHub Actions workflow ran {ubuntu, macos,
 windows} × stable Rust — tests, fmt, clippy -D warnings, the API docs, a check
 on the minimum Rust version and `cargo deny` — until it was removed in 0.39.22.
@@ -87,9 +87,9 @@ and hashing) is what this measures.
 1. **Conversion fidelity (ADF)** — raw-block invariant caps blast radius (worst case
    "region is read-only", never corruption); property tests are the second line.
 2. **DC variance** (versions, plugins, proxy base paths, self-signed TLS) —
-   capability probe at `init` (`serverInfo`), D20 version floor, real-DC fixtures
+   capability probe at `init` (`serverInfo`), ADR-0020 version floor, real-DC fixtures
    from day one.
-3. **No server CAS** (D8 race) — minimize GET→PUT gap, re-verify `updated` in PUT
+3. **No server CAS** (ADR-0008 race) — minimize GET→PUT gap, re-verify `updated` in PUT
    response; documented limitation.
 4. **Windows symlinks** — three-mode projector (symlink/hardlink/stub) built in
    M4; with no Windows machine in the gate since 0.39.22, its Windows paths are

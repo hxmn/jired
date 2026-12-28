@@ -16,7 +16,7 @@ graph TD
     API --> REST[Rest — one client for both deployments]
     REST --> CLOUD[Cloud v3 ADF]
     REST --> DC[Data Center v2 wiki<br/>routes.rs ⇄ vendored WADL]
-    DC --> SPEC[(specs/datacenter/10.7.4)]
+    DC --> SPEC[(docs/specs/datacenter/10.7.4)]
     SYNC --> PROJ[Filesystem projector<br/>files, renames, symlinks, groups]
     PROJ --> FS[Working copy .md + folders]
 ```
@@ -36,11 +36,11 @@ Dependencies point down this picture and nowhere else, and
 The linchpin is **`JiredAst`**, a single internal rich-text AST. ADF and wiki markup
 both parse into it; Markdown renders from it and parses back into it. Unrepresentable
 nodes become `Raw(id)` AST nodes whose payloads live in `state.db.raw_block`
-(see [format-conversion.md](format-conversion.md)).
+(see [SPEC-0002-markdown-format.md](specs/SPEC-0002-markdown-format.md)).
 
-## The API description (D27)
+## The API description (ADR-0027)
 
-`specs/datacenter/10.7.4/` holds five WADLs a Jira Data Center 10.7.4
+`docs/specs/datacenter/10.7.4/` holds five WADLs a Jira Data Center 10.7.4
 publishes of itself — the platform API, the Agile API, the session endpoints,
 and the project-settings and workflow-designer modules the administration work
 reads — recorded with the host replaced by a reserved name and otherwise byte for byte
@@ -71,14 +71,14 @@ uses, and the description endpoint itself), listed in `OUTSIDE_THE_SPEC`.
   → base advanced to remote. Conflicts abort before any write (default strategy).
   Then each written issue's dot-folder is settled (jired's copies of dropped
   attachments and their stubs removed), and in `lazy` mode only, small
-  attachments are downloaded and the rest stubbed (D5, D28).
+  attachments are downloaded and the rest stubbed (ADR-0005, ADR-0028).
   With no issue named, `permission-scheme.toml` is then written as the set merge
   of its synced copy, the server's scheme and the file (never a conflict), and
   `admin/roles.toml` the same way when `admin.sync` names `roles`, and
   `admin/screens/` — one file per screen, merged per screen — when it names
   `screens`.
-- **push** — diff working vs base → op list (D23 order) → `--dry-run` prints it →
-  per issue: concurrency check (D8) → execute ops → advance base for *that issue
+- **push** — diff working vs base → op list (ADR-0023 order) → `--dry-run` prints it →
+  per issue: concurrency check (ADR-0008) → execute ops → advance base for *that issue
   only* and rewrite its file (real IDs, new `updated`).
   Then, when no issue was named or the file was, the scheme file's grant delta:
   validated, checked against the live scheme, grants before revokes, read back,
@@ -106,7 +106,7 @@ CREATE TABLE account (
   display_name  TEXT,
   account_id    TEXT,                   -- the server's id for the account
   secret_ref    TEXT,                   -- keychain entry, when the keychain holds it
-  secret_blob   BLOB,                   -- scrypt+XChaCha20 blob in this database (D11)
+  secret_blob   BLOB,                   -- scrypt+XChaCha20 blob in this database (ADR-0011)
   secret_kdf    TEXT,                   -- JSON kdf params for the blob
   tls_ca_path   TEXT,
   tls_insecure  INTEGER NOT NULL DEFAULT 0,
@@ -212,7 +212,7 @@ Migrations: numbered embedded SQL scripts applied in one transaction, gated on
 `PRAGMA user_version` (hand-rolled, ~50 lines).
 
 `state.db` is a **cache plus the `pending_op` journal**: deleting it and re-running
-`jired fetch` must always be a safe recovery path (D17). What it cannot rebuild
+`jired fetch` must always be a safe recovery path (ADR-0017). What it cannot rebuild
 the files carry: `jired.content_hash` is the hash of the server rendering the
 file was written from, with the field empty, so a file that no longer matches
 it holds an edit and the pull after a rebuild treats it as one, and a `NEW-`
@@ -234,7 +234,7 @@ id: "10023"              # RO (edit = error)
 type: Story              # editable (issue-type move; validated)
 status: In Progress      # editable → staged transition (validated)
 priority: High           # editable
-summary: Fix login flow  # editable (drives rename, D6/D7)
+summary: Fix login flow  # editable (drives rename, ADR-0006/ADR-0007)
 labels: [auth, backend]  # editable
 components: [web]        # editable
 assignee: "@[Ilya A](5b10a2…)"   # editable; `me` accepted as shorthand
@@ -280,10 +280,10 @@ first, because Jira's field is a list and an issue that rolls over stays in the
 sprint it came from. One sprint is written as a plain string and read back as a
 list of one, so files that predate the list form are unchanged; `sprints:` is
 accepted on the way in. The last entry is where the issue is now and the only one
-a push can move (a board call, D23); the earlier entries are the server's record
+a push can move (a board call, ADR-0023); the earlier entries are the server's record
 and an edit to them is reported rather than sent. No sprint at all is the backlog.
 
-## JSON output versioning (D19)
+## JSON output versioning (ADR-0019)
 
 Every stdout JSON object and stderr JSON error carries `"schema": "jired/<name>/1"`.
 Breaking changes bump the integer; additive changes do not. `jired schema [name]`

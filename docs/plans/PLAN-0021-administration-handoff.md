@@ -12,18 +12,17 @@ for it before concluding it is gone.
 
 | File | What it is |
 |---|---|
-| [instance-admin.md](instance-admin.md) | The investigation: what each deployment's API can and cannot do, the design, the doubts (§4) and what the probe has answered so far |
-| [admin-probe.md](admin-probe.md) | The runbook of experiments against a live Jira |
+| [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md) | The investigation: what each deployment's API can and cannot do, the design, the doubts (§4) and what the probe has answered so far |
+| [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md) | The runbook of experiments against a live Jira |
 | [../backlog/](../backlog/README.md) | What is blocked, and on what — one file per item |
-| [milestones/m10-admin-foundation.md](milestones/m10-admin-foundation.md) | The one milestone still open; M11–M14 part one are finished and in [archive/](archive/README.md) |
+| [PLAN-0010-admin-foundation.md](PLAN-0010-admin-foundation.md) | The one milestone still open; M11–M14 part one are finished |
 
 ## 1. The rules that hold for every task
 
 1. **One task, one commit**, building and passing `cargo test`, `cargo fmt
-   --check` and `cargo clippy --all-targets` on its own. Every push to `main`
-   is a release (`CLAUDE.md`): when the work is done, bump the version, write
-   its dated changelog section, run `make ci`, and push the code commits with
-   the release commit on top.
+   --check` and `cargo clippy --all-targets` on its own. When the work is done,
+   run `make ci` and push. The version bump and the changelog section are made
+   when a release is cut (`AGENTS.md`).
 2. **A milestone file's design is decided.** Do not redesign a format, a
    command or a rule in it. If something cannot be built as written, stop,
    say which sentence and why, and wait.
@@ -39,9 +38,8 @@ for it before concluding it is gone.
    check that it does.
 6. When a milestone is released: set its Status to **done** with the version,
    update its rows in [README.md](README.md) and
-   [instance-admin.md](instance-admin.md) §6, and move its file to
-   [archive/](archive/README.md), carrying anything it left undone to
-   [open-items.md](open-items.md).
+   [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md) §6, and carry anything it left undone to
+   [the backlog](../backlog/README.md).
 
 ### What the test harness does, which the milestone files lean on
 
@@ -80,13 +78,13 @@ task is named.
 
 | # | What | File | Needs |
 |---|---|---|---|
-| 1 | Users and groups, as commands — **released in 0.44.0** | [m11-users-groups.md](archive/m11-users-groups.md) | — |
-| 2 | Roles: commands and `admin/roles.toml` — **released in 0.44.0** | [m12-roles.md](archive/m12-roles.md) | 1 (for `cmd/session.rs`) |
-| 3 | Permission schemes as objects — **released in 0.44.0** | [m13-permission-schemes.md](archive/m13-permission-schemes.md) | 1 |
-| 4 | The form driver out of the Move wizard — task **M10.5** only — **released in 0.45.0** | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | — |
+| 1 | Users and groups, as commands — **released in 0.44.0** | [PLAN-0011-users-groups.md](PLAN-0011-users-groups.md) | — |
+| 2 | Roles: commands and `admin/roles.toml` — **released in 0.44.0** | [PLAN-0012-roles.md](PLAN-0012-roles.md) | 1 (for `cmd/session.rs`) |
+| 3 | Permission schemes as objects — **released in 0.44.0** | [PLAN-0013-permission-schemes.md](PLAN-0013-permission-schemes.md) | 1 |
+| 4 | The form driver out of the Move wizard — task **M10.5** only — **released in 0.45.0** | [PLAN-0010-admin-foundation.md](PLAN-0010-admin-foundation.md) | — |
 | 5 | What the account may administer, in `doctor` and `whoami` — task **M10.7** only — **released in 0.45.0** | same | — |
-| 6 | Screens as files — **part one** only — **released in 0.45.0** | [m14-screens.md](archive/m14-screens.md) | 2, 4 |
-| 7 | The WebSudo handshake — task **M10.6**, against `loopback` only — **not built** | [m10-admin-foundation.md](milestones/m10-admin-foundation.md) | 4. Optional before M17: on the probed instance it can only refuse ([backlog](../backlog/m10.6-websudo-live.md)) |
+| 6 | Screens as files — **part one** only — **released in 0.45.0** | [PLAN-0014-screens.md](PLAN-0014-screens.md) | 2, 4 |
+| 7 | The WebSudo handshake — task **M10.6**, against `loopback` only — **not built** | [PLAN-0010-admin-foundation.md](PLAN-0010-admin-foundation.md) | 4. Optional before M17: on the probed instance it can only refuse ([backlog](../backlog/BACKLOG-0004-websudo-live.md)) |
 
 Rows 1–3 shipped together as 0.44.0 and rows 4–6 as 0.45.0. Row 7 is the
 only one left; nothing uses it until M14 part two, so building it now buys a
@@ -111,7 +109,7 @@ waiting for and who can provide it. In short:
 The right move when the queue in §2 is empty is to **stop and say so**, naming
 the backlog item — not to guess the missing answer and build on the guess. A
 task list for a backlog item is written only after its probe steps have
-answers in [instance-admin.md](instance-admin.md) §4, and by whoever has those
+answers in [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md) §4, and by whoever has those
 answers in front of them. Writing one before is how a plan ends up describing
 a server that does not exist.
 
@@ -121,7 +119,7 @@ PAT's nor a password's admin REST calls.)
 ## 4. The password half of the probe — done, 2026-12-02
 
 **Nothing here is left to run on the existing instance.** What it found is in
-[instance-admin.md](instance-admin.md#answers-so-far); in one paragraph:
+[PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md#answers-so-far); in one paragraph:
 
 Basic auth passes every admin REST read, with or without a cookie (M10.4
 struck). But the server keeps **no session** for a credential sent in a
@@ -173,7 +171,7 @@ person signs in to Jira with something else, they overwrite that file.
 
 ```bash
 export AP_HOME=~/jired-admin-probe AP_RUN=$(cat ~/jired-admin-probe/current-run)
-source "$AP_HOME/runs/$AP_RUN/ap.sh"        # the helpers of admin-probe.md §3
+source "$AP_HOME/runs/$AP_RUN/ap.sh"        # the helpers of SCENARIO-0002-admin-probe.md §3
 ap_credentials                               # builds netrc.admin, login.json, password.form from secrets/{account-name,password}
 G=(/rest/api/2/permissionscheme '/rest/api/2/screens?startAt=0&maxResults=1' /rest/api/2/workflow /rest/api/2/application-properties/advanced-settings)
 ```
@@ -206,13 +204,13 @@ transcript and every file in the repository.
   type="class">` with `<arg name="class.name">`), whether screens are named by
   id (`<meta name="jira.fieldscreen.id">`), whether status ids are in it.
 - C-09: `forms` on each page, and for the two list pages the classes and
-  `data-` attributes of the rows (as [m14-screens.md](archive/m14-screens.md)
+  `data-` attributes of the rows (as [PLAN-0014-screens.md](PLAN-0014-screens.md)
   tables them for the project page).
 
 Then, as one commit `docs(plan): what the admin probe found with a password`:
-add the answers to *Answers so far* in [instance-admin.md](instance-admin.md)
+add the answers to *Answers so far* in [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md)
 §4 (P-01 for basic, P-03, P-04, P-30, P-41), strike or keep M10.4 in
-[m10-admin-foundation.md](milestones/m10-admin-foundation.md), correct M10.6
+[PLAN-0010-admin-foundation.md](PLAN-0010-admin-foundation.md), correct M10.6
 where the handshake differed from what it expects, and update the backlog
 items it unblocks ([../backlog/](../backlog/README.md)). Run the leak check of §6 before committing.
 
@@ -226,12 +224,12 @@ those and says to go, there is nothing here for an agent to do.
 
 When one exists: `ROLE=write` in a second `target.env`, a new `AP_RUN`, then
 the runbook's phases in its order. What each unblocks is in
-[../backlog/probe-write-phases.md](../backlog/probe-write-phases.md). E-05, E-06 and F-02 also close the *What could not be verified from here*
+[BACKLOG-0002-probe-write-phases.md](../backlog/BACKLOG-0002-probe-write-phases.md). E-05, E-06 and F-02 also close the *What could not be verified from here*
 sections of M12, M13 and M14: if a wire detail there turns out wrong and the
 milestone is already built, the correction is its own `fix(…)` commit with a
 test that fails without it.
 
-## 6. Before every commit that touches `docs/plan` or `tests/fixtures`
+## 6. Before every commit that touches `docs/plans` or `tests/fixtures`
 
 ```bash
 # The instance's own names must not be in what this commit adds or changes.
@@ -264,6 +262,6 @@ hit can be innocent: look at the line before deciding — and prefer `DC`,
 - A probe step hits a stop condition.
 - Anything would be pushed, released, or sent to the existing instance other
   than the requests of §4.
-- One of the open decisions in [instance-admin.md](instance-admin.md) §7
+- One of the open decisions in [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md) §7
   matters to the task in hand — notably which instance the write phases may
   use (1), and whether the Cloud OpenAPI contract test comes first (7).

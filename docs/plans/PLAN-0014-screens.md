@@ -20,12 +20,12 @@ Depends on: M12 (`admin.sync`, the `admin/` folder, `FilePush`, the
 places roles were wired in beside the scheme); M10.5 (the page-and-form driver
 in `src/api/datacenter/web/mod.rs` — a refactor with no probe behind it: if it
 has not been built, build it first, as its own commit, from
-[m10-admin-foundation.md](../milestones/m10-admin-foundation.md)). No WebSudo, so not M10.6.
+[PLAN-0010-admin-foundation.md](PLAN-0010-admin-foundation.md)). No WebSudo, so not M10.6.
 
 ## Status
 
 **Part one: done** (M14.1–M14.8, released in 0.45.0). **Part two: blocked on the probe** (P-40,
-P-42's write side; [admin-probe.md](../admin-probe.md) Phases D and F).
+P-42's write side; [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md) Phases D and F).
 
 ## How to use this document
 
@@ -39,7 +39,7 @@ decision below cannot be implemented as written, stop and say which one and
 why. **Do not start part two**, and do not "finish" part one by reaching into
 it: a file edit part one cannot send is refused by name.
 
-Read first: `CLAUDE.md`; [m12-roles.md](m12-roles.md) and the code it produced
+Read first: `CLAUDE.md`; [PLAN-0012-roles.md](PLAN-0012-roles.md) and the code it produced
 (`src/doc/roles.rs`, `src/sync/roles.rs`, and every place `project_roles` is
 wired in — screens go in beside it); `src/api/datacenter/web/mod.rs`;
 `src/project/naming.rs` (`sanitize`).
@@ -384,7 +384,7 @@ reference alone:
   id but marks it `format: uri`; a Data Center may want the field's URL
   instead of its bare id. The re-read after a push is what catches it (the
   order will not match → exit 10). The probe's F-02 settles it: if it has run,
-  its answer is in [instance-admin.md](../instance-admin.md#answers-so-far) —
+  its answer is in [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md#answers-so-far) —
   read it and correct `move_field` before building M14.3.
 - that `moveTab`'s position is 0-based;
 - the whole Cloud half: no Cloud site has been tried.
@@ -773,10 +773,10 @@ Commit: `docs: screens as files`
 `README.md` (a `### Screens` section: the files, `admin.sync`, what can be
 edited and what is read-only, who can use it — Jira administration; on Data
 Center the credential must be able to open the project's settings page);
-`docs/plan/commands.md`; `docs/plan/architecture.md` (the two keys, the page
+`docs/specs/SPEC-0001-commands.md`; `docs/architecture.md` (the two keys, the page
 read as the one non-REST read); `init_agents.rs` (a row for `admin/screens/`,
-pinned-text tests); this file's Status; the rows in `instance-admin.md` §6 and
-`docs/plan/README.md`.
+pinned-text tests); this file's Status; the rows in `PLAN-0019-instance-administration.md` §6 and
+`docs/plans/README.md`.
 
 Then `make ci`, and by hand against the fixtures: pull, edit a screen three
 ways, `status`, `push -n`, `push`, `status`.
@@ -786,7 +786,7 @@ Release when the user asks: a **minor** bump.
 ## Part two — not ready
 
 **Do not build this.** Its backlog entry:
-[../../backlog/m14-part-two-screen-objects.md](../../backlog/m14-part-two-screen-objects.md). What it will hold, so part one leaves room for it:
+[../../backlog/m14-part-two-screen-objects.md](../backlog/BACKLOG-0005-screen-objects.md). What it will hold, so part one leaves room for it:
 `jired screen create|rename|delete`, screen schemes and issue type screen
 schemes as objects, an editable `scheme.toml`. On Cloud all of it is REST
 (`createScreen`, `updateScreen`, `deleteScreen`, `createScreenScheme`,
@@ -796,7 +796,7 @@ schemes as objects, an editable `scheme.toml`. On Cloud all of it is REST
 screens' forms (`AddFieldScreen.jspa` and its relatives), which need M10.6's
 WebSudo handshake and form fields nobody has recorded yet.
 
-It becomes ready when, in [instance-admin.md](../instance-admin.md) §4, P-40
+It becomes ready when, in [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md) §4, P-40
 has an answer and P-42's write side has one — the probe's D-00 and F-01, F-03,
 F-04, F-05, all of which need a throwaway Data Center and the administrator's
 password. On an instance that keeps no session for a stored credential — the

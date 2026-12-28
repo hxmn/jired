@@ -40,7 +40,7 @@ with a block marker becoming a table or list.
 - [x] Per-section content hashes; full-workspace dirty scan
 - [ ] mtime fast-path skip (hash-only today; measure before adding)
 - [x] Parsed field-by-field comparison vs base (incl. `custom:` passthrough)
-- [ ] `summary` change → rename intent; heading/frontmatter divergence warning (D6)
+- [ ] `summary` change → rename intent; heading/frontmatter divergence warning (ADR-0006)
 - **Done when:** dirty scan of 1k files completes < 1s and reports exactly the edited fields.
 
 ### M2.3b Sprint moves
@@ -97,7 +97,7 @@ with a block marker becoming a table or list.
 - **Done when:** editing inside a panel blocks push with exit 6 and a correct JSON detail payload.
 
 ### M2.8 Push planner & journal
-- [x] Op planner: working-vs-base delta → ordered ops (D23)
+- [x] Op planner: working-vs-base delta → ordered ops (ADR-0023)
 - [ ] Parents-before-children ordering (needs `create_issue`, M3.5)
 - [x] `pending_op` journal writes (single txn) + `--resume` replay
 - [x] `--dry-run`: exact API calls + diffs, human and `jired/push/1` JSON (identical op list to real run)
@@ -107,7 +107,7 @@ with a block marker becoming a table or list.
 - [x] Per-issue concurrency check (GET `updated` vs `base_updated`; `--force` bypass)
 - [x] Execute field PUT, description PUT, staged status transition; abort issue on first op failure
 - [x] Per-issue base advancement: re-GET → base := response → rewrite file (new `updated`) → clear journal rows
-- [x] Rename-on-push after summary change (file + attachment folder, D7)
+- [x] Rename-on-push after summary change (file + attachment folder, ADR-0007)
 - [x] Partial-failure reporting: per-issue results, exit 1/5 semantics
 - [x] Fixture tests: stale refusal, mid-push failure + `--resume`, byte-identical lossy body
 - **Done when:** acceptance criteria 4–5 pass end-to-end (Cloud fixtures today; DC fixtures pending M1.12).

@@ -13,7 +13,7 @@ published schema, a drift guard fails the build if a new one appears without
 schema, and the generated agent docs cannot omit a command, setting or exit
 code.
 
-Security is signed off: threat model published in [docs/security.md](../../security.md),
+Security is signed off: threat model published in [docs/security.md](../security.md),
 leak guards verified by injecting a leak, `cargo deny` clean, and the scale
 benchmark run and recorded.
 
@@ -59,7 +59,7 @@ fetches, and release packaging (M5.7).
 ### M5.5 Security hardening & audit
 - [x] Redaction audit: grep-based leak tests over logs, JSON output, error chains for all fixture secrets
 - [x] File-mode enforcement tests (0700/0600) incl. warn+fix path
-- [x] Threat-model doc for the encrypted-blob fallback published in user docs (D11)
+- [x] Threat-model doc for the encrypted-blob fallback published in user docs (ADR-0011)
 - [x] `--insecure` red-warning-on-every-run verified
 - [x] `cargo deny` advisories clean; dependency review
 - **Done when:** the security checklist in [security-testing.md](../security-testing.md) is fully ticked.

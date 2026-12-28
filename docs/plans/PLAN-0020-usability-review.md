@@ -154,7 +154,7 @@ Keep these patterns; several fixes below are "do what X already does".
   `--ca-cert`, proxies, `JIRED_SECRET_KEY` for CI, exit 8/9 recovery) are never in prose.
 - Agent docs: no conflict-recovery section; claim grouping folders must never be edited
   while the code treats a board move as a staged transition; editable-field list is a
-  hand-copied string with no drift test. `commands.md` documents `--fields`, TUI pickers
+  hand-copied string with no drift test. `SPEC-0001-commands.md` documents `--fields`, TUI pickers
   and a `list` group that don't exist.
 
 ## Plan
@@ -318,7 +318,7 @@ exit code; no message contains `/rest/api/` at default verbosity.
 5. `agent_docs.rs`: add the conflict-recovery section; fix the grouping-folder
    sentence; render field lists from `frontmatter::*` with a drift test; mention
    templates and `NEW-<hex>` keys.
-6. `docs/plan/commands.md`: align with code (`--field`, no TUI, `config unset`, flat
+6. `docs/specs/SPEC-0001-commands.md`: align with code (`--field`, no TUI, `config unset`, flat
    `projects/boards/sprints`, `assign` exit 2) or mark divergences as planned.
 7. `CHANGELOG.md` and a release job (cargo-dist) — M5 items, listed here because
    "how do I get it" is the first usability question.
@@ -362,7 +362,7 @@ exit code; no message contains `/rest/api/` at default verbosity.
   `--push`, and `--dry-run` threaded through the `--push` shortcuts and `pull`.
 - **Phase 5** — README install/file-format/troubleshooting/commands, LICENSE
   files, CHANGELOG, agent-doc conflict recovery, field lists generated from
-  `frontmatter::*` with a drift test, and `commands.md` aligned with the code.
+  `frontmatter::*` with a drift test, and `SPEC-0001-commands.md` aligned with the code.
 
 Published JSON schemas were updated for every new field (`push` per-issue
 `hint`, `pull` `dry_run`/`warnings`, `status` `unchanged`, `doctor`

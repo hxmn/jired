@@ -10,7 +10,7 @@ against a live instance, and the milestones the work is cut into.
 |---|---|
 | What the APIs offer, per area | [§2](#2-what-the-apis-offer) |
 | The three ways to reach a server | [§3](#3-three-ways-to-reach-the-server) |
-| The doubts, and the experiment that settles each | [§4](#4-doubts-and-the-probe-that-settles-each), run from [admin-probe.md](admin-probe.md) |
+| The doubts, and the experiment that settles each | [§4](#4-doubts-and-the-probe-that-settles-each), run from [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md) |
 | The design: commands, files, safety, code | [§5](#5-the-design) |
 | Milestones M10–M17 | [§6](#6-milestones) |
 | Decisions that are the user's | [§7](#7-decisions-that-need-confirming) |
@@ -26,15 +26,15 @@ far](#answers-so-far)). The second found that this instance keeps no web
 session for a stored credential, so the admin screens' forms need a browser
 session (M17) here; every write is still a doubt. What needed no further
 answer has been built from its own task list (now in
-[archive/](archive/README.md)); M15–M17, M14's part two and M10.6 seen live
-wait in [../backlog/](../backlog/README.md). **[admin-handoff.md](admin-handoff.md)
+[README.md](README.md)); M15–M17, M14's part two and M10.6 seen live
+wait in [../backlog/](../backlog/README.md). **[PLAN-0021-administration-handoff.md](PLAN-0021-administration-handoff.md)
 says where it stands and how to resume.**
 
 ## 1. How this was investigated
 
 | Source | What it settles | What it cannot |
 |---|---|---|
-| The vendored WADL, `specs/datacenter/10.7.4/` (394 methods) | Which REST routes a Data Center 10.7.4 serves: authoritative, and already what `tests/dc_spec_contract.rs` checks jired against | Payloads (the WADL has none), and anything that is not REST |
+| The vendored WADL, `docs/specs/datacenter/10.7.4/` (394 methods) | Which REST routes a Data Center 10.7.4 serves: authoritative, and already what `tests/dc_spec_contract.rs` checks jired against | Payloads (the WADL has none), and anything that is not REST |
 | Atlassian's published OpenAPI for Cloud (`cloud::PUBLISHED_OPENAPI`, read 2026-12-02: 433 paths) | Which REST operations Cloud offers, their bodies, the permission each needs, which are deprecated or experimental | Whether the site behaves as described: jired's one live Cloud campaign (2026-12-01) exercised no administration route (M7) |
 | Atlassian's documentation and tickets, the REST plugin's published source, and other people's tools that drive the admin screens ([Sources](#sources)) | Which gaps Atlassian itself confirms; candidate web actions and internal endpoints, with their fields; how WebSudo decides | Whether any of it holds on this version: the pages are unversioned and undocumented, the tools were written against Jira 7–9 and 11, and nothing was run. Each is a doubt until the probe has seen it |
 | M9 (`permission-scheme.toml`, 0.42.0) | The pattern: a file pulled with the project, a set merge, a validated push that re-reads | Its own two unverified wire details, which the probe now covers too |
@@ -232,7 +232,7 @@ They are REST in everything but the promise: JSON or form bodies, the same
 authentication as T1, and readable with a PAT and no WebSudo (seen; writing is
 P-05's other half). The server describes them as it describes its public
 modules, and both descriptions are vendored beside the others in
-`specs/datacenter/10.7.4/` — 31 methods for the workflow designer, 14 for the
+`docs/specs/datacenter/10.7.4/` — 31 methods for the workflow designer, 14 for the
 project settings — so their routes join the route table and the contract test
 like any other route, under the version they were recorded from.
 
@@ -313,7 +313,7 @@ change. Nothing is sent by any of them under `--dry-run`.
 
 ## 4. Doubts, and the probe that settles each
 
-Run from [admin-probe.md](admin-probe.md). *Read* probes change nothing and can
+Run from [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md). *Read* probes change nothing and can
 run against any instance; *write* probes create and delete objects named
 `zz-jired-probe-…` and are meant for a disposable instance.
 
@@ -615,7 +615,7 @@ Administration is where a wrong call costs most, so, for every write:
   (the OpenAPI contract test) exists; this plan leans on Cloud-only routes
   far more than anything before it, which is a reason to do M7.2 first.
 - **Everything a change touches** (`CLAUDE.md`): schemas for every new `--json`
-  document, the generated agent docs, `README.md`, `docs/plan/commands.md`.
+  document, the generated agent docs, `README.md`, `docs/specs/SPEC-0001-commands.md`.
 
 ## 6. Milestones
 
@@ -624,18 +624,18 @@ order below unless the probe moves M17 up.
 
 | ID | Scope | Transport | Size | Depends on |
 |---|---|---|---|---|
-| M10 | [Foundation](milestones/m10-admin-foundation.md): run the probe; settle REST and cookies; the T2 driver and WebSudo; what the account may administer, in `doctor` — **in progress**: M10.5 and M10.7 done (0.45.0), M10.6 not built, the write phases wait on the backlog | T1, T2 | M | — |
-| M11 | [Users and groups](archive/m11-users-groups.md), as commands — **done (0.44.0)** | T1 | M | — |
-| M12 | [Roles](archive/m12-roles.md): the commands, and `admin/roles.toml` — **done (0.44.0)** | T1 | M | M11 |
-| M13 | [Permission schemes, the rest](archive/m13-permission-schemes.md): list, create, copy, rename, assign, delete — **done (0.44.0)** | T1 | S | M11 |
-| M14 | [Screens as files](archive/m14-screens.md) — part one **done (0.45.0)**. Part one: the wiring read (one settings page on Data Center), tabs and fields on both deployments. Part two: screens and their schemes created and wired through T2 on Data Center | T1, T2 | L | M12, M10.5; part two: M10.6, P-40, P-42 |
+| M10 | [Foundation](PLAN-0010-admin-foundation.md): run the probe; settle REST and cookies; the T2 driver and WebSudo; what the account may administer, in `doctor` — **in progress**: M10.5 and M10.7 done (0.45.0), M10.6 not built, the write phases wait on the backlog | T1, T2 | M | — |
+| M11 | [Users and groups](PLAN-0011-users-groups.md), as commands — **done (0.44.0)** | T1 | M | — |
+| M12 | [Roles](PLAN-0012-roles.md): the commands, and `admin/roles.toml` — **done (0.44.0)** | T1 | M | M11 |
+| M13 | [Permission schemes, the rest](PLAN-0013-permission-schemes.md): list, create, copy, rename, assign, delete — **done (0.44.0)** | T1 | S | M11 |
+| M14 | [Screens as files](PLAN-0014-screens.md) — part one **done (0.45.0)**. Part one: the wiring read (one settings page on Data Center), tabs and fields on both deployments. Part two: screens and their schemes created and wired through T2 on Data Center | T1, T2 | L | M12, M10.5; part two: M10.6, P-40, P-42 |
 | M15 | Workflows: read as files on both deployments; create and update on Cloud; workflow schemes | T1 (T2 to read on Data Center) | L | M10, P-30, P-31, P-50 |
 | M16 | Workflows: create and edit on Data Center | T2 — internal REST mostly, forms for the rest (T3 for app rules, if at all) | XL | M15, P-05, P-06, P-32…P-37 |
 | M17 | A session from a browser window: `jired init --auth browser` | T3 | M | P-60, P-61 |
 
 **M17 comes next, now that the REST-only milestones are done** (M11–M13 and
 M14's part one, which needed no session); it is blocked on a person at a
-desktop ([../backlog/m17-browser-session.md](../backlog/m17-browser-session.md)). The condition was that no stored credential opens
+desktop ([BACKLOG-0003-browser-session.md](../backlog/BACKLOG-0003-browser-session.md)). The condition was that no stored credential opens
 the admin screens on this instance, and that is what the probe found — though
 not the way it was expected: basic auth is allowed and a PAT is not bounced,
 but neither is given a session that lasts past one request, so WebSudo cannot
@@ -721,7 +721,7 @@ never in `make ci`.
    probe leaves no other way for something that is wanted.
 7. ~~Do M7.2 (the Cloud OpenAPI contract test) before M11~~ — overtaken: M11–M14
    part one shipped first, so their Cloud half is checked against nothing
-   until M7.2 is built ([../backlog/unverified-wire-details.md](../backlog/unverified-wire-details.md)).
+   until M7.2 is built ([BACKLOG-0009-unverified-wire-details.md](../backlog/BACKLOG-0009-unverified-wire-details.md)).
 
 ## 8. Not in scope
 
@@ -737,7 +737,7 @@ project — the file formats here would serve one, and nothing here needs it.
 
 Read on 2026-12-02. None of it was run; §4 is what turns it into fact.
 
-- The vendored WADL: `specs/datacenter/10.7.4/`. Cloud's OpenAPI:
+- The vendored WADL: `docs/specs/datacenter/10.7.4/`. Cloud's OpenAPI:
   `https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json`.
 - WebSudo and REST: the REST plugin's source as Atlassian publishes it
   (`atlassian-rest-v2-plugin` 8.2.0); JRASERVER-72209 (PATs), JRASERVER-72572

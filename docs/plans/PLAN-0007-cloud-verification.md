@@ -9,7 +9,7 @@ against a sandbox, and a scheduled job that notices when Cloud moves.
 Depends on: nothing new. M6's route table (`src/api/datacenter/routes.rs`) and
 its contract test (`tests/dc_spec_contract.rs`) are the pattern M7.2 copies;
 `jired-record` (`src/bin/record.rs`) is the tool M7.4 extends.
-[cloud-live-test.md](../cloud-live-test.md) is the by-hand campaign that comes
+[SCENARIO-0001-cloud-live-test.md](../scenarios/SCENARIO-0001-cloud-live-test.md) is the by-hand campaign that comes
 first: it provisions the sandbox this milestone describes, runs every command
 against it, and returns the live observations M7.1, M7.3 and M7.5–M7.11 ask
 for, mapped to the boxes they would let someone tick.
@@ -18,13 +18,13 @@ for, mapped to the boxes they would let someone tick.
 
 **In progress — one live campaign run, none of the machinery built.**
 
-The by-hand campaign ([cloud-live-test.md](../cloud-live-test.md)) ran once,
+The by-hand campaign ([SCENARIO-0001-cloud-live-test.md](../scenarios/SCENARIO-0001-cloud-live-test.md)) ran once,
 on 2026-12-01 against 0.41.1: 196 tests, 132 passed, 30 failed
-([report](../archive/cloud-run-2026-12-01-report.md),
-[findings](../archive/cloud-run-2026-12-01-findings.md)). Its four S1 and ten
+([report](../scenarios/runs/SCENARIO-0001-2026-12-01-report.md),
+[findings](../scenarios/runs/SCENARIO-0001-2026-12-01-findings.md)). Its four S1 and ten
 S2 findings were fixed in 0.42.1–0.43.1, among them M7.3's timezone bug and
 M7.9's pasted URL; the S3 ones still open are in
-[../open-items.md](../open-items.md). A re-run after the fixes found one more
+[the backlog](../backlog/README.md). A re-run after the fixes found one more
 (the doubled `status --json` warning, fixed in 0.43.1) and is not otherwise
 recorded.
 
@@ -88,7 +88,7 @@ What planning turned up, each one a task below:
 
 - [ ] Every route jired sends on Cloud, shared and Cloud-only, is checked by a test against vendored copies of Atlassian's platform v3 and Agile OpenAPI documents; a deprecated operation fails the test unless it is allowlisted with a reason
 - [ ] `tests/fixtures/cloud-recorded/` holds a scrubbed, reviewed recording from a real Cloud site covering every file `FixtureClient` reads, and the Cloud e2e workflow suite passes against it
-- [ ] An ADF corpus authored in Cloud's own editor, one issue per node and mark family, round-trips: pull renders it as `format-conversion.md` says, an untouched push sends nothing, and an edit beside a node leaves that node byte-identical on re-read
+- [ ] An ADF corpus authored in Cloud's own editor, one issue per node and mark family, round-trips: pull renders it as `SPEC-0002-markdown-format.md` says, an untouched push sends nothing, and an edit beside a node leaves that node byte-identical on re-read
 - [ ] `tests/live_cloud.rs` (ignored by default, enabled by env) passes against the sandbox: every push op is applied and verified by re-read, and the stale-push, partial-failure and resume paths behave as `sync-algorithm.md` says
 - [ ] The incremental-fetch timezone question is settled by a live observation, and fixed with a regression test if it is real
 - [ ] `init` and `whoami` work with a classic API token; a scoped token, a custom domain and a hidden-email account each either work or fail with an exit code and hint that say what to do
@@ -138,7 +138,7 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
 
 ### M7.1 Sandbox and runbook
 - [ ] Create the site, both accounts, both projects, the custom fields and the restricted issue as the sandbox table lists them; record each id needed later (field ids, board ids, transition ids) in the password manager beside the credentials, not in the tree
-- [ ] Write `docs/plan/cloud-sandbox.md`: how to rebuild the sandbox from nothing, which settings matter (bot's profile timezone, email visibility) and the cleanup rule (every live-suite issue carries the label `jired-live`, and anything older than 7 days is deleted)
+- [ ] Write `docs/plans/cloud-sandbox.md`: how to rebuild the sandbox from nothing, which settings matter (bot's profile timezone, email visibility) and the cleanup rule (every live-suite issue carries the label `jired-live`, and anything older than 7 days is deleted)
 - [ ] By hand: `jired init --url … --email … --no-input` then `jired whoami --json`. Record what `serverInfo` returns (`version`, `deploymentType`, `serverTitle`) and the shape of `myself` with a hidden email
 - **Done when:** `whoami` succeeds live with a classic token, and M1.6's "Done when" can be ticked for Cloud.
 
@@ -194,10 +194,10 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
   - [ ] Marks: strong, em, code, strike, underline, link, `textColor`, `backgroundColor`, sub/sup, and overlapping marks
   - [ ] An extension node an app left behind
   - [ ] Non-Latin text (Cyrillic, CJK, RTL), emoji ZWJ sequences, very long lines
-- [ ] Record the corpus into `tests/fixtures/cloud-recorded/adf/` and add `tests/roundtrip.rs` cases: ADF → MD matches the table in `format-conversion.md`; MD → ADF of an untouched file reassembles the stored original byte for byte; editing one paragraph changes that paragraph alone
+- [ ] Record the corpus into `tests/fixtures/cloud-recorded/adf/` and add `tests/roundtrip.rs` cases: ADF → MD matches the table in `SPEC-0002-markdown-format.md`; MD → ADF of an untouched file reassembles the stored original byte for byte; editing one paragraph changes that paragraph alone
 - [ ] Live, once: for each corpus issue, `pull`, edit an adjacent paragraph, `push`, re-read the issue through the API, and compare its ADF with the original modulo the edit. Then open it in the browser to check that it renders. A diff a test cannot see (a panel the editor refuses to open) is a bug too
-- [ ] Every lossy region the corpus finds is either converted or protected by a raw block, and `format-conversion.md` says which
-- **Done when:** the offline round-trip cases pass, and the live pass is recorded here with any mismatch either fixed or listed in `format-conversion.md` as known-lossy.
+- [ ] Every lossy region the corpus finds is either converted or protected by a raw block, and `SPEC-0002-markdown-format.md` says which
+- **Done when:** the offline round-trip cases pass, and the live pass is recorded here with any mismatch either fixed or listed in `SPEC-0002-markdown-format.md` as known-lossy.
 
 ### M7.7 Every write, live
 - [ ] `tests/live_cloud.rs`, every test `#[ignore]`, enabled by `JIRED_LIVE_CLOUD=1` plus the credentials. Each test makes its own issues labelled `jired-live` and a per-run id, works in a temporary workspace, and deletes what it made (deletes are best-effort, with the M7.1 sweep as the backstop). Tests run one at a time, since the bot's rate budget is shared
@@ -205,14 +205,14 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
   - [ ] `update_fields`: summary (and the file rename), labels, priority, components, fix versions, each sandbox custom field type, and clearing each one
   - [ ] Description: an ADF edit; a description added to an issue that had none; a description cleared
   - [ ] `assign`: by `--user` prefix through the assignable search, to `none`, and to someone who cannot be assigned (refused at plan time)
-  - [ ] Transitions: a plain one, one that requires a resolution and a comment, and one through a board-column symlink move (D4)
+  - [ ] Transitions: a plain one, one that requires a resolution and a comment, and one through a board-column symlink move (ADR-0004)
   - [ ] Comments: add, edit and delete (gated) with ADF bodies containing a mention
   - [ ] Worklogs: add, edit and delete; `started` round-trips in the bot's timezone; `timeSpent` notations
   - [ ] Issue links and remote links
   - [ ] Attachments: upload (with `X-Atlassian-Token: no-check`), lazy and eager download. The download follows the redirect to the media host and returns the right bytes
   - [ ] Sprint: move into the active and a future sprint; move to the backlog (`backlog/issue`)
   - [ ] Parent: set an epic on `PROJ` and `OPS`, and clear it. Re-parent a sub-task through the `parent` field, the unverified path. If Cloud refuses or ignores it, the fix is a plan-time refusal like Data Center's, plus a patch release
-  - [ ] `create`: a task, a sub-task under a fresh parent, one in `OPS`, and one with a checklist. Follow-ups in D23 order. The `pending` journal row recovers after a killed push
+  - [ ] `create`: a task, a sub-task under a fresh parent, one in `OPS`, and one with a checklist. Follow-ups in ADR-0023 order. The `pending` journal row recovers after a killed push
   - [ ] `sprint create`, `release create`/`update`, `filter create`/`update`/star/share/delete, watchers add/remove (`accountId`)
   - [ ] Checklist: the Cloud field route, if the app is installed
 - [ ] Concurrency (`sync-algorithm.md`): edit in the UI between `fetch` and `push` → exit 5 with a conflict; edit a different field → three-way merge; delete the issue between `fetch` and `push` → the error the spec names
@@ -222,7 +222,7 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
 ### M7.8 Screen checks on Cloud
 - [ ] Record `editmeta` and `createmeta` for every issue type in `PROJ` and `OPS` (M7.4 does this), and look at them. Does `parent` appear on a sub-task's edit screen? Do team-managed screens describe fields the same way?
 - [ ] Add e2e cases on the recorded payloads: a field missing from the screen is refused at plan time, and a field present is allowed
-- [ ] Lift the Cloud gate in `push.rs` only if every live write in M7.7 still passes with it lifted. Otherwise keep it, and replace "no Cloud screen has been recorded" in `commands.md` with what was actually seen
+- [ ] Lift the Cloud gate in `push.rs` only if every live write in M7.7 still passes with it lifted. Otherwise keep it, and replace "no Cloud screen has been recorded" in `SPEC-0001-commands.md` with what was actually seen
 - **Done when:** the gate is either lifted with tests or kept with the recorded reason.
 
 ### M7.9 Credentials, URLs, identity
@@ -236,9 +236,9 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
 
 ### M7.10 Paging, limits, failures
 - [ ] A seeding script, `examples/seed-cloud.sh` or a `jired-record --seed N` mode, creates N `jired-live` issues with varied fields, and a sweep deletes them
-- [ ] Search past two `nextPageToken` pages: `total` behaves as `commands.md` says, `--count` matches `approximate-count` roughly, and a resumed fetch (killed mid-walk) finishes the rest
+- [ ] Search past two `nextPageToken` pages: `total` behaves as `SPEC-0001-commands.md` says, `--count` matches `approximate-count` roughly, and a resumed fetch (killed mid-walk) finishes the rest
 - [ ] An issue with > 100 comments and > 100 worklogs: both pages are complete (`complete_comments`, `complete_worklogs`)
-- [ ] Rate limiting: record the headers Cloud sends on a 429 (`Retry-After`, `X-RateLimit-*`, `Beta-Retry-After`) in a short, deliberate sandbox-only burst, and replay them in `http.rs`'s loopback tests. Check the 8 rps default (D26) against what Cloud actually allows
+- [ ] Rate limiting: record the headers Cloud sends on a 429 (`Retry-After`, `X-RateLimit-*`, `Beta-Retry-After`) in a short, deliberate sandbox-only burst, and replay them in `http.rs`'s loopback tests. Check the 8 rps default (ADR-0026) against what Cloud actually allows
 - [ ] Permission failures: Cloud answers 404 where Data Center answers 403. Check that the exit code and hint match the README table for the restricted issue, a project the bot cannot see, and an archived project
 - [ ] Redirect safety: a loopback test where an attachment URL redirects to another host, showing that `Authorization` is not forwarded. The same check against Cloud's media host
 - [ ] Timeouts and a dropped connection mid-push: covered by the existing loopback tests. Confirm the messages read correctly against a real site
@@ -257,9 +257,9 @@ patch release (`CLAUDE.md`). It does not wait for the milestone.
 - **Done when:** the job has run green twice on `main`, and once red on a deliberately broken route.
 
 ### M7.13 Docs, plan, version
-- [ ] `commands.md`: replace each "not recorded / not checked" Cloud sentence (the screen-check paragraph, the `create` follow-ups paragraph and the sub-task `parent` paragraph) with what was observed
-- [ ] `m1-foundation.md`: tick M1.6's live `whoami` and M1.12's recorded baselines; update its Status
-- [ ] `docs/plan/README.md`: this milestone's row, "Where the project stands" and the "Not built" line
+- [ ] `SPEC-0001-commands.md`: replace each "not recorded / not checked" Cloud sentence (the screen-check paragraph, the `create` follow-ups paragraph and the sub-task `parent` paragraph) with what was observed
+- [ ] `PLAN-0001-foundation.md`: tick M1.6's live `whoami` and M1.12's recorded baselines; update its Status
+- [ ] `docs/plans/README.md`: this milestone's row, "Where the project stands" and the "Not built" line
 - [ ] `src/cli/cmd/init_agents.rs`: any Cloud claim the generated `CLAUDE.md`/`AGENTS.md` makes is one the live suite checked
 - [ ] README: a "Tested against" note naming the date of the last green live run's spec snapshot, and Cloud's known-lossy ADF list from M7.6
 - [ ] CHANGELOG: the fixes shipped as their own patch releases as they were found. The milestone's last release lists the contract test, the recorded fixtures and the live suite under **Added**

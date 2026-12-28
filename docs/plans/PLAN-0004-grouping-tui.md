@@ -28,7 +28,7 @@ Windows paths since the CI matrix went in 0.39.22. Checked against 0.45.2.
 
 - [x] `jired doctor --regroup` reconstructs all grouping links from `state.db`
 - [ ] Verified on macOS and Windows, and without symlink privilege (needs CI to run)
-- [x] Moving a board symlink between column folders stages a transition visible in `status` and `push --dry-run` (D4)
+- [x] Moving a board symlink between column folders stages a transition visible in `status` and `push --dry-run` (ADR-0004)
 - [ ] `init` wizard, pickers, pull/push previews, and conflict resolver work interactively and degrade per spec in `--no-input`
 - [x] The `create` form works interactively and degrades to line prompts, then to exit 7
 - [x] TUI writes nothing to stdout (stdout reserved for `--json`)
@@ -53,7 +53,7 @@ Windows paths since the CI matrix went in 0.39.22. Checked against 0.45.2.
 - [x] Name-collision disambiguation with ` (id)`
 - **Done when:** sprint fixture set projects and respects the closed-sprint default.
 
-### M4.4 Board grouping + move staging (D4)
+### M4.4 Board grouping + move staging (ADR-0004)
 - [x] `boards/<Board>/<Column>/` links from board config + issue status
 - [x] Detect link moved between column folders → stage transition (resolved via status-mapping of target column)
 - [x] Staged move shown in `status` and `push --dry-run`; ambiguous column→status mapping → warning, move ignored

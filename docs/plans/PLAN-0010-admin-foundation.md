@@ -1,20 +1,20 @@
 # M10 — Administration: the probe and the ground under it (size: M)
 
-**Goal:** every doubt in [instance-admin.md](../instance-admin.md) §4 has an
+**Goal:** every doubt in [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md) §4 has an
 answer a real Jira gave, and jired has the three things every later admin
 milestone stands on: REST calls that survive secure administrator sessions, a
 driver for the admin screens' forms, and a plain statement of what the signed-in
 account may administer.
 
 Depends on: an administrator's credentials for the existing instance, and a
-write target (see [admin-probe.md](../admin-probe.md), rule 1). No code
+write target (see [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md), rule 1). No code
 milestone before it.
 
 ## Status
 
 **In progress.** M10.1 is run as far as stored credentials go: Phases A–C
 with a personal access token and then with the password, 2026-12-02, answers
-in [instance-admin.md](../instance-admin.md#answers-so-far). What it could not
+in [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md#answers-so-far). What it could not
 read — the XML export, the screen scheme pages — is behind a WebSudo this
 instance grants only to a browser session. All of M10.2 is open. Of the code
 tasks: **M10.4 is struck; M10.5 and M10.7 are done** (released in 0.45.0);
@@ -31,7 +31,7 @@ probe contradicts what is expected, and M10.6 is written as the probe is
 *expected* to answer; M10.3 rewrites either before it is started. Nothing is pushed until the user
 asks for a release.
 
-Read first: `CLAUDE.md`; [instance-admin.md](../instance-admin.md) §3 and §5;
+Read first: `CLAUDE.md`; [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md) §3 and §5;
 `src/api/http.rs` (`HttpClient::new`, `get_page`, `post_form`);
 `src/api/datacenter/wizard.rs` (the whole file: it is the pattern);
 `src/api/mod.rs` (`AuthKind::opens_web_session`); `src/api/loopback.rs`;
@@ -40,7 +40,7 @@ Read first: `CLAUDE.md`; [instance-admin.md](../instance-admin.md) §3 and §5;
 ## Acceptance criteria
 
 - [ ] `results.tsv` has an answer, or a reasoned `BLOCKED`, for every probe id.
-- [ ] §4 of `instance-admin.md` has its Answer column and §2 has no `?` left.
+- [ ] §4 of `PLAN-0019-instance-administration.md` has its Answer column and §2 has no `?` left.
 - [ ] M9's *What could not be verified from here* is closed, either way.
 - [ ] A grant pushed to a Data Center with WebSudo on succeeds, with a basic
       credential and with a PAT, on the second request of a run as on the
@@ -54,8 +54,8 @@ Read first: `CLAUDE.md`; [instance-admin.md](../instance-admin.md) §3 and §5;
 ### M10.0 Commit this plan
 
 `docs(plan): instance administration — investigation, probe and M10`.
-`instance-admin.md`, `admin-probe.md`, this file, and the rows in
-`docs/plan/README.md`.
+`PLAN-0019-instance-administration.md`, `SCENARIO-0002-admin-probe.md`, this file, and the rows in
+`docs/plans/README.md`.
 
 ### M10.1 Probe: read phases on the existing instance
 
@@ -80,13 +80,13 @@ of leftovers is empty or explained.
 
 Commit: `docs(plan): what the admin probe found`.
 
-- `instance-admin.md` §4 gains the Answer column; §2's `?` marks are resolved;
+- `PLAN-0019-instance-administration.md` §4 gains the Answer column; §2's `?` marks are resolved;
   §6 is re-ordered if M17 moved; §7's decisions that the probe settled are
   struck.
 - Scrubbed responses go to `tests/fixtures/admin/<deployment>/`, and saved
   pages to `tests/fixtures/web/<version>/` — invented hosts, people, keys and
   names only, checked by eye before the commit.
-- `m9-permission-scheme.md`: *What could not be verified from here* is replaced
+- `PLAN-0009-permission-scheme.md`: *What could not be verified from here* is replaced
   by what was seen. A wire detail M9 had wrong is a fix of its own
   (`fix(push): …`, a patch release, a test that fails without it).
 - The milestone files that waited on an answer are written or completed, in
@@ -200,7 +200,7 @@ Commit: `feat(doctor): whether this account administers Jira`
   new `JSESSIONID`, it does not, and the check says what that costs (the Move
   wizard behind a sub-task's parent, and every admin form). The probed
   instance does not, for a PAT or a password. It reports and repairs nothing.
-- `schemas/whoami.json`, `schemas/doctor.json`; `README.md`; `commands.md`;
+- `schemas/whoami.json`, `schemas/doctor.json`; `README.md`; `SPEC-0001-commands.md`;
   the generated agent docs if they describe `whoami`.
 
 Tests: both fixture deployments; an account that administers nothing sees one
@@ -223,5 +223,5 @@ built, is a patch: it adds no surface.
 - **The password answers one prompt, once.** No retry loop, no cache beyond
   the credential that already held it.
 - **No task list for anything that waits on an answer** — M14's part two,
-  M15, M16, M17 — before M10.3 has that answer. [../../backlog/](../../backlog/README.md)
+  M15, M16, M17 — before M10.3 has that answer. [../../backlog/](../backlog/README.md)
   lists what waits on what.

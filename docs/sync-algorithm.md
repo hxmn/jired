@@ -5,7 +5,7 @@ snapshot in `state.db`), **working copy** (Markdown files). `fetch` updates the
 remote-tracking snapshot; `pull` = fetch + three-way merge; `push` = apply
 working-copy delta with optimistic concurrency, then advance base.
 
-Change detection: per-section content hash + parsed field comparison (D18); mtime
+Change detection: per-section content hash + parsed field comparison (ADR-0018); mtime
 is not consulted. Fast path: skip issues where file hash == `base_md_hash`
 **and** `remote_updated == base_updated`.
 
@@ -36,7 +36,7 @@ pull(issue):
     a conflicting field keeps the local value in the file; the conflict is a row
     in the `conflict` table, surfaced in `status` and `resolve --list`.
     (A `field: {ours, theirs}  # jired-conflict` form was planned and never
-    built: open-items.md.)
+    built: the backlog.)
   strategy=theirs (and --force) / ours: settle every conflict — fields and
     overlapping hunks — for the remote or the local side. Changes only one side
     made still merge as above: neither discards a local-only edit.
@@ -48,7 +48,7 @@ pull(issue):
 
 **Conflict definition:** the same field/hunk changed in both working copy and remote
 relative to base. Comments are individually versioned (own `updated`) and count as
-fields (D21).
+fields (ADR-0021).
 
 ### The permission scheme: a set merge
 
@@ -84,13 +84,13 @@ and a file that differs from it is left alone until `--strategy` decides.
 
 ```text
 push(issue):
-  ops = plan(working vs base)          # D23 order: create → fields → assignee
+  ops = plan(working vs base)          # ADR-0023 order: create → fields → assignee
                                        # → parent → description → sprint
                                        # → transition → comments → worklogs
                                        # → sub-task transitions → attachments;
                                        # NEW- issues before existing ones
   journal: insert pending_op rows (status='pending') in one txn
-  live = GET issue (fields=updated)    # concurrency check (D8)
+  live = GET issue (fields=updated)    # concurrency check (ADR-0008)
   if whole_seconds(live.updated) > base.base_updated and not --force:
                                        # base is stored to the second; a plain
                                        # compare calls every issue with a
@@ -129,6 +129,6 @@ A whole issue at a time: `--ours` keeps the local side of every conflict,
 `--theirs` takes the remote side, and `--done` accepts the file as it stands
 after the body's markers were edited by hand. `--list` only reports. A bare
 `resolve` lists the conflicts and exits 7 rather than choose. There is no
-TUI and no hunk-merge editor (D24); a per-field choice (`--field`, hidden,
+TUI and no hunk-merge editor (ADR-0024); a per-field choice (`--field`, hidden,
 narrows only the listing) and opening `$EDITOR` on the markers are open work
-in [milestones/m3-collaboration.md](milestones/m3-collaboration.md).
+in [PLAN-0003-collaboration.md](plans/PLAN-0003-collaboration.md).

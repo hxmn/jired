@@ -6,7 +6,7 @@ that prints the exact calls and a read-back that proves it landed.
 
 Depends on: nothing in M10 but its findings. Everything here is the public REST
 API, which a personal access token reaches without WebSudo
-([instance-admin.md](../instance-admin.md#answers-so-far), P-01).
+([PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md#answers-so-far), P-01).
 
 ## Status
 
@@ -666,7 +666,7 @@ Commit: `docs: users and groups`
   groups*; changing needs Jira administration; on Cloud groups need a site
   admin and an invitation an organization admin). Add it to the Contents list
   and add rows to the command table.
-- `docs/plan/commands.md`: a section per command line in that document's voice
+- `docs/specs/SPEC-0001-commands.md`: a section per command line in that document's voice
   — the routes, the JSON, the exit codes. `### jired filter delete` is the
   model for a destructive one.
 - `src/cli/cmd/init_agents.rs`: the generated docs gain the read-only commands
@@ -674,7 +674,7 @@ Commit: `docs: users and groups`
   group is an administrator's decision — show the `-n` plan and ask before
   running it without `-n`. Update the tests in that file and in `tests/e2e.rs`
   that pin the generated text.
-- `docs/plan/instance-admin.md` §6 and `docs/plan/README.md`: M11 → **built,
+- `docs/plans/PLAN-0019-instance-administration.md` §6 and `docs/plans/README.md`: M11 → **built,
   not released**.
 - This file's **Status** → **built, not released** (it becomes *done* with
   the release commit, when the user asks for one).
@@ -691,7 +691,7 @@ The release is the user's call. When asked: a **minor** bump (new commands),
 `release: 0.N.0` on top, per `CLAUDE.md`.
 
 Against a live Jira, only when the user says which instance may be written to
-(Phase E of [admin-probe.md](../admin-probe.md) is the same list): create a
+(Phase E of [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md) is the same list): create a
 probe user, edit, deactivate, activate, add to a probe group, remove, delete
 both. Record what the three unverified bodies of M11.2 actually needed.
 

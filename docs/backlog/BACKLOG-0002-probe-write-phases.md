@@ -7,14 +7,14 @@ site for Phase H. And a person's word to go ahead on each.
 **Never the existing instance.** These phases create users, groups, schemes,
 screens and workflows.
 
-**Unblocks:** [M14 part two](m14-part-two-screen-objects.md),
-[M15](m15-workflows-as-files.md) (Cloud),
-[M16](m16-workflows-on-data-center.md), [M10.6](m10.6-websudo-live.md),
-[unverified-wire-details.md](unverified-wire-details.md).
+**Unblocks:** [M14 part two](BACKLOG-0005-screen-objects.md),
+[M15](BACKLOG-0006-workflows-as-files.md) (Cloud),
+[M16](BACKLOG-0007-workflows-on-data-center.md), [M10.6](BACKLOG-0004-websudo-live.md),
+[BACKLOG-0009-unverified-wire-details.md](BACKLOG-0009-unverified-wire-details.md).
 
 This is task **M10.2** of
-[../plan/milestones/m10-admin-foundation.md](../plan/milestones/m10-admin-foundation.md);
-the steps are in [../plan/admin-probe.md](../plan/admin-probe.md).
+[PLAN-0010-admin-foundation.md](../plans/PLAN-0010-admin-foundation.md);
+the steps are in [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md).
 
 ## What it is
 
@@ -31,7 +31,7 @@ the steps are in [../plan/admin-probe.md](../plan/admin-probe.md).
 ## Done when
 
 Every doubt named above has an answer, or a reasoned "could not be asked", in
-[../plan/instance-admin.md](../plan/instance-admin.md) §4; Phase Z's list of
+[PLAN-0019-instance-administration.md](../plans/PLAN-0019-instance-administration.md) §4; Phase Z's list of
 leftovers is empty or explained; scrubbed responses and pages are saved as
 fixtures (`tests/fixtures/admin/`, `tests/fixtures/web/`) with invented names
 only.

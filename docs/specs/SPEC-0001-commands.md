@@ -85,7 +85,7 @@ server for a recorded fixture directory only in a build with the `fixtures`
 feature, which the tests turn on and an installed binary does not have.
 `config::keys::KEYS` is the full list of settings and `keys::ENV_ONLY` the
 variables that are not settings; both feed the help text and the agent docs.
-(`JIRED_NO_TUI` is missing from `ENV_ONLY` — open-items.md.)
+(`JIRED_NO_TUI` is missing from `ENV_ONLY` — the backlog.)
 
 `--profile`/`JIRED_PROFILE`/`workspace.profile` were removed: nothing read them
 (the session store hardcodes the `default` profile). They come back with
@@ -235,7 +235,7 @@ none; a refresh that fails is a warning, not a failed `init`.
 (Global contract); it conflicts with the issue keys and the three scopes, each
 of which names something in one project.
 Incremental by default (`updated >= last_fetch − 5min` skew buffer); paginated
-(100/page, 4 parallel); 429/`Retry-After` aware (D26). Updates remote snapshot only —
+(100/page, 4 parallel); 429/`Retry-After` aware (ADR-0026). Updates remote snapshot only —
 never touches files. Resumable after network failure.
 `last_fetch` is when the whole project was last read, so only a fetch of the
 whole project moves it — not one of named issues, a query, a sprint, a board or
@@ -281,7 +281,7 @@ the project with its members — `GET …/project/{key}/role`, then one `GET
 `jired pull [ISSUES…] [--no-fetch] [--strategy abort|merge|ours|theirs] [--force] [-n/--dry-run] [fetch scopes…] [--all-workspaces]`
 `--all-workspaces` pulls in every workspace under the holding directory, with
 the same conflicts as `fetch`'s (Global contract).
-Fetch (unless `--no-fetch`) + three-way merge ([sync-algorithm.md](sync-algorithm.md)).
+Fetch (unless `--no-fetch`) + three-way merge ([sync-algorithm.md](../sync-algorithm.md)).
 Default: abort-on-conflict — exit 5, list conflicting files/fields, write nothing.
 `merge` writes git-style markers, records conflicts, **and still exits 5**: a
 non-zero status does not mean the working copy is unchanged. `ours` and `theirs`
@@ -363,7 +363,7 @@ A pull that names no issue also writes the project's permission scheme to
 `permission-scheme.toml` (see `push` for the file's rules), after the
 abort-on-conflict check, so an exit-5 pull still wrote nothing. Grants merge as
 sets of `(permission, holder)` pairs and cannot conflict
-([sync-algorithm.md](sync-algorithm.md)): an edit to the file and a change on
+([sync-algorithm.md](../sync-algorithm.md)): an edit to the file and a change on
 the server are both kept, and the file is rewritten only when the server
 changed. Under `theirs` the server's copy replaces local edits, and the
 pre-check names the file among what it is about to discard. A file that does
@@ -383,14 +383,14 @@ names `roles`: JSON `project_roles` —
 
 ### `jired push`
 `jired push [ISSUE…] [-n/--dry-run|--preview] [--show-body] [--force] [--allow-lossy] [--allow-comment-delete] [--allow-worklog-delete] [--resume] [--refresh-stale] [--verify] [--no-notify]`
-Plans ops (D23 order), `--dry-run` prints exact API calls + diffs (human and JSON).
+Plans ops (ADR-0023 order), `--dry-run` prints exact API calls + diffs (human and JSON).
 `--show-body` prints each planned description, comment and worklog note as it
 goes over the wire — wiki markup on Data Center, ADF on Cloud — under the plan,
 in place of the one-line request; the `--json` document is the same either way.
 Interactively it always plans first: the plan lines are printed and the run asks
 `send N operation(s) across M issue(s)?` before anything is sent. `-y` and
 `--no-input` skip the question; a dry run never asks.
-Per-issue concurrency check (D8): stale → that issue fails (exit-5 contribution,
+Per-issue concurrency check (ADR-0008): stale → that issue fails (exit-5 contribution,
 "pull first"), others proceed. Every per-issue failure — including an edited lossy
 region — is an `IssueResult` rather than an abort, so one bad issue never discards
 the results of the ones already pushed; base advances only for confirmed issues
@@ -1196,7 +1196,7 @@ setting — `report.names`, `report.hours`, `report.sort`, `report.links`,
 beats the setting for a one-off table.
 
 ### `jired create [--type T] [--template T] [--like ISSUE] [-s/--summary S] [--parent KEY] [-d/--description D] [field flags] [-i] [--push] [--dry-run] [--verify]`
-Writes `NEW-<6hex>. Summary.md` (D14) from template; real key assigned on push
+Writes `NEW-<6hex>. Summary.md` (ADR-0014) from template; real key assigned on push
 (file renamed; JSON reports the mapping). `--type` defaults to `Task`.
 `--like ISSUE` copies an existing issue's type, priority, labels, assignee,
 components and custom fields — never its identity, status, description,
@@ -1239,7 +1239,7 @@ and whichever column is in force; sorting by a column that is not on screen woul
 leave the order looking arbitrary. Rows with nothing in the sorted column go last
 in either direction. `viewed` is stamped locally — by `open`, and by every command
 that stages a change through `edit_issue` — and lives in `state.db`, the one thing
-in there a fetch cannot rebuild (D17); losing it costs a sort order.
+in there a fetch cannot rebuild (ADR-0017); losing it costs a sort order.
 
 Sort and filter are `ui.issues.sort` and `ui.issues.filter`, written back to the
 workspace config by the screen itself, so the list opens the way it was left. An
@@ -1311,7 +1311,7 @@ no picker, though `edit`, `open` and `comment` share one (M4). Staged like
 `attach` copies into the dot-folder and stages upload (cap 50 MiB default);
 `--push` uploads at once.
 
-What a *pull* leaves in the dot-folder is `attachments.mode` (D5, D28):
+What a *pull* leaves in the dot-folder is `attachments.mode` (ADR-0005, ADR-0028):
 `lazy`, the default, downloads up to `attachments.auto_download_max` and writes
 a `<name>.jiredstub` for the rest; `attachless` makes no attachment request and
 writes neither folder nor stub. The issue file is rendered from the payload

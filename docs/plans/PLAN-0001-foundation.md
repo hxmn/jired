@@ -36,7 +36,7 @@ custom-field schema) has been observed yet.
 - **Done when:** empty `jired --help` builds and CI is green on all three OSes.
 
 ### M1.2 Error & exit-code framework
-- [x] `JiredError` enum with `kind` + mapped exit code per table (D15)
+- [x] `JiredError` enum with `kind` + mapped exit code per table (ADR-0015)
 - [x] stderr JSON error emitter (`jired/error/1`) active in `--json` mode
 - [x] Human error rendering (message + hint) in non-JSON mode
 - [x] Unit tests: each error kind → correct exit code and JSON shape
@@ -60,7 +60,7 @@ custom-field schema) has been observed yet.
 - [x] `session.db` schema + `user_version` migration runner (shared with state.db)
 - [x] File-mode enforcement (0600, warn+fix)
 - [x] Keyring backend (`secret_ref`); `secrecy::SecretString` everywhere
-- [x] Encrypted-blob fallback: scrypt(`JIRED_SECRET_KEY`) + XChaCha20-Poly1305; refusal without key unless `--insecure-store` (D11)
+- [x] Encrypted-blob fallback: scrypt(`JIRED_SECRET_KEY`) + XChaCha20-Poly1305; refusal without key unless `--insecure-store` (ADR-0011)
 - [x] `creds.storage` picks the backend: `keychain`, `local_db` (`.jired/session.db`), or `user_config` (`credentials.toml` in the user config directory, shared by every workspace and keyed by host + identity)
 - [x] An explicit choice is honoured or fails — never silently downgraded — and `jired doctor` moves the credential when the setting changes
 - [x] `init` reuses an account-scoped credential this machine already holds instead of asking for it again (not under `--force`)
@@ -70,9 +70,9 @@ custom-field schema) has been observed yet.
 ### M1.6 Jira API abstraction
 - [x] `JiraApi` trait: myself, server_info, projects, search (paged), issue, transitions, comments, attachments (download later)
 - [x] Shared HTTP core: TLS (`--ca-cert`, `--insecure`), proxy env vars, custom base paths
-- [x] Rate limiter (token bucket, D26) + 429/`Retry-After` + jittered backoff (max 5)
-- [x] Cloud (v3, ADF) and Data Center (v2, wiki) clients; capability probe via `serverInfo`, floor check (D20 → exit 10). Implemented as one `Rest` core parameterized by deployment, since every difference is data rather than control flow
-- [x] Normalization layer: v2/v3 payload differences, TZ→UTC (D22), custom-field discovery into `field_meta`
+- [x] Rate limiter (token bucket, ADR-0026) + 429/`Retry-After` + jittered backoff (max 5)
+- [x] Cloud (v3, ADF) and Data Center (v2, wiki) clients; capability probe via `serverInfo`, floor check (ADR-0020 → exit 10). Implemented as one `Rest` core parameterized by deployment, since every difference is data rather than control flow
+- [x] Normalization layer: v2/v3 payload differences, TZ→UTC (ADR-0022), custom-field discovery into `field_meta`
 - [x] Fixture player implementing `JiraApi` from recorded JSON (see M1.12)
 - **Done when:** `whoami` works live against Cloud and DC, and all trait methods run against fixtures in tests.
 

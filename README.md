@@ -1446,7 +1446,7 @@ OpenAPI document for Data Center; the platform WADL is published per release on
 move — there is nothing at all. Your instance serves both, for the version you
 actually run.
 
-jired keeps a copy of its own, under `specs/datacenter/10.7.4/` in the source
+jired keeps a copy of its own, under `docs/specs/datacenter/10.7.4/` in the source
 tree: that is the description every Data Center route it calls is checked
 against by its tests, so a route, a method or a query parameter that a Jira
 10.7.4 does not actually offer fails a test rather than your push. It is also
@@ -1694,21 +1694,23 @@ fixing. Run it after upgrading jired, and after changing what is ignored.
 ## Documentation
 
 - [docs/security.md](docs/security.md) — credential storage, threat model, TLS
-- [docs/plan/](docs/plan/README.md) — design and phased delivery plan
+- [docs/plans/](docs/plans/README.md) — design and phased delivery plan
 - [CHANGELOG.md](CHANGELOG.md) — what changed between versions
 
 ## Development
 
 ```sh
-cargo test --all-targets            # unit, end-to-end against recorded fixtures, schema contract
-cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
+make setup       # tools and git hooks
+make check       # what the pre-commit hook runs: format, lint, fast tests
+make e2e         # end-to-end, against recorded fixtures
+make ci          # everything a push should pass
 ```
 
 The end-to-end suite runs the real binary against a recorded fixture client, so
-it needs no Jira and no network. [CLAUDE.md](CLAUDE.md) says what a change has
+it needs no Jira and no network. [AGENTS.md](AGENTS.md) says what a change has
 to touch besides the code — tests, schemas, the generated agent docs, this file
-— and how versions are cut: every push to `main` is a release.
+— and how versions are cut. [docs/CONVENTIONS.md](docs/CONVENTIONS.md) has the
+naming, comment and commit rules, and [docs/TERMS.md](docs/TERMS.md) the words.
 
 ## License
 

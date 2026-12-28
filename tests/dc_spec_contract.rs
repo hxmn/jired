@@ -1,8 +1,8 @@
-//! The Data Center route table against the server's own description [M6.3, D27].
+//! The Data Center route table against the server's own description [M6.3, ADR-0027].
 //!
 //! `src/api/datacenter/routes.rs` lists every REST route jired calls, named by
 //! the `method id` the server gives it. This reads the WADLs recorded under
-//! `specs/datacenter/10.7.4/` and checks the table against them, so a route
+//! `docs/specs/datacenter/10.7.4/` and checks the table against them, so a route
 //! that does not exist, a method spelled wrong, or a query parameter the server
 //! never declared is a failing build rather than a failing push.
 //!
@@ -60,7 +60,7 @@ fn declared(module: Module) -> BTreeMap<(String, String), Declared> {
         Module::Agile => "agile-1.0",
     };
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("specs/datacenter")
+        .join("docs/specs/datacenter")
         .join(RECORDED)
         .join(format!(
             "jira.corp.example-datacenter-{RECORDED}-{name}.wadl"
@@ -87,8 +87,7 @@ fn declared(module: Module) -> BTreeMap<(String, String), Declared> {
 /// Join nested `<resource path>` segments the way a request does.
 fn walk(node: roxmltree::Node, prefix: &str, out: &mut BTreeMap<(String, String), Declared>) {
     for resource in node.children().filter(|c| c.has_tag_name("resource")) {
-        // Some resources spell their path with a leading slash and some do not;
-        // both mean the same segment.
+        // Some resource paths start with a slash and some do not (SPEC-0017).
         let segment = resource.attribute("path").unwrap_or("").trim_matches('/');
         let path = match prefix.is_empty() {
             true => segment.to_string(),
@@ -138,8 +137,6 @@ fn every_route_jired_uses_is_declared_by_the_server_with_the_same_method() {
         if lookup(spec, route).is_some() {
             continue;
         }
-        // A path that exists under another method is the likely mistake, and
-        // naming it saves the reader a trip to a 184 KiB document.
         let others: Vec<&str> = spec
             .keys()
             .filter(|(_, p)| p == route.path)
@@ -194,8 +191,7 @@ fn every_allowed_exception_is_still_an_exception() {
     let agile = declared(Module::Agile);
 
     for (id, param) in UNDECLARED_BUT_HONOURED {
-        // By id *and* parameter: `getUser` is the id of `myself` as well as of
-        // `user`, and only one of the two takes `expand`.
+        // By id and parameter: `getUser` is also the id of `myself` (SPEC-0017).
         let route = routes::ALL
             .iter()
             .find(|r| r.id == *id && r.query.contains(param))
@@ -255,8 +251,6 @@ fn what_jired_reaches_outside_the_rest_api_is_listed_and_absent_from_it() {
             !routes::ALL.iter().any(|r| r.path == *path),
             "{path} is both a route and an exception to the routes"
         );
-        // The paths above are absolute and the description's are
-        // module-relative, so a match is a suffix rather than an equality.
         let trimmed = path.trim_start_matches('/');
         for spec in [&api, &agile] {
             for (method, declared_path) in spec.keys() {
@@ -280,9 +274,12 @@ fn the_fixture_replays_the_vendored_spec() {
         ("api-2", "spec-api-2.wadl"),
         ("agile-1.0", "spec-agile-1.0.wadl"),
     ] {
-        let vendored = repo.join("specs/datacenter").join(RECORDED).join(format!(
-            "jira.corp.example-datacenter-{RECORDED}-{module}.wadl"
-        ));
+        let vendored = repo
+            .join("docs/specs/datacenter")
+            .join(RECORDED)
+            .join(format!(
+                "jira.corp.example-datacenter-{RECORDED}-{module}.wadl"
+            ));
         let replayed = repo.join("tests/fixtures/datacenter").join(fixture);
         assert_eq!(
             std::fs::read(&vendored).unwrap(),
@@ -293,9 +290,7 @@ fn the_fixture_replays_the_vendored_spec() {
         );
     }
 
-    // And the third is deliberately missing: a module the server does not serve
-    // is a case `fetch-spec` has to report, and a fixture can only pose it by
-    // not being there.
+    // Deliberately missing: `fetch-spec` must report a module not served (ADR-0070).
     assert!(
         !repo
             .join("tests/fixtures/datacenter/spec-auth-1.wadl")

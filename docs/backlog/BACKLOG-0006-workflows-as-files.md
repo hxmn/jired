@@ -1,12 +1,12 @@
 # M15 — workflows as files; written on Cloud
 
 **Status:** blocked; outline only. **Blocked on:**
-[probe-browser-session.md](probe-browser-session.md) (P-30, P-31: the
+[BACKLOG-0001-probe-browser-session.md](BACKLOG-0001-probe-browser-session.md) (P-30, P-31: the
 workflow XML export, which on the existing instance is behind a prompt no
-stored credential passes) and [probe-write-phases.md](probe-write-phases.md)
+stored credential passes) and [BACKLOG-0002-probe-write-phases.md](BACKLOG-0002-probe-write-phases.md)
 (Phase H: P-50, Cloud's workflow calls).
 
-**Unblocks:** [M16](m16-workflows-on-data-center.md).
+**Unblocks:** [M16](BACKLOG-0007-workflows-on-data-center.md).
 
 ## What it would be
 
@@ -22,7 +22,7 @@ rules — in **one format for both deployments**, pulled with the project.
   alone — a workflow in git, diffable — and because it proves the format
   before anything writes it.
 
-Outline: [../plan/instance-admin.md](../plan/instance-admin.md) §5 (the file
+Outline: [PLAN-0019-instance-administration.md](../plans/PLAN-0019-instance-administration.md) §5 (the file
 sketch) and §6.
 
 ## What is known

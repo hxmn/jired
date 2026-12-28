@@ -1,7 +1,7 @@
 # What is sent that no server has been seen to accept
 
 **Status:** blocked. **Blocked on:**
-[probe-write-phases.md](probe-write-phases.md) — each row names its step.
+[BACKLOG-0002-probe-write-phases.md](BACKLOG-0002-probe-write-phases.md) — each row names its step.
 
 These are not features. They are details in milestones that are already
 released (M9 in 0.42.0, M11–M13 in 0.44.0, M14's part one in 0.45.0) which
@@ -15,9 +15,9 @@ still a guess.
 |---|---|---|
 | M9 (released, 0.42.0) | A grant to a user is sent by user key. Reading agrees (`parameter` is the key); sending has not been tried | E-06 |
 | M9 | On Cloud, a grant to a group: by name, by id (`value`), or both | H-07 |
-| [M12](../plan/archive/m12-roles.md) | A role member is added by **username** in `{"user": […]}` and removed with `?user=`. Reading shows a username and no key | E-05 |
-| [M13](../plan/archive/m13-permission-schemes.md) | A scheme created with `permissions` in the body gets those grants; an update without `permissions` leaves the grants alone; what deleting a scheme in use answers | E-06 |
-| [M14](../plan/archive/m14-screens.md) part one | `moveField`'s body — whether `after` is a field id or the field's URL; that `moveTab`'s position is 0-based | F-02 |
+| [M12](../plans/PLAN-0012-roles.md) | A role member is added by **username** in `{"user": […]}` and removed with `?user=`. Reading shows a username and no key | E-05 |
+| [M13](../plans/PLAN-0013-permission-schemes.md) | A scheme created with `permissions` in the body gets those grants; an update without `permissions` leaves the grants alone; what deleting a scheme in use answers | E-06 |
+| [M14](../plans/PLAN-0014-screens.md) part one | `moveField`'s body — whether `after` is a field id or the field's URL; that `moveTab`'s position is 0-based | F-02 |
 | M11 | `PUT user` taking `active` and a rename; what a read-only directory answers | E-02, E-08 |
 | M10.7, the Move wizard | Whether re-parenting a sub-task works with a basic credential on a server that keeps no session. The evidence says no; it was not tried, because it moves an issue | B (on the throwaway instance) |
 | Every Cloud half | No Cloud site has been tried for any administration route | Phase H |

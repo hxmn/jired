@@ -3,13 +3,13 @@
 **Status:** blocked. **Blocked on:** a person at a desktop with Chrome or
 Chromium, who can sign in to the existing instance.
 
-**Unblocks:** [M17](m17-browser-session.md); the Data Center half of
-[M15](m15-workflows-as-files.md) (a workflow's rules);
-[M10.6](m10.6-websudo-live.md) on the existing instance.
+**Unblocks:** [M17](BACKLOG-0003-browser-session.md); the Data Center half of
+[M15](BACKLOG-0006-workflows-as-files.md) (a workflow's rules);
+[M10.6](BACKLOG-0004-websudo-live.md) on the existing instance.
 
 ## What it is
 
-Phase I of [../plan/admin-probe.md](../plan/admin-probe.md) (steps I-01…I-04),
+Phase I of [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md) (steps I-01…I-04),
 followed by the two reads the password could not reach. Read-only on the
 instance: `GET`s, and a WebSudo prompt the *person* answers in the window.
 
@@ -25,7 +25,7 @@ instance: `GET`s, and a WebSudo prompt the *person* answers in the window.
    window**; repeat both.
 4. **C-05, C-09** With the elevated session: the workflow XML export, and the
    screen scheme and issue type screen scheme admin pages — the reads
-   [../plan/admin-handoff.md](../plan/admin-handoff.md) §4 lists and could
+   [PLAN-0021-administration-handoff.md](../plans/PLAN-0021-administration-handoff.md) §4 lists and could
    not make.
 5. **I-04** Close the window and repeat step 3; then poll every ten minutes
    until refused.
@@ -49,5 +49,5 @@ when the probe ends.
 ## Done when
 
 The four rows above have answers in
-[../plan/instance-admin.md](../plan/instance-admin.md) §4, committed with the
+[PLAN-0019-instance-administration.md](../plans/PLAN-0019-instance-administration.md) §4, committed with the
 leak check of the handoff's §6 passing.

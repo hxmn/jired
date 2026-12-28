@@ -1,13 +1,13 @@
 # M17 — a session from a browser window
 
 **Status:** blocked; outline only. **Blocked on:**
-[probe-browser-session.md](probe-browser-session.md) (P-60, P-61).
+[BACKLOG-0001-probe-browser-session.md](BACKLOG-0001-probe-browser-session.md) (P-60, P-61).
 
 **Unblocks, on an instance that keeps no session for a stored credential**
 (the probed one): everything behind the secure-administrator prompt —
-[M14 part two](m14-part-two-screen-objects.md), the rules half of
-[M15](m15-workflows-as-files.md), the form half of
-[M16](m16-workflows-on-data-center.md).
+[M14 part two](BACKLOG-0005-screen-objects.md), the rules half of
+[M15](BACKLOG-0006-workflows-as-files.md), the form half of
+[M16](BACKLOG-0007-workflows-on-data-center.md).
 
 ## What it would be
 
@@ -20,7 +20,7 @@ session*; it does not click through Jira. Behind a `browser` cargo feature,
 in `src/browser/`, used by the command layer only — `api` is handed a
 finished connection and never learns a browser exists.
 
-Outline: [../plan/instance-admin.md](../plan/instance-admin.md) §3 (the third
+Outline: [PLAN-0019-instance-administration.md](../plans/PLAN-0019-instance-administration.md) §3 (the third
 transport) and §6.
 
 ## What is not known

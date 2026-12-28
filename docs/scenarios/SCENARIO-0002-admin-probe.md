@@ -1,6 +1,6 @@
 # Admin probe — runbook
 
-The experiments behind [instance-admin.md](instance-admin.md): each doubt in
+The experiments behind [PLAN-0019-instance-administration.md](../plans/PLAN-0019-instance-administration.md): each doubt in
 its §4 is a probe here, with the requests that settle it and what to write
 down. It is written to be handed to an agent with a shell, `curl`, this
 repository and an administrator's credentials. Phases A–C were run on
@@ -85,7 +85,7 @@ sandbox. I wherever a person can sit at the browser.
 | An administrator's username and password | Phases B–G | *Jira Administrators* at least; *System Administrators* for XML import (P-32). Say which |
 | A personal access token of the same account | Phase B | To compare with basic auth |
 | A project key the account administers | Phase C | Read only |
-| The Cloud sandbox's URL, email and classic API token | Phase H | The site [cloud-live-test.md](cloud-live-test.md) provisions |
+| The Cloud sandbox's URL, email and classic API token | Phase H | The site [SCENARIO-0001-cloud-live-test.md](SCENARIO-0001-cloud-live-test.md) provisions |
 
 | Id | A person does | Unblocks |
 |---|---|---|
@@ -332,7 +332,7 @@ on 10.7.
 | `/secure/project/SelectProjectWorkflowSchemeStep2!default.jspa`, then `…Step2.jspa`, a task page to poll, `AcknowledgeTask.jspa` | `projectId`, `schemeId`, `draftMigration`, `mapping_<issueTypeId>_<statusId>`, `Associate`; `taskId`, `destinationURL` | medium |
 
 The designer's endpoints are no longer candidates: the server describes them
-(P-06), and `specs/datacenter/10.7.4/…-workflowDesigner-1.0.wadl` is the list —
+(P-06), and `docs/specs/datacenter/10.7.4/…-workflowDesigner-1.0.wadl` is the list —
 `getWorkflow`, `addStatus`, `createAndAddStatus`, `updateStatus`,
 `removeStatus`, `validateRemoveStatus`, `addTransition`, `addCommonTransition`,
 `updateTransition`, `updateTransitionSource`, `updateTransitionTarget`,
@@ -419,10 +419,10 @@ object *can* be deleted, and in what order, is an answer the plan needs.
 ## 5. Reporting
 
 (The 2026-12-02 run, `20261202T1516Z`, wrote its answers straight into
-[instance-admin.md](instance-admin.md#answers-so-far) and kept neither file;
+[PLAN-0019-instance-administration.md](../plans/PLAN-0019-instance-administration.md#answers-so-far) and kept neither file;
 a later run starts them.)
 
-`results.tsv` has one line per probe id of [instance-admin.md §4](instance-admin.md#4-doubts-and-the-probe-that-settles-each):
+`results.tsv` has one line per probe id of [PLAN-0019-instance-administration.md §4](../plans/PLAN-0019-instance-administration.md#4-doubts-and-the-probe-that-settles-each):
 the answer in a few words, the step ids that are its evidence, and a note.
 `findings.md` holds what the table cannot: every surprise, every difference
 between this runbook's candidates and the captures, and — per web action jired
@@ -430,7 +430,7 @@ would use — its path, method, fields and the Jira version it was seen on.
 
 Then, in the repository, scrubbed (rule 4):
 
-1. §4 of `instance-admin.md` gains an **Answer** column, and every `?` in §2
+1. §4 of `PLAN-0019-instance-administration.md` gains an **Answer** column, and every `?` in §2
    becomes R, W, B or —.
 2. The responses jired will parse go to `tests/fixtures/` and
    `tests/fixtures/web/<version>/`, with the stand-in names.
