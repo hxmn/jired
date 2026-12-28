@@ -9,8 +9,6 @@ use clap::{Args, ValueEnum};
 
 pub use crate::sync::pull::Strategy;
 
-// By hand rather than derived, so the engine's type carries no clap: the
-// spellings and help here are the flag's, and the engine never sees them.
 impl ValueEnum for Strategy {
     fn value_variants<'a>() -> &'a [Self] {
         &[
@@ -95,15 +93,10 @@ pub fn run(g: &GlobalArgs, args: &PullArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
 
-    // `theirs` discards local edits. Name the issues that would lose them before
-    // doing it, rather than after.
     if !args.dry_run && matches!(args.effective_strategy(), Strategy::Theirs) {
         let status = crate::sync::status::run(&mut ctx, &Default::default())?;
         let mut dirty: Vec<String> = status.dirty.into_iter().map(|d| d.key).collect();
         dirty.sort();
-        // The scheme file is overwritten under `theirs` as an issue's is, and
-        // named the same way; it is a file, not an issue, so the question
-        // says which it is asking about.
         let files: Vec<String> = status
             .permission_scheme
             .map(|s| s.file)
@@ -138,10 +131,6 @@ pub fn run(g: &GlobalArgs, args: &PullArgs, out: Out) -> Result<ExitCode> {
         state.render(out);
     }
     out.emit("pull", &report);
-    // Conflicts are a distinct, scriptable outcome rather than an error. An
-    // issue that could not be converted is one: the rest were written, and
-    // exit 0 would say the workspace is level with the server when one issue
-    // is not.
     Ok(if !report.conflicts.is_empty() {
         ExitCode::Conflict
     } else if !report.failed.is_empty() {

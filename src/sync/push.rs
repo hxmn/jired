@@ -188,16 +188,11 @@ impl PushReport {
             .filter(|r| !r.ok)
             .filter_map(|r| r.error_kind.as_deref())
             .collect();
-        // A field the server does not hold after it accepted the write is the
-        // same failure as a write the re-read shows was swallowed.
         if self.verify.as_ref().is_some_and(|v| !v.is_empty()) {
             kinds.insert("unsupported_server");
         }
         match kinds.len() {
             0 => ExitCode::Success,
-            // One kind of failure gets its own exit code: an auth problem and a
-            // lossy block are different situations, and collapsing both to 1
-            // defeats the exit-code contract agents rely on.
             1 => match *kinds.iter().next().expect("checked") {
                 "auth" => ExitCode::Auth,
                 "network" => ExitCode::Network,
@@ -210,7 +205,6 @@ impl PushReport {
                 "missing_value" => ExitCode::MissingValue,
                 _ => ExitCode::Generic,
             },
-            // Mixed causes have no single right code.
             _ => ExitCode::Generic,
         }
     }
@@ -410,11 +404,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
     }
     let markup = engine.markup();
     let fields = engine.field_map()?;
-    // Custom fields need their schema, not just their name: it is what says
-    // whether a value goes out bare, wrapped in `{"value": …}`, or as a list.
     let field_meta = engine.state.field_meta_by_id()?;
-    // Sprint names come from the board cache; moving between sprints needs the
-    // id behind the name the file carries.
     let sprints = engine.state.sprints()?;
     let base_url = engine.base_url().to_string();
     let mut files = engine.projector.scan()?;
@@ -433,13 +423,9 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         .map(|k| crate::project::naming::key_from_input(k))
         .collect::<crate::error::Result<_>>()?;
 
-    // `--resume` narrows the run to issues an interrupted push left unfinished.
-    // Replaying is safe because base was never advanced for them: the working
-    // copy still holds the edits, so re-planning reproduces the same work, and
-    // the stale journal rows are cleared first so they cannot accumulate.
+    // Replay is safe: base never advanced, and old rows are cleared first (ADR-0073).
     if args.resume {
-        // A create that stopped after the server made the issue has no
-        // journal row left to replay, and is the most unfinished work of all.
+        // A create that stopped after the server made the issue has no journal row (ADR-0073).
         let rows = engine.state.issues()?;
         let unsettled = rows
             .iter()
@@ -456,8 +442,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             return Ok(PushReport::empty(args.dry_run));
         }
         for key in &unfinished {
-            // A `NEW-` issue's journal is its create, which says whether one
-            // may already be on the server; `create_issue` reads it first.
+            // A `NEW-` journal says a create may have gone out, so it is kept (ADR-0073).
             if !args.dry_run && !key.starts_with("NEW-") {
                 engine.state.clear_ops(key)?;
             }
@@ -484,9 +469,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         }
     }
 
-    // A key that was named and is not here is a failure of its own, not an
-    // empty push: "nothing to push" for `jired push TSK-578` read as TSK-578
-    // being clean, when the workspace had never heard of it.
+    // An unknown key must fail: an empty push would read as clean (ADR-0074).
     let present: std::collections::BTreeSet<String> = engine
         .state
         .issues()?
@@ -503,19 +486,15 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         ));
     }
     wanted.retain(|k| present.contains(k));
-    // Everything named was missing: there is nothing left to narrow to, and an
-    // empty `wanted` means "every issue" below.
+    // An empty `wanted` means every issue below, so stop here (ADR-0074).
     if wanted.is_empty() && !report.results.is_empty() {
         report.summary.failed = report.results.len();
         return Ok(report);
     }
 
-    // What each file asked for, as it was sent, for `--verify` to hold the
-    // server to.
     let mut planned: BTreeMap<String, Asked> = BTreeMap::new();
 
-    // Locally created issues go first: an existing issue may name one as its
-    // parent or epic, and that reference has to resolve to a real key.
+    // New issues first: an existing one may name one as parent or epic (ADR-0023).
     let mut rekeyed: Vec<(String, String)> = Vec::new();
     for row in engine.state.issues()? {
         if !row.key.starts_with("NEW-") {
@@ -564,7 +543,6 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         }
     }
 
-    // Re-scan: creating an issue renames its file, so the old paths are stale.
     let files = if rekeyed.is_empty() {
         files
     } else {
@@ -576,7 +554,6 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         }
     }
 
-    // A card dragged between board columns stages a transition (decision D4).
     let (moves, move_warnings) =
         crate::sync::group::detect_moves(&engine, engine.projector.root())?;
     let board_moves: std::collections::BTreeMap<String, String> =
@@ -589,15 +566,11 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         if listed.key.starts_with("NEW-") {
             continue;
         }
-        // Read again rather than trusted from the listing: a link pushed for
-        // an issue earlier in this loop changed this one on the server, and
-        // the refresh that followed moved its base and maybe its file.
+        // Read again: a link pushed earlier in this loop may have moved its base (ADR-0075).
         let Some(row) = engine.state.issue(&listed.key)? else {
             continue;
         };
-        // Created a moment ago, and already reported. A follow-up that failed
-        // left its part in the file, so the issue reads as dirty — and sending
-        // that again here would retry the same failure in the same push.
+        // A failed follow-up leaves it dirty; sending it now repeats the failure (ADR-0073).
         if rekeyed.iter().any(|(_, to)| *to == row.key) {
             continue;
         }
@@ -610,8 +583,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         let Some(hash) = engine.projector.hash_of(&file.relative) else {
             continue;
         };
-        // A staged attachment does not change the `.md` file, so the hash alone
-        // would make the issue look clean and the upload would never be sent.
+        // A staged upload does not change the file's hash, so look for it apart (ADR-0077).
         let attachment_dir = engine.projector.attachment_dir(&file.relative);
         let has_uploads =
             !crate::sync::attachments::pending_uploads(&engine.state, &row.key, &attachment_dir)?
@@ -636,14 +608,9 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             }
         }
 
-        // Everything from here to the API call can fail for *this* issue. Each
-        // failure becomes a result and the loop goes on: `commands.md` promises
-        // that one bad issue does not stop the others, and a `?` here would
-        // throw away the report of everything already pushed.
+        // One bad issue must not stop the others, so no `?` out of the loop (ADR-0074).
         let mut asked: Option<IssueDoc> = None;
         let mut removed_links: Vec<(String, String)> = Vec::new();
-        // Asked for at most once per issue: planning may need it to choose a
-        // story-point field, and the screen check below always does.
         let mut edit_meta: Option<Result<Option<crate::api::ScreenMeta>>> = None;
         let prepared = (|| -> Result<Vec<Op>> {
             let mut working = engine.projector.read(&file.relative)?;
@@ -665,13 +632,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
                 &mut report.warnings,
             );
 
-            // A read-only region that was edited must stop this issue before any
-            // call is made, or the original markup would be silently discarded.
-            //
-            // The description is not the only place one can live: a comment or
-            // a worklog note carries its own, and an edit inside one of those
-            // went out as a success having sent the original text back, because
-            // the payload is rebuilt from the store either way.
+            // An edit in a read-only region stops the issue: sending would drop it (ADR-0080).
             let touched = edited_regions(&engine.state, &row.key, &base_doc, &working)?;
             let edited: Vec<String> = touched.iter().map(|(id, _)| id.clone()).collect();
             let labels: Vec<String> = touched.into_iter().map(|(_, label)| label).collect();
@@ -727,16 +688,10 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
                          Markdown",
                     ));
                 }
-                // `--allow-lossy` says the region goes as plain Markdown, so the
-                // markers come out and the file's own text is what is sent.
-                // Left in, they would still resolve against the store and the
-                // edit the flag was reached for would be dropped.
+                // Left in, the markers resolve to the stored text and drop the edit (ADR-0080).
                 unwrap_edited_regions(&mut working, &edited);
             }
 
-            // A card dragged to another column asks for that status even
-            // though the file's `status:` still says the old one, unless the
-            // file was edited to say something else — which wins in `plan`.
             let mut sent = working.clone();
             if let Some(to) = moved {
                 if working.frontmatter.status == base_doc.frontmatter.status {
@@ -754,9 +709,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
 
             let raw = engine.state.raw_blocks(&row.key, "description")?;
             let base_fields = base.raw.get("fields").unwrap_or(&Value::Null);
-            // With two story-point fields, the one this issue's estimate goes
-            // to is the one its edit screen carries — the board's — so the
-            // screen is asked before planning, and only then.
+            // Only the edit screen says which of two story-point fields to set (ADR-0080).
             let screen = match fields.story_points.len() > 1
                 && base_doc.frontmatter.story_points != working.frontmatter.story_points
             {
@@ -803,10 +756,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             continue;
         }
 
-        // What is about to go out in a `PUT /issue` — the field payload, and
-        // the description, which travels in one too. Asked of the screen before
-        // it is sent, so a field the screen does not carry is named here rather
-        // than in a 400 that arrives after everything else in the push.
+        // Checked here rather than by a 400 after the rest has gone out (ADR-0071).
         let edited: Vec<&str> = ops
             .iter()
             .flat_map(|op| match &op.action {
@@ -901,15 +851,12 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
 
     report.results.sort_by(|a, b| a.key.cmp(&b.key));
 
-    // Before the retry, which verifies what it sends against the files as the
-    // re-fetch merged them; the docs held here predate that merge.
+    // Before the retry, whose re-fetch merges files these docs predate (ADR-0075).
     if args.verify && !args.dry_run {
         report.verify = Some(verify(ctx, &engine, client.as_ref(), &report, &planned));
     }
 
-    // Before the regroup below, so an issue that only went out on the retry
-    // still moves the folders it belongs in. `engine` owns its handles rather
-    // than borrowing `ctx`, so the retry can open its own alongside it.
+    // Before the regroup, so an issue sent on the retry moves folders too (ADR-0075).
     if args.refresh_stale && !args.dry_run && !report.stale.is_empty() {
         retry_stale(ctx, &mut report, args)?;
     }
@@ -918,16 +865,11 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         refresh_parents(ctx, &engine, &mut report)?;
     }
 
-    // After the issues, which a grant or a role has nothing to do with: a file
-    // refused as stale or invalid must not keep an issue from going out.
+    // After the issues: a refused file must not keep one from going out (ADR-0081).
     push_files(ctx, &engine, client.as_ref(), args, &mut report)?;
     report.summarize();
 
-    // Work an earlier push left unfinished, for an issue this push did not
-    // touch: `failed: 0` above is true of what was attempted now, and a caller
-    // reading only this report would believe the queue is empty while
-    // `--resume` still has something to retry. An issue in `results` already
-    // tells its own story.
+    // `failed: 0` must not hide what an earlier push left unfinished (ADR-0074).
     for op in engine.state.pending_ops()? {
         if report
             .results
@@ -948,11 +890,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         ));
     }
 
-    // Grouping folders are views over base, and a push has just moved base: the
-    // sprint an issue is in, the column it sits in, the parent it hangs from.
-    // Rebuilding them here is what makes `sprints/<the sprint just created>`
-    // appear from the push that filled it, rather than only from the next pull
-    // that happens to write a file — which, after a push, is usually none.
+    // Push moved base, and the next pull may write no file to regroup for (ADR-0082).
     if !args.dry_run
         && report.results.iter().any(|r| {
             r.ops
@@ -1159,11 +1097,9 @@ fn check_screen(
     }
     let meta = match meta {
         Ok(Some(meta)) => meta,
-        // A server that describes no screen: unknown is not "no fields".
+        // No screen described means unknown, not "no fields" (ADR-0074).
         Ok(None) => return Ok(()),
-        // And a metadata call that failed is not a reason to fail the push —
-        // the server's own answer to the write is still the backstop, and a
-        // lookup must never turn a working push into a failing one.
+        // A failed lookup must not fail the push; the server still checks (ADR-0074).
         Err(e) => {
             tracing::warn!("{key}: cannot read the {screen:?} screen: {}", e.message);
             return Ok(());
@@ -1190,7 +1126,6 @@ fn create_issue(
     link_types: &mut LinkTypes<'_>,
 ) -> Result<(IssueResult, Vec<String>)> {
     let mut doc = engine.projector.read(file)?;
-    // `create --epic` on Cloud: the epic is the parent the issue is made under.
     if engine.account.deployment == crate::api::Deployment::Cloud
         && doc.frontmatter.parent.is_none()
     {
@@ -1222,9 +1157,7 @@ fn create_issue(
         true => "Task".to_string(),
         false => doc.frontmatter.issue_type.clone(),
     };
-    // Read before the payload is built rather than only to check it: on an
-    // instance with two story-point fields it is the create screen that says
-    // which one this project estimates with.
+    // Only the create screen says which story-point field to set (ADR-0080).
     let create_meta = crate::api::block_on(client.create_meta(&project, &issue_type));
     let mut fields = serde_json::Map::new();
     fields.insert("project".into(), json!({ "key": project }));
@@ -1235,14 +1168,9 @@ fn create_issue(
         fields.insert("description".into(), rich.to_field_value());
     }
 
-    // Everything else the file already says, through the same mapping an update
-    // uses. Building this list by hand is what lost `assignee`: it was handled
-    // for updates and simply absent here, so a create sent four fields, dropped
-    // the rest, and reported success.
+    // The mapping updates use: a list of its own silently lost `assignee` (ADR-0080).
     let field_map = engine.field_map()?;
     for name in crate::doc::frontmatter::EDITABLE {
-        // Summary and type are already in, and the create call decides the
-        // project rather than the file.
         if matches!(*name, "summary" | "type") {
             continue;
         }
@@ -1259,7 +1187,6 @@ fn create_issue(
                 fields.insert(id, value);
             }
             Mapped::Send(_, _) | Mapped::Elsewhere => {}
-            // Only worth saying when the file actually set the thing.
             Mapped::Refused(why) => {
                 if doc
                     .frontmatter
@@ -1273,11 +1200,7 @@ fn create_issue(
         }
     }
 
-    // A locally created issue may already carry custom fields; there is no
-    // previous value to learn the shape from, so the schema decides.
     let field_meta = engine.state.field_meta_by_id()?;
-    // Sprint names come from the board cache; moving between sprints needs the
-    // id behind the name the file carries.
     let sprints = engine.state.sprints()?;
     for (id, value) in &doc.frontmatter.custom {
         let payload =
@@ -1290,9 +1213,6 @@ fn create_issue(
     let payload = Value::Object(fields);
     let request = json!({"method": "POST", "path": "/issue", "body": {"fields": payload}});
 
-    // Before the create rather than after its 400: a field the create screen
-    // does not carry is refused here, naming the field, where `--dry-run` shows
-    // it and nothing has been sent.
     check_screen(
         engine,
         temp_key,
@@ -1302,7 +1222,6 @@ fn create_issue(
             .as_object()
             .map(|o| {
                 o.keys()
-                    // The two that choose the screen rather than sit on it.
                     .filter(|k| k.as_str() != "project" && k.as_str() != "issuetype")
                     .map(String::as_str)
                     .collect::<Vec<_>>()
@@ -1311,10 +1230,6 @@ fn create_issue(
         &field_meta,
     )?;
 
-    // What the create call cannot carry, and so happens after it. Planned here
-    // rather than after the write so `--dry-run` can show them: a plan that
-    // listed only `create_issue` was how a move or a transition went unnoticed
-    // until the file came back without it.
     let (follow_ups, follow_up_warnings) = follow_ups_after_create(
         &doc,
         engine.account.deployment,
@@ -1325,9 +1240,7 @@ fn create_issue(
     for w in &follow_up_warnings {
         ctx.out.warn(w);
     }
-    // The create itself notifies whatever is asked — `POST /issue` takes no
-    // `notifyUsers` — but an edit that follows it is held to the same rule as
-    // any other, and checked before the issue exists rather than after.
+    // Checked before the issue exists: a follow-up edit can notify (ADR-0071).
     let mut follow_ups = follow_ups;
     if args.quiet && follow_ups.iter().any(|f| edits_issue(&f.action)) {
         QuietEdits::default().require_project(client, temp_key, &project)?;
@@ -1365,9 +1278,7 @@ fn create_issue(
         ));
     }
 
-    // A create that went out before and was never answered may have made the
-    // issue: the process stopped, or the answer was lost. Creating again made a
-    // second one, so the server is asked first.
+    // An unanswered create may have made the issue, so ask before another (ADR-0073).
     let adopted = match engine.state.unsettled_create(temp_key)? {
         Some(sent) => find_created(client, temp_key, &project, &doc.frontmatter.summary, sent)?,
         None => None,
@@ -1389,8 +1300,7 @@ fn create_issue(
             let created = crate::api::block_on(client.create_issue(payload));
             match &created {
                 Ok(_) => engine.state.mark_op(op_ids[0], OpStatus::Done, None)?,
-                // Left `pending`: it may have been made, and the next push
-                // looks before it creates.
+                // Left `pending`: the next push looks for it before it creates (ADR-0073).
                 Err(e) if e.details["outcome"] == "unknown" => {
                     engine
                         .state
@@ -1428,9 +1338,6 @@ fn create_issue(
     };
     engine.state.rekey_issue(temp_key, &new_key, &new_id)?;
     engine.state.forget_new_issue_project(temp_key)?;
-    // From here the issue exists under its key, and a failure leaves a row
-    // with that key, no base, and the `NEW-` file: what the next push finishes
-    // (see [`finish_unsettled_creates`]), so the hint says to run it.
     let finished = finish_create(
         ctx,
         engine,
@@ -1551,8 +1458,7 @@ fn find_created(
     summary: &str,
     sent: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<(String, String)>> {
-    // Relative to the server's clock, so neither side's zone is involved;
-    // the margin covers the two clocks disagreeing.
+    // Relative, so no zone matters; the margin is for clocks that disagree (ADR-0073).
     let minutes = (chrono::Utc::now() - sent).num_minutes().max(0) + 10;
     let query = crate::api::client::SearchQuery {
         jql: format!(
@@ -1605,13 +1511,7 @@ fn finish_create(
     let new_key = new_key.to_string();
     let markup = engine.markup();
 
-    // The operations the create call could not carry, now that there is a key
-    // to aim them at. One that fails does not stop the others — the issue
-    // exists either way — and each is reported, so a `--dry-run` plan and what
-    // actually happened line up op for op.
-    //
-    // The kind of each failure, beside its report: the result carries the
-    // first, and the exit code is read off it.
+    // A failed follow-up does not stop the others: the issue exists anyway (ADR-0073).
     let mut failure_kinds: Vec<Option<&'static str>> = vec![None];
     let mut reports = vec![OpReport {
         kind: "create_issue",
@@ -1653,8 +1553,7 @@ fn finish_create(
     }
 
     let confirmed = crate::api::block_on(client.issue(&new_key))?;
-    // Only what the server accepted can still be on its way: a write refused
-    // outright never arrives, and waiting for it is the whole wait for nothing.
+    // A refused write never arrives, so wait only for accepted ones (ADR-0072).
     let sent = follow_ups
         .iter()
         .zip(reports.iter().skip(1))
@@ -1663,11 +1562,7 @@ fn finish_create(
     let confirmed = settle(ctx, client, &new_key, sent, confirmed)?;
     let confirmed = with_web_links(ctx, engine, client, confirmed);
 
-    // The same silence a follow-up can meet: a sub-task created into a sprint
-    // gets a 204 from the board and stays wherever its parent is, and a
-    // checklist property nothing reads is taken just as quietly. The create
-    // cannot be taken back, but a swallowed follow-up is a failure all the same,
-    // treated below exactly like one the server refused out loud.
+    // A follow-up accepted but not applied is a failure too (ADR-0072).
     for ((f, report), kind) in follow_ups
         .iter()
         .zip(reports.iter_mut().skip(1))
@@ -1687,13 +1582,7 @@ fn finish_create(
         *kind = Some("unsupported_server");
     }
 
-    // The file is rebuilt around the key it now has, from what the server
-    // holds — except for what a failed follow-up did not make true there,
-    // which stays as the file said it. Rebuilt from the server alone, a
-    // checklist the plugin refused came back empty, base advanced over it, and
-    // `status` called the issue clean: the edit was gone with a success to
-    // show for it. Kept, it is an ordinary edit to an issue that exists, which
-    // `status` sees and the next push plans.
+    // Rebuilt from the server alone, a failed follow-up's edit would be lost (ADR-0073).
     let failed: Vec<&FollowUp> = follow_ups
         .iter()
         .zip(reports.iter().skip(1))
@@ -1708,7 +1597,6 @@ fn finish_create(
     })?;
     engine.state.clear_ops(&new_key)?;
 
-    // The create's report lists the create first and the follow-ups after it.
     let others: Vec<Option<String>> = follow_ups.iter().map(|f| linked_issue(&f.action)).collect();
     let touched = done_links(&others, &reports[1..]);
 
@@ -1727,8 +1615,6 @@ fn finish_create(
         ));
     }
 
-    // Journaled under the real key, the way a failed update is: `pending_ops`
-    // lists them and `push --resume` retries them, re-planned from the file.
     let rows: Vec<(String, String)> = failed
         .iter()
         .map(|f| (f.kind.to_string(), f.request.to_string()))
@@ -1784,7 +1670,7 @@ fn finish_create(
 /// only the one that did not comes out as a difference.
 fn keep_unapplied(rebuilt: &mut IssueDoc, original: &IssueDoc, action: &Action) {
     match action {
-        // A follow-up's field update is only ever the checklist's.
+        // A follow-up's field update only ever carries the checklist (ADR-0071).
         Action::SetChecklist { .. } | Action::UpdateFields(_) => {
             rebuilt.checklist = original.checklist.clone();
         }
@@ -1830,8 +1716,6 @@ fn worklog_input(
 ) -> WorklogInput {
     WorklogInput {
         time_spent: time_spent.to_string(),
-        // An entry with no start time is one written just now; leaving it out
-        // lets the server date it rather than guessing a time here.
         started: crate::api::model::parse_local_timestamp(&w.started),
         comment: if w.body.trim().is_empty() {
             RichText::Empty
@@ -1857,8 +1741,7 @@ fn sprint_target(
     let Some(name) = wanted.map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok(None);
     };
-    // An open sprint wins over a closed one of the same name: sprint names
-    // repeat, and nobody means the finished one.
+    // Sprint names repeat; an open one wins over a closed one (SPEC-0019).
     let mut candidates: Vec<&crate::store::state::SprintRow> = sprints
         .iter()
         .filter(|s| s.name.eq_ignore_ascii_case(name))
@@ -1913,10 +1796,7 @@ fn plan_custom_fields(
 
     let ignored = &field_map.ignored;
     for (id, value) in &wf.custom {
-        // A field with a home of its own — a story-point field, the sprint —
-        // is written from there. A copy left under `custom:` by a jired that
-        // bound the other story-point field went out beside it, and clearing
-        // one while setting the other emptied the board's estimate.
+        // Sending a leftover `custom:` copy once emptied the board's estimate (ADR-0080).
         if field_map.is_well_known(id) {
             warnings.push(format!(
                 "{}: `{id}` is written through its own frontmatter field, not \
@@ -1926,8 +1806,6 @@ fn plan_custom_fields(
             ));
             continue;
         }
-        // An ignored field is missing from base, so every push would otherwise
-        // read the file's leftover copy as a new value and send it back.
         if ignored.contains(id) {
             warnings.push(format!(
                 "{}: `{id}` is not kept in issue files (Jira computes it, or \
@@ -1947,8 +1825,6 @@ fn plan_custom_fields(
         );
     }
 
-    // Deleting the entry is how a file says "clear this field"; leaving the
-    // server value in place would make the file lie about the issue.
     for id in bf.custom.keys() {
         if !wf.custom.contains_key(id) && !ignored.contains(id) && !field_map.is_well_known(id) {
             fields.insert(id.clone(), Value::Null);
@@ -1977,16 +1853,12 @@ fn retry_stale(ctx: &mut Context, report: &mut PushReport, args: &PushOptions) -
     ));
 
     let pull_args = crate::sync::pull::PullOptions {
-        // Abort, deliberately: a conflicting issue must be left exactly as a
-        // plain push would leave it, not merged with markers behind the user's
-        // back in the middle of a push they did not ask to be interactive.
+        // Abort: a conflicting issue stays as a plain push would leave it (ADR-0075).
         strategy: crate::sync::pull::Strategy::Abort,
         ..Default::default()
     };
     let pulled = match crate::sync::pull::run_scoped(ctx, &pull_args, Some(&stale)) {
         Ok(pulled) => pulled,
-        // A failed re-fetch leaves every stale issue stale, which is where they
-        // already were: worth saying, not worth failing the push that worked.
         Err(e) => {
             report.warnings.push(format!(
                 "could not re-fetch the stale issues: {}",
@@ -2014,10 +1886,7 @@ fn retry_stale(ctx: &mut Context, report: &mut PushReport, args: &PushOptions) -
         return Ok(());
     }
 
-    // `refresh_stale` off, so a second round of staleness reports rather than
-    // looping: an issue that goes stale twice in one push is a signal, not
-    // something to keep chasing.
-    // The scheme went out with the first round, if it was to go at all.
+    // One retry only; the administration files go out after it, once (ADR-0075).
     let retry = PushOptions {
         issues: retryable.clone(),
         refresh_stale: false,
@@ -2028,7 +1897,6 @@ fn retry_stale(ctx: &mut Context, report: &mut PushReport, args: &PushOptions) -
     };
     let second = run(ctx, &retry)?;
 
-    // The retried issues replace their stale results; everything else stands.
     let retried: std::collections::BTreeSet<&str> =
         second.results.iter().map(|r| r.key.as_str()).collect();
     report.results.retain(|r| !retried.contains(r.key.as_str()));
@@ -2060,8 +1928,7 @@ fn refresh_parents(ctx: &mut Context, engine: &Engine, report: &mut PushReport) 
         .reconcile_subtasks()?
         .into_iter()
         .filter(|key| {
-            // Only a file that already exists: one never pulled is the next
-            // pull's to write, not a side effect of pushing something else.
+            // A file never pulled is the next pull's to write (ADR-0075).
             matches!(engine.state.issue(key), Ok(Some(row)) if row.base.is_some())
         })
         .collect();
@@ -2074,8 +1941,7 @@ fn refresh_parents(ctx: &mut Context, engine: &Engine, report: &mut PushReport) 
         ..Default::default()
     };
     let mut pending = parents;
-    // Twice at most: `Abort` writes nothing when anything conflicts, so the
-    // second round is the parents that would have merged cleanly.
+    // `Abort` writes nothing on any conflict; round two has the clean ones (ADR-0075).
     for _ in 0..2 {
         let pulled = match crate::sync::pull::run_scoped(ctx, &pull_args, Some(&pending)) {
             Ok(pulled) => pulled,
@@ -2265,9 +2131,7 @@ fn differences(
         if created && blank(&want) {
             continue;
         }
-        // On Cloud the epic is read off the parent, so a parent set to an
-        // epic brings one the file never named, and a parent cleared takes
-        // it away; the parent itself is what was sent, and checked.
+        // On Cloud the epic is read off the parent, so it may follow it (SPEC-0019).
         if cloud
             && *name == "epic"
             && a.parent == s.parent
@@ -2292,9 +2156,7 @@ fn differences(
         if field_map.ignored.contains(id) {
             continue;
         }
-        // `--set customfield_…=3` naming a story-point field: the server's
-        // copy comes back as `story_points`, never under `custom:`, so that
-        // is where it is looked for.
+        // The server's copy comes back as `story_points`, never under `custom:` (ADR-0080).
         let have = match field_map.story_points.contains(id) {
             true => json!(s.story_points),
             false => s.custom.get(id).cloned().unwrap_or(Value::Null),
@@ -2308,11 +2170,7 @@ fn differences(
             out.push((format!("custom.{id}"), want, have));
         }
     }
-    // Compared as documents, not as text: the file is the user's spelling and
-    // the read-back is the renderer's, and Markdown has more than one for the
-    // same thing — `~x~` and `~~x~~`, `_x_` and `*x*`, a wrapped line and an
-    // unwrapped one. Compared as text, a description the server held exactly
-    // as asked failed verify with exit 10.
+    // Markdown spells one thing several ways, so compare documents (ADR-0072).
     let meaning =
         |t: &str| crate::convert::markdown::parse(t, &crate::convert::ast::RawStore::new());
     if !(created && asked.description.trim().is_empty())
@@ -2354,8 +2212,7 @@ fn epic_as_parent(
     if deployment != crate::api::Deployment::Cloud || working.epic == base.epic {
         return;
     }
-    // A parent that is not the epic is a sub-task's story: the epic is that
-    // story's, and moving the sub-task under the epic is not what was asked.
+    // The parent is a story; moving the sub-task to the epic was not asked (ADR-0080).
     if base.parent.is_some() && base.parent != base.epic {
         warnings.push(format!(
             "{}: its parent {} is not an epic, so its epic is the parent's; `epic` was \
@@ -2419,7 +2276,7 @@ fn same_value(name: &str, want: &Value, have: &Value) -> bool {
         items.dedup();
         items
     };
-    // `@[Name](id)` names a person by the id; the display name can change.
+    // Compare users by id: the display name can change (ADR-0072).
     let user = |v: &Value| -> String {
         let t = text(v);
         match (t.rfind("]("), t.ends_with(')')) {
@@ -2489,8 +2346,6 @@ fn refresh_linked(
     keys: &[String],
     warnings: &mut Vec<String>,
 ) -> Result<bool> {
-    // Only an issue this workspace already has a file for: one it has never
-    // pulled is the next pull's to write, not a side effect of this push.
     let mut pending = Vec::new();
     for key in keys {
         if !matches!(engine.state.issue(key), Ok(Some(row)) if row.base.is_some()) {
@@ -2498,8 +2353,7 @@ fn refresh_linked(
         }
         match crate::api::block_on(client.issue(key)) {
             Ok(mut issue) => {
-                // An issue link does not touch the other end's web links, so
-                // the ones it last had are still the ones it has.
+                // An issue link leaves the other end's web links alone, so keep them (ADR-0075).
                 if let Some(previous) = engine.state.issue(key)?.and_then(|row| row.remote) {
                     crate::api::normalize::carry_remote_links(&mut issue, &previous.raw);
                 }
@@ -2521,8 +2375,7 @@ fn refresh_linked(
         ..Default::default()
     };
     let mut wrote = false;
-    // Twice at most, as in `refresh_parents`: `Abort` writes nothing when any
-    // one conflicts, so the second round is the ones that merge cleanly.
+    // `Abort` writes nothing on any conflict; round two has the clean ones (ADR-0075).
     for _ in 0..2 {
         let pulled = match crate::sync::pull::run_scoped(ctx, &pull_args, Some(&pending)) {
             Ok(pulled) => pulled,
@@ -2580,17 +2433,7 @@ fn follow_ups_after_create(
     let mut out = Vec::new();
     let mut warnings = Vec::new();
 
-    // The checklist belongs to a plugin, and a plugin's field is not on the
-    // create screen of an instance that has not put it there — which would
-    // refuse the whole create rather than the checklist. An update of its own,
-    // once the issue exists, is what the plugin's own UI does too.
-    //
-    // Nor is it on every edit screen, and there is no asking: the edit screen
-    // is described per issue, and before the create there is no issue to ask
-    // about. Data Center sidesteps the question — its write is the plugin's
-    // property, which no screen governs — and Cloud's screens are not checked
-    // at all (see `check_screen`), so nothing planned here is a field the edit
-    // screen could refuse.
+    // A create screen without the plugin's field would refuse the create (ADR-0071).
     if !doc.checklist.is_empty() {
         match checklist_field {
             Some(id) => {
@@ -2644,9 +2487,7 @@ fn follow_ups_after_create(
                     request: json!({"method": "POST", "path": path,
                                     "body": {"issues": ["{key}"]}}),
                     action: Action::MoveSprint {
-                        // Not `name` itself: a blank `sprint:` entry resolves to
-                        // the backlog, and the check has to expect what the call
-                        // is actually making happen.
+                        // A blank entry resolves to the backlog, so that is what is checked (ADR-0072).
                         to: target.as_ref().map(|_| name.clone()),
                         sprint: target,
                         from: None,
@@ -2657,8 +2498,6 @@ fn follow_ups_after_create(
         }
     }
 
-    // An empty status is the usual case — `create` writes one — and means
-    // "wherever the workflow starts".
     let status = doc.frontmatter.status.trim();
     if !status.is_empty() {
         out.push(FollowUp {
@@ -2672,10 +2511,7 @@ fn follow_ups_after_create(
         });
     }
 
-    // The create call has no field for links, so each `links:` line is a call
-    // of its own, aimed at the key the create hands back. Resolved here,
-    // before anything is sent, so an unknown direction refuses the issue with
-    // the edit still on screen rather than after the create has happened.
+    // Resolved before sending, so a bad direction refuses the create (ADR-0071).
     for (url, title) in doc.frontmatter.web_links() {
         out.push(FollowUp {
             kind: "create_remote_link",
@@ -2732,8 +2568,6 @@ fn resolved_link(
     direction: &str,
     types: &[crate::api::IssueLinkType],
 ) -> Result<(String, bool)> {
-    // The outward reading first; when both match the type is symmetric —
-    // `relates to` both ways — and the sides are interchangeable anyway.
     for t in types {
         if t.outward.eq_ignore_ascii_case(direction) {
             return Ok((t.name.clone(), true));
@@ -2802,8 +2636,7 @@ fn unknown_versions(
     after: &[String],
     known: &[crate::api::Version],
 ) -> Result<()> {
-    // Case-blind on purpose: the server matches a version name without regard
-    // to case, so a refusal over `RC1` against `rc1` would be jired's alone.
+    // The server matches version names case-blind, so jired must too (SPEC-0019).
     let has =
         |list: &[String], name: &str| list.iter().any(|n| n.trim().eq_ignore_ascii_case(name));
     let unknown: Vec<&str> = after
@@ -2815,8 +2648,6 @@ fn unknown_versions(
     let Some(first) = unknown.first() else {
         return Ok(());
     };
-    // Archived versions are left out of the suggestions: Jira hides them from
-    // every picker, and offering one would be offering what the web UI won't.
     let names: Vec<&str> = known
         .iter()
         .filter(|v| !v.archived)
@@ -2959,7 +2790,7 @@ fn link_id_in(base_raw: &Value, direction: &str, other_key: &str) -> Option<Stri
             if desc != direction || other != other_key {
                 return None;
             }
-            // Jira is inconsistent about whether ids are numbers or strings.
+            // Jira sends link ids as numbers or as strings (SPEC-0019).
             match l.get("id")? {
                 Value::String(s) => Some(s.clone()),
                 Value::Number(n) => Some(n.to_string()),
@@ -3019,8 +2850,7 @@ fn plan_links(
                     other_key: other.clone(),
                 },
             }),
-            // A snapshot too old to carry the id: nothing to aim a DELETE at,
-            // and guessing would delete somebody's other link.
+            // No id to delete by, and a guess could hit somebody's other link (ADR-0080).
             None => warnings.push(format!(
                 "{}: the last-synced snapshot carries no id for `{direction}: {other}`, so \
                  that link was not deleted — run `jired pull`, then remove it again",
@@ -3162,21 +2992,12 @@ pub fn issue_field(
                 crate::api::user_field_value(deployment, id.as_deref()),
             )
         }
-        // Story points live in a custom field whose id differs per instance,
-        // which is why it is set through the field map rather than by name.
         "story_points" => match story_points_field {
             Some(id) => Mapped::Send(id.to_string(), json!(fm.story_points)),
             None => Mapped::Refused("this instance has no Story Points field".to_string()),
         },
-        // Carried by an operation of their own further down.
         "status" | "sprint" | "custom" | "links" => Mapped::Elsewhere,
-        // On Cloud an epic is the parent, and an edit to it was folded into
-        // `parent` before this was asked (see `epic_as_parent`).
         "epic" if deployment == crate::api::Deployment::Cloud => Mapped::Elsewhere,
-        // Known to the format, not yet to push on Data Center, where it is
-        // the Epic Link field. Warned about rather than dropped: `diff` calls
-        // it sendable, and a push that reported clean success without it
-        // would be lying about what it did.
         "epic" => Mapped::Refused(
             "jired cannot send `epic` yet; set the epic in Jira and pull".to_string(),
         ),
@@ -3242,8 +3063,7 @@ fn plan_checklist(
         );
     };
 
-    // Null is what a server holds for an issue whose checklist is empty, and
-    // an empty string is what jired renders one as; they mean the same thing.
+    // The server holds null for an empty checklist; jired renders "" (SPEC-0019).
     let stored = base_raw
         .get("fields")
         .and_then(|f| f.get(id))
@@ -3309,7 +3129,7 @@ fn checklist_write(
     })
 }
 
-/// Build the ordered operation list for one issue (decision D23).
+/// Build the ordered operation list for one issue (ADR-0023).
 /// What planning needs that is the same for every issue in a push.
 ///
 /// Its own struct rather than ten more parameters on [`plan`], which had
@@ -3333,8 +3153,6 @@ fn plan(
     ctx: &PlanContext<'_>,
     base: &IssueDoc,
     working: &IssueDoc,
-    // The snapshot the base document was rendered from: the only place the
-    // original shape of each custom field still exists.
     base_raw: &Value,
     raw: &[crate::convert::ast::RawBlock],
     attachment_dir: &std::path::Path,
@@ -3375,9 +3193,6 @@ fn plan(
         check_versions(&engine.state, &bf.key, &project, field, before, after)?;
     }
 
-    // Every editable field, compared the way `diff` compares it and mapped the
-    // way `create` maps it. A field jired cannot send says so here rather than
-    // going quietly missing from a push that then reports success.
     for name in crate::doc::frontmatter::EDITABLE {
         if bf.field(name) == wf.field(name) {
             continue;
@@ -3392,18 +3207,7 @@ fn plan(
             }
         }
     }
-    // Jira re-parents a sub-task through its Move operation, and on Data Center
-    // that is a web action rather than a REST endpoint: `PUT /issue` takes the
-    // payload, answers success and leaves the parent exactly where it was. The
-    // change leaves the field payload here and becomes a call of its own, so
-    // what goes out is the operation that works rather than the one that is
-    // quietly discarded.
-    // Assigning is not editing. Jira gives the assignee a route of its own
-    // because it is its own permission, and an instance whose edit screen does
-    // not carry `assignee` — a normal configuration — refuses the field update
-    // while accepting the route. Taken out here on both deployments: push plans
-    // one operation for both, and the client knows which spelling the body
-    // wants.
+    // Own calls: `PUT` may refuse an assignee and ignore a DC parent (SPEC-0019).
     let assign = fields.remove("assignee").map(|payload| {
         payload
             .get("accountId")
@@ -3469,10 +3273,7 @@ fn plan(
         });
     }
 
-    // After the field update rather than before it: the wizard walks away from
-    // the REST API and is the one operation here that can leave a step
-    // half-finished, so everything an ordinary call can do is already done when
-    // it starts.
+    // After the field update: the web wizard can stop half-way (ADR-0071).
     if let Some(to) = move_parent {
         ops.push(Op {
             kind: "move_parent",
@@ -3497,20 +3298,11 @@ fn plan(
         });
     }
 
-    // A sprint is not a field on most instances — the Sprint custom field is
-    // read-only — so moving between sprints is its own board call.
-    //
-    // The list is a history: the sprints an issue has been through, the last of
-    // them being where it is now. A board move can only change that last one,
-    // which is the only part of the list a person can act on anyway.
+    // The Sprint field is read-only on most instances; a board call moves it (SPEC-0019).
     if bf.sprint != wf.sprint {
         let (before, after) = (bf.sprint.last(), wf.sprint.last());
         if !crate::doc::frontmatter::sprint_history_only(&bf.sprint, &wf.sprint) {
-            // A sub-task is not a board item: it takes its sprint from its
-            // parent, and the board call for one is accepted and ignored. There
-            // is no request that could carry this, so nothing is planned and the
-            // issue stops here — reverting the line from the server afterwards
-            // would throw the edit away with nothing but a success to show.
+            // The board accepts a sub-task and ignores it, so refuse here (SPEC-0019).
             if is_subtask(base_raw) {
                 return Err(JiredError::usage(format!(
                     "{}: a sub-task takes its sprint from its parent and cannot be \
@@ -3561,9 +3353,6 @@ fn plan(
                 }
             }
         } else {
-            // Only the earlier entries moved. Which sprints an issue has been
-            // through is the server's record of what happened, and no API lets
-            // it be rewritten.
             warnings.push(format!(
                 "{}: sprint history cannot be changed; only the sprint it is in now",
                 bf.key
@@ -3571,16 +3360,14 @@ fn plan(
         }
     }
 
-    // A board move and a frontmatter edit are the same intent expressed two
-    // ways; the file wins, since it is the more explicit of the two.
+    // An explicit `status:` edit wins over a card move (ADR-0004).
     let target_status = if bf.status != wf.status {
         Some(wf.status.clone())
     } else {
         board_move.map(str::to_string)
     };
 
-    // Status is a transition, not a field, so it is planned after the fields
-    // that its screen may require.
+    // After the fields, which the transition's screen may require (ADR-0071).
     if let Some(to) = target_status {
         ops.push(Op {
             kind: "transition",
@@ -3691,8 +3478,6 @@ fn plan(
             continue;
         }
         if !args.allow_worklog_delete {
-            // Deleting time somebody booked is not recoverable from the working
-            // copy, so it takes the same explicit opt-in a comment does.
             warnings.push(format!(
                 "{}: worklog w-{id} was removed from the file; pass \
                  --allow-worklog-delete to delete it on the server",
@@ -3709,10 +3494,6 @@ fn plan(
         });
     }
 
-    // A ticked child box means "this subtask is done". Acting on it is off
-    // until `children.done_transition` is configured (decision D12): silently
-    // transitioning an issue because a box was ticked is too surprising to be
-    // the default.
     for item in &working.children {
         let Some(key) = &item.key else {
             continue;
@@ -3748,8 +3529,7 @@ fn plan(
         });
     }
 
-    // Files the user dropped into the attachment folder. Planned last so an
-    // upload cannot be what fails an otherwise-good field edit.
+    // After the edits, so a failed upload cannot block a good one (ADR-0071).
     for path in crate::sync::attachments::pending_uploads(
         &engine.state,
         &base.frontmatter.key,
@@ -3787,12 +3567,6 @@ fn plan(
             continue;
         }
         if !args.allow_comment_delete {
-            // Silently deleting on the server is the one mistake that cannot be
-            // undone from the working copy, so it needs an explicit opt-in.
-            //
-            // Reported as a push warning rather than a log line: at the default
-            // verbosity `tracing::warn!` is easy to miss, and the JSON report
-            // never carried it at all.
             warnings.push(format!(
                 "{}: comment c-{id} was removed from the file but left on the \
                  server; pass --allow-comment-delete to delete it too",
@@ -3922,8 +3696,6 @@ fn settle<'a>(
         ctx.out,
         &format!("{key}: waiting for Smart Checklist to apply the checklist"),
     );
-    // Quick at first, for a plugin that is only a moment behind, then backing
-    // off: a minute's wait is a dozen reads rather than hundreds.
     let mut pause = std::time::Duration::from_millis(250);
     while late(&confirmed) {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
@@ -3974,9 +3746,7 @@ fn unapplied(action: &Action, confirmed: &RemoteIssue) -> Option<String> {
                 (None, None) => unreachable!("equal parents are not a difference"),
             })
         }
-        // Checked like the parent, and for the same reason: assigning can be
-        // refused for a permission the account turns out not to have, and Jira
-        // does not always say so in the status line.
+        // Jira can refuse an assignee without saying so in the status (SPEC-0019).
         Action::Assign { to } => {
             let now = confirmed.fields.assignee.as_ref().map(|u| u.id.as_str());
             (!same(now, to.as_deref())).then(|| match (now, to) {
@@ -3986,10 +3756,7 @@ fn unapplied(action: &Action, confirmed: &RemoteIssue) -> Option<String> {
                 (None, None) => unreachable!("equal assignees are not a difference"),
             })
         }
-        // The wizard answers in HTML, and a page that renders is not a move
-        // that happened — an upgrade that moves the form, a permission the
-        // account turns out not to have, a step that quietly re-renders. This
-        // is the only evidence there is.
+        // The wizard answers in HTML; only the re-read proves the move (ADR-0072).
         Action::MoveParent { to } => {
             let now = confirmed.fields.parent.as_deref();
             (!same(now, Some(to))).then(|| match now {
@@ -3997,11 +3764,7 @@ fn unapplied(action: &Action, confirmed: &RemoteIssue) -> Option<String> {
                 None => format!("the parent is still unset, not {to}"),
             })
         }
-        // A property takes any document it is given whether or not anything
-        // reads it — another checklist app behind the same field name, Smart
-        // Checklist switched off for the project — so the checklist the issue
-        // now reads as is the only proof the plugin took it up. Compared as
-        // text, the way the plan proved jired speaks this plugin's dialect.
+        // A property is stored whether or not a plugin reads it (ADR-0072).
         Action::SetChecklist { text } => {
             use crate::api::checklist;
             let now = checklist::to_text(&confirmed.fields.checklist, checklist::note_marker(text));
@@ -4015,11 +3778,7 @@ fn unapplied(action: &Action, confirmed: &RemoteIssue) -> Option<String> {
                 )),
             }
         }
-        // Read through the workspace's field map, so an instance whose `/field`
-        // does not name a Sprint field would report every move as unapplied.
-        // That workspace cannot render `sprint:` at all and is already broken
-        // for sprints; a loud failure that leaves the edit alone is the right
-        // side to be wrong on.
+        // With no Sprint field mapped this fails loudly and keeps the edit (ADR-0072).
         Action::MoveSprint { to, from, .. } => {
             let now = confirmed.fields.sprint.last().map(String::as_str);
             match to {
@@ -4027,9 +3786,7 @@ fn unapplied(action: &Action, confirmed: &RemoteIssue) -> Option<String> {
                     Some(now) => format!("the issue is still in {now}, not {to}"),
                     None => format!("the issue is in no sprint, not {to}"),
                 }),
-                // Out of every sprint: Jira keeps the ones that closed while the
-                // issue was in them, so what proves the move is that the one it
-                // was in is no longer the one it is in.
+                // Closed sprints stay listed, so check that the last one changed (SPEC-0019).
                 None if same(now, from.as_deref()) && from.is_some() => Some(format!(
                     "the issue is still in {}",
                     from.as_deref().unwrap_or_default()
@@ -4055,7 +3812,7 @@ fn unapplied(action: &Action, confirmed: &RemoteIssue) -> Option<String> {
 /// Comparing whole seconds is what makes the two comparable. It costs the
 /// ability to notice a change landing inside the same second as the snapshot,
 /// which is a narrower window than the one between this check and the write it
-/// guards — already the residual risk this check accepts (decision D8).
+/// guards — already the residual risk this check accepts (ADR-0008).
 fn moved_on(live: chrono::DateTime<chrono::Utc>, base: chrono::DateTime<chrono::Utc>) -> bool {
     use chrono::Timelike;
     live.with_nanosecond(0).unwrap_or(live) > base
@@ -4078,15 +3835,11 @@ fn execute(
         .iter()
         .map(|o| (o.kind.to_string(), o.request.to_string()))
         .collect();
-    // This plan supersedes whatever journal a failed attempt left: base never
-    // advanced for a failure, so the same work was re-planned from the same
-    // working copy, and keeping the old rows gave every retry a growing pile
-    // of identical `failed` entries for `status` to report.
+    // A retry re-plans the same work, so old rows would pile up (ADR-0073).
     engine.state.clear_ops(key)?;
     let op_ids = engine.state.journal_ops(key, &journal)?;
 
-    // Optimistic concurrency: Jira offers no compare-and-set, so the window
-    // between this read and the write below is the residual risk (decision D8).
+    // Jira has no compare-and-set, so a race before the write remains (ADR-0008).
     if !args.force {
         let live = crate::api::block_on(client.issue_updated(key))?;
         if moved_on(live, *base_updated) {
@@ -4097,10 +3850,7 @@ fn execute(
                 key: key.to_string(),
                 ok: false,
                 new_key: None,
-                // Spelled with the offset, not as bare local time: this is a
-                // value to check against `jired.base_updated` in the file,
-                // which is UTC, so it has to name one instant rather than
-                // leave the reader subtracting.
+                // With the offset, to check against the file's UTC `base_updated` (ADR-0074).
                 error: Some(format!(
                     "the server changed at {} but this workspace last synced {}",
                     crate::api::model::format_local_iso(&live),
@@ -4163,10 +3913,6 @@ fn execute(
                     kind: op.kind,
                     status: OpOutcome::Failed,
                     summary: Some(op.summary.clone()),
-                    // Carried on a failure, where a plain push otherwise left
-                    // nothing to say what had been sent: the error names the
-                    // status the server answered with, and this names the call
-                    // it answered.
                     request: Some(op.request.clone()),
                     error: Some(e.message.clone()),
                 });
@@ -4176,8 +3922,7 @@ fn execute(
     }
 
     if let Some(e) = failure {
-        // Base stays where it was: the issue is still dirty, and `status` and
-        // `push --resume` will both say so.
+        // Base stays, so `status` and `push --resume` still see the edit (ADR-0072).
         return Ok(IssueResult {
             key: key.to_string(),
             ok: false,
@@ -4189,16 +3934,11 @@ fn execute(
         });
     }
 
-    // Re-read what the server now holds and make that the new base.
     let confirmed = crate::api::block_on(client.issue(key))?;
     let confirmed = settle(ctx, client, key, ops.iter().map(|o| &o.action), confirmed)?;
     let confirmed = with_web_links(ctx, engine, client, confirmed);
 
-    // Before the file is rewritten from it, not after: the rewrite is what would
-    // replace the user's edit with the server's answer, and an operation the
-    // server only pretended to apply must not be what triggers it. Base stays
-    // where it was, the edit stays in the file, and `push --resume` still has
-    // something to resume.
+    // Before the rewrite, which would replace the edit with the old value (ADR-0072).
     let mut swallowed = Vec::new();
     for ((op, op_id), report) in ops.iter().zip(op_ids.iter()).zip(reports.iter_mut()) {
         let Some(why) = unapplied(&op.action, &confirmed) else {
@@ -4290,8 +4030,7 @@ fn record_created(
     id: &str,
     marked: &mut Marked,
 ) {
-    // Entries are made in file order, so each one marked before this one in
-    // its section is a `[new]` fewer ahead of it.
+    // Each entry marked before this one is a `[new]` fewer ahead of it (ADR-0073).
     let (section, entry, marker) = match action {
         Action::CreateComment { entry, .. } => (
             crate::doc::SECTION_COMMENTS,
@@ -4533,8 +4272,7 @@ fn rewrite_keeping(
     base_url: &str,
     keep: impl FnOnce(&mut IssueDoc),
 ) -> Result<()> {
-    // The issue just came back from the client, whose field map knows nothing
-    // about this workspace's config, so the ignore list is applied here.
+    // The client's field map lacks this workspace's ignore list (ADR-0080).
     let ignored = engine.field_map()?.ignored;
     let rendered = render_issue(
         issue,
@@ -4544,15 +4282,11 @@ fn rewrite_keeping(
             ignored_custom: &ignored,
         },
     )?;
-    // The hash in the frontmatter describes the file that contains it, so each
-    // rendering is hashed in two passes: render, hash, render again.
     let mut base_doc = rendered.doc;
     let base_hash = crate::sync::render::seal(&mut base_doc)?;
     let mut doc = base_doc.clone();
     keep(&mut doc);
-    // Sealed with the base's hash, not its own: a file that kept a local
-    // edit has to read as edited by its own frontmatter too, which is all a
-    // rebuilt `state.db` has to go on.
+    // Sealed with the base's hash, so a kept edit still reads as one (ADR-0077).
     doc.frontmatter.jired.content_hash = base_doc.frontmatter.jired.content_hash.clone();
 
     let outcome = engine.projector.write(&doc, Some(file))?;
@@ -4611,7 +4345,6 @@ mod tests {
         let server = doc("parent: PROJ-1\nepic: PROJ-1\n");
         let map = crate::api::normalize::FieldMap::default();
         assert!(differences(&asked, &server, false, &[], &map, true).is_empty());
-        // Data Center's epic is a field of its own, and still checked.
         assert_eq!(
             differences(&asked, &server, false, &[], &map, false).len(),
             1
@@ -4706,14 +4439,11 @@ mod tests {
         for name in crate::doc::frontmatter::EDITABLE {
             let mapped = issue_field(name, &fm, crate::api::Deployment::Cloud, Some("cf_1"));
             if let Mapped::Refused(why) = &mapped {
-                // A refusal is a promise to say something useful about it.
                 assert!(
                     why.contains(name) || why.contains("Story Points"),
                     "`{name}` is refused without naming itself: {why}"
                 );
             }
-            // The catch-all arm means a field nobody mapped; it names the field
-            // rather than describing it, which is how this test tells them apart.
             assert!(
                 !matches!(&mapped, Mapped::Refused(why) if why.ends_with("is not a field jired knows how to send")),
                 "`{name}` fell through to the catch-all: add it to `issue_field`"
@@ -4727,7 +4457,6 @@ mod tests {
     /// untouched issue, and no amount of pulling cleared it.
     #[test]
     fn an_issue_the_server_has_not_touched_is_not_stale() {
-        // The reported case: the snapshot's own timestamp, to the second.
         let base = at("2026-08-28T06:42:10Z");
         assert!(!moved_on(base, base), "equal timestamps are not a change");
         assert!(
@@ -4738,8 +4467,6 @@ mod tests {
             !moved_on(at("2026-08-28T06:42:10.999Z"), base),
             "still the same second"
         );
-        // A snapshot that did keep its milliseconds must not read as behind the
-        // truncation of its own value.
         let exact = at("2026-08-28T06:42:10.123Z");
         assert!(!moved_on(exact, exact));
         assert!(!moved_on(at("2026-08-28T06:42:09.500Z"), exact));
@@ -4751,8 +4478,6 @@ mod tests {
         assert!(moved_on(at("2026-08-28T06:42:11Z"), base));
         assert!(moved_on(at("2026-08-28T06:42:11.001Z"), base));
         assert!(moved_on(at("2026-08-28T09:15:00.480Z"), base));
-        // Across the second boundary, which is the tightest a snapshot holding
-        // milliseconds can still be told apart from a later write.
         assert!(moved_on(
             at("2026-08-28T06:42:11.001Z"),
             at("2026-08-28T06:42:10.999Z")
@@ -4771,7 +4496,6 @@ mod tests {
         assert!(!is_subtask(
             &json!({"fields": {"issuetype": {"name": "Task", "subtask": false}}})
         ));
-        // Named like one, and not one.
         assert!(!is_subtask(
             &json!({"fields": {"issuetype": {"name": "Sub-task"}}})
         ));
@@ -4953,7 +4677,6 @@ mod tests {
             ("TSK-303".to_string(), "TSK-310".to_string())
         );
 
-        // A symmetric type matches both ways; either side is the same link.
         assert!(resolved_link("TSK-303", "relates to", &types).is_ok());
     }
 
@@ -4997,11 +4720,9 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.exit_code().as_i32(), 2);
         assert!(err.message.contains("`0.9.0` is not a version of TSK"));
-        // Archived versions are out of every picker, so out of the hint too.
         let hint = err.hint.as_deref().unwrap();
         assert!(hint.starts_with("one of: 0.4.0, 0.5.0 —"), "{hint}");
 
-        // Already on the issue: the server put it there.
         let gone = names(&["0.0.1"]);
         assert!(unknown_versions("TSK-487", "TSK", "fix_versions", &gone, &gone, &known).is_ok());
         assert!(unknown_versions(
@@ -5040,12 +4761,10 @@ mod tests {
             link_id_in(&raw, "blocks", "PROJ-150").as_deref(),
             Some("10500")
         );
-        // A numeric id still reads, and the inward side matches its own name.
         assert_eq!(
             link_id_in(&raw, "is blocked by", "PROJ-99").as_deref(),
             Some("10501")
         );
-        // The same key under the wrong direction is a different link.
         assert_eq!(link_id_in(&raw, "is blocked by", "PROJ-150"), None);
         assert_eq!(link_id_in(&json!({}), "blocks", "PROJ-150"), None);
     }
@@ -5094,8 +4813,6 @@ mod tests {
         };
         assert_eq!(failed.exit_code(), ExitCode::Generic);
 
-        // A single kind of failure keeps its own exit code, so a script can
-        // tell "the token expired" from "the conversion was lossy".
         let auth = PushReport {
             summary: PushSummary::default(),
             dry_run: false,
@@ -5110,7 +4827,6 @@ mod tests {
         };
         assert_eq!(auth.exit_code(), ExitCode::Auth);
 
-        // Mixed causes have no single right answer, so they stay generic.
         let mixed = PushReport {
             summary: PushSummary::default(),
             dry_run: false,
@@ -5128,7 +4844,6 @@ mod tests {
         };
         assert_eq!(mixed.exit_code(), ExitCode::Generic);
 
-        // The scheme's failure is a failure of the push like an issue's.
         let mut scheme = PushReport::empty(false);
         scheme.permission_scheme = Some(IssueResult::failed(
             "permission-scheme.toml",

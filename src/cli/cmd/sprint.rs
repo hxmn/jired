@@ -260,15 +260,12 @@ pub fn run(g: &GlobalArgs, cmd: &SprintCmd, out: Out) -> Result<ExitCode> {
 pub(crate) fn resolve_sprint(ctx: &Context, wanted: &str) -> Result<SprintRow> {
     let wanted = wanted.trim();
     let sprints = crate::store::state::StateStore::open(&ctx.workspace)?.sprints()?;
-    // `id:17` is the id and nothing else: the way out when a bare number is
-    // ambiguous below.
     if let Some(id) = wanted.strip_prefix("id:").map(str::trim) {
         if let Some(by_id) = sprints.iter().find(|s| s.id == id) {
             return Ok(by_id.clone());
         }
     }
-    // An open sprint wins over a closed one of the same name: names repeat
-    // across the years and nobody means the finished one.
+    // Open before closed: sprint names repeat across the years (ADR-0054).
     let by_state = |s: &&SprintRow| match s.state.as_str() {
         "active" => 0,
         "future" => 1,
@@ -282,12 +279,7 @@ pub(crate) fn resolve_sprint(ctx: &Context, wanted: &str) -> Result<SprintRow> {
     if let Some(hit) = named.first() {
         return Ok((*hit).clone());
     }
-    // A bare number is two things at once: a sprint's id, and how people say
-    // a sprint out loud — `17` for `TSK Sprint 17`. Where both readings find a
-    // sprint and they are different sprints, picking either is a guess, and
-    // the id winning silently put issues into `TSK Спринт 15` on an instance
-    // whose ids run two ahead of the names. So the number is taken only when
-    // every reading of it agrees.
+    // A number can be an id or end a name; take it only if both agree (ADR-0054).
     let by_id = sprints.iter().find(|s| s.id == wanted);
     let mut candidates: Vec<&SprintRow> = by_id.into_iter().collect();
     if is_id(wanted) {
@@ -394,12 +386,6 @@ fn finish(
     Ok(outcome.exit)
 }
 
-// ---- start, edit, close --------------------------------------------------
-//
-// The three writes onto a sprint that already exists. None of them has a file
-// to stage into, so each sends immediately and `-n` prints the call — the same
-// bargain `create` makes, and the reason they are here rather than in `push`.
-
 fn start(g: &GlobalArgs, args: &StartArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
@@ -416,17 +402,13 @@ fn start(g: &GlobalArgs, args: &StartArgs, out: Out) -> Result<ExitCode> {
         _ => {}
     }
 
-    // Only the dates that were given go out — the endpoint merges, and resending
-    // what the sprint already has is a chance to send it wrong. What the sprint
-    // will *have* is a different question, and it is the one Jira checks.
+    // Send only the dates given; Jira checks the ones the sprint ends up with (SPEC-0015).
     let given_start = checked_date(args.start.as_deref(), "--start")?;
     let given_end = checked_date(args.end.as_deref(), "--end")?;
     let (start, end) = (
         given_start.or(sprint.start_date),
         given_end.or(sprint.end_date),
     );
-    // Jira refuses `state: active` on a sprint with no dates and answers 400
-    // naming nothing, so the missing half is named here instead.
     if start.is_none() || end.is_none() {
         return Err(JiredError::usage(format!(
             "{} has no {} date, and Jira will not start a sprint without both",
@@ -463,9 +445,6 @@ fn start(g: &GlobalArgs, args: &StartArgs, out: Out) -> Result<ExitCode> {
 
 fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let update = SprintUpdate {
-        // An empty name is refused where an empty goal is not: a sprint without
-        // a goal is an ordinary sprint, and one without a name is nothing
-        // anybody can point at again.
         name: match args.name.as_deref().map(str::trim) {
             Some("") => {
                 return Err(JiredError::usage("a sprint cannot be renamed to nothing")
@@ -473,15 +452,12 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
             }
             other => other.map(str::to_string),
         },
-        // Not filtered for emptiness the way `create` filters it: `--goal ''`
-        // on a sprint that has one is the only way to take it back off.
+        // Kept when empty: `--goal ''` clears it (ADR-0055).
         goal: args.goal.clone(),
         start: checked_date(args.start.as_deref(), "--start")?,
         end: checked_date(args.end.as_deref(), "--end")?,
         state: None,
     };
-    // Checked before anything is opened: a command with no flags is a mistake
-    // about the command, and a sprint fetched to find that out is a wasted trip.
     if update.is_empty() {
         return Err(JiredError::missing_value("nothing to change").with_hint(
             "pass --goal, --name, --start or --end — \
@@ -505,8 +481,6 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let renamed = update.name.is_some();
     let exit = send(&ctx, client.as_ref(), &sprint, update, args.dry_run, out);
     if renamed && !args.dry_run && exit.is_ok() {
-        // Issue files spell the sprint by name, so a rename leaves every
-        // `sprint:` that mentions it one release behind the board.
         out.hint("run `jired pull` to bring `sprint:` in the issue files up to the new name");
     }
     exit
@@ -535,14 +509,9 @@ fn close(g: &GlobalArgs, args: &CloseArgs, out: Out) -> Result<ExitCode> {
         .map(|wanted| carry_target(&ctx, client.as_ref(), wanted, &sprint))
         .transpose()?;
 
-    // Read off the working copy, not the snapshot: these are the files a
-    // carry-over edits, so the set that moves is the set that is listed.
     let incomplete = incomplete_in(&mut ctx, &sprint.name)?;
     let keys: Vec<String> = incomplete.iter().map(|i| i.key.clone()).collect();
     let request = close_request(&sprint);
-    // Said before anything moves or closes, in both paths: which issues a close
-    // is about to strand is the thing worth reading, and reading it afterwards
-    // is reading it too late.
     report_incomplete(&incomplete, carry_to.as_ref(), out);
 
     if args.dry_run {
@@ -572,9 +541,7 @@ fn close(g: &GlobalArgs, args: &CloseArgs, out: Out) -> Result<ExitCode> {
         return Ok(ExitCode::Success);
     }
 
-    // Carried first, and the close abandoned if the carry-over fails: an issue
-    // cannot be rescued out of a sprint that is already closed, so the order
-    // that leaves a recoverable state is moves, then close.
+    // Carry first: an issue cannot be rescued out of a closed sprint (ADR-0055).
     let mut moved: Vec<Staged> = Vec::new();
     let mut pushed = None;
     if let (Some(target), false) = (&carry_to, keys.is_empty()) {
@@ -632,8 +599,6 @@ fn close(g: &GlobalArgs, args: &CloseArgs, out: Out) -> Result<ExitCode> {
     ))?;
     remember(&ctx, &closed, out);
     out.say(sprint_row(&closed));
-    // The closed sprint drops out of `sprints/` on the next pull, and until then
-    // its folder reads like a sprint that is still running.
     out.hint("run `jired pull` to refresh the grouping folders");
 
     out.emit(
@@ -662,7 +627,6 @@ pub(crate) struct Incomplete {
 
 /// The issues this workspace has in a sprint that are not finished.
 fn incomplete_in(ctx: &mut Context, sprint: &str) -> Result<Vec<Incomplete>> {
-    // Where the issue is *now* is the last entry; an earlier one is history.
     unfinished_where(ctx, |fm| {
         fm.sprint
             .last()
@@ -686,8 +650,6 @@ pub(crate) fn unfinished_where(
     let categories = status_categories(&engine.state.issues()?);
     let mut out = Vec::new();
     for (key, file) in engine.projector.scan()? {
-        // A file that will not parse is not a reason to fail a close: `doctor`
-        // is where a broken file gets reported.
         let Ok(doc) = engine.projector.read(&file.relative) else {
             continue;
         };
@@ -774,10 +736,7 @@ pub(crate) fn api_client(ctx: &mut Context) -> Result<Box<dyn JiraApi>> {
 fn live_sprint(ctx: &Context, client: &dyn JiraApi, wanted: &str) -> Result<Sprint> {
     let id = match resolve_sprint(ctx, wanted) {
         Ok(row) => row.id,
-        // A bare number is an id whatever the cache knows. These commands ask
-        // the server for the sprint regardless, so it is the server that says
-        // whether the id is real, and refusing it here would make a workspace
-        // that has not fetched a dead end.
+        // The server decides whether an id is real; the cache may be empty (ADR-0054).
         Err(e) if is_id(wanted) && e.details.get("ambiguous").is_none() => {
             wanted.trim().to_string()
         }
@@ -852,16 +811,12 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let client = api_client(&mut ctx)?;
     let project: Option<String> = ctx.resolver.resolve_quiet("workspace.project")?;
 
-    // Boards are what a sprint hangs off, so they are worth a request whichever
-    // way the rest of the values arrive.
     let boards = crate::api::block_on(client.boards(project.as_deref()))?;
 
     let Some(wanted) = compose(&mut ctx, args, &boards, client.as_ref(), &project)? else {
         return Err(JiredError::generic("cancelled — no sprint was created"));
     };
 
-    // The last gate, so the flags-only path cannot get past what the form and
-    // the prompts both check.
     let (board_id, board_name) = board_for(&boards, &wanted.board)?;
     let input = SprintInput {
         name: checked_name(&wanted.name)?,
@@ -880,8 +835,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     if args.dry_run {
         out.say(format!("POST {}", request["path"].as_str().unwrap_or("")));
         out.say(serde_json::to_string_pretty(&request["body"])?);
-        // Named, not staged: the sprint does not exist, so there is nothing for
-        // the issues to be moved into yet.
         for issue in &args.issues {
             out.say(format!(
                 "would move {} into it",
@@ -904,14 +857,9 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let sprint = crate::api::block_on(client.create_sprint(&input))?;
     remember(&ctx, &sprint, out);
 
-    // The same row shape `jired sprints` prints, so the sprint that was just
-    // made reads as one of the list it has joined.
     out.say(sprint_row(&sprint));
     out.say(format!("created on {board_name}"));
 
-    // Creating a sprint is almost always followed by filling it, and the moves
-    // are ordinary file edits: they stage, and go out with the next push or
-    // straight away with --push.
     let row = SprintRow {
         id: sprint.id.clone(),
         board_id: sprint.board_id.clone(),
@@ -947,9 +895,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
             "put issues in it with `jired sprint add KEY --sprint \"{}\"`",
             sprint.name
         ));
-        // A sprint with nothing in it has no folder to show, which reads like
-        // the sprint never happened; saying when the folder arrives spares the
-        // hunt.
         out.hint(format!(
             "`{}/{}` appears with the first issue that push moves in",
             crate::project::naming::GROUP_SPRINTS,
@@ -994,10 +939,6 @@ fn compose(
         );
     }
 
-    // A board nobody named is only missing when there is a choice to make: one
-    // board is no choice, and several is a question for the form. A project
-    // with no boards to check against gets what it was given, because that is
-    // an id typed by someone who knows the board is there.
     let named_board = match (&args.board, boards) {
         (Some(b), []) => Some(b.clone()),
         (Some(b), _) => Some(pick_board(boards, Some(b))?.name.clone()),
@@ -1032,8 +973,6 @@ fn compose(
             );
             return crate::tui::run(&mut screen);
         }
-        // No alternate screen here — over a dumb terminal the line prompts are
-        // the whole interface rather than a consolation prize.
         let ui = Ui::new(true, !ctx.out.json && !ctx.out.quiet);
         return ask(&ui, boards, seed).map(Some);
     }
@@ -1072,8 +1011,6 @@ fn ask(ui: &Ui, boards: &[Board], seed: Seed) -> Result<NewSprint> {
         None => ui.ask("Name", Some("what the team will call it"), None)?,
     };
 
-    // Only asked for when there is a choice to make: the seed already holds the
-    // board when one was named, and when the project has only one.
     let board = match seed.board {
         Some(board) => board,
         None => {
@@ -1105,9 +1042,6 @@ fn remember(ctx: &Context, sprint: &Sprint, out: Out) {
     let saved = crate::store::state::StateStore::open(&ctx.workspace)
         .and_then(|state| state.save_sprints(std::slice::from_ref(sprint)));
     if let Err(e) = saved {
-        // The server has the change either way, so this is a stale cache and
-        // not a failed command; saying which is the difference between running
-        // `fetch` and running the whole thing again.
         out.warn(format!(
             "{}: the change went through, but the local sprint cache could not be \
              updated ({e}) — run `jired fetch` to refresh it",
@@ -1133,13 +1067,11 @@ mod tests {
         assert!(set_current_sprint(&mut sprints, Some("Sprint 43")));
         assert_eq!(sprints, ["Sprint 41", "Sprint 42", "Sprint 43"]);
 
-        // Already there is not a change, and must not stage one.
         assert!(!set_current_sprint(&mut sprints, Some("sprint 43")));
 
         assert!(set_current_sprint(&mut sprints, Some("Sprint 41")));
         assert_eq!(sprints, ["Sprint 42", "Sprint 43", "Sprint 41"]);
 
-        // No sprint at all is what the backlog looks like in a file.
         assert!(set_current_sprint(&mut sprints, None));
         assert!(sprints.is_empty());
         assert!(!set_current_sprint(&mut sprints, None));
@@ -1151,11 +1083,7 @@ mod tests {
     fn dates_out_of_order_are_refused_and_a_half_pair_is_named() {
         assert!(check_order(at("2026-09-01T09:00:00Z"), at("2026-09-15T09:00:00Z")).is_ok());
         assert!(check_order(at("2026-09-15T09:00:00Z"), at("2026-09-01T09:00:00Z")).is_err());
-        // The same instant twice is a sprint of no length, which Jira takes and
-        // nobody means.
         assert!(check_order(at("2026-09-01T09:00:00Z"), at("2026-09-01T09:00:00Z")).is_err());
-        // Half a pair is somebody else's problem: `check_dates` decides whether
-        // a missing half is allowed, and this only compares the two.
         assert!(check_order(at("2026-09-01T09:00:00Z"), None).is_ok());
         assert!(check_order(None, None).is_ok());
 

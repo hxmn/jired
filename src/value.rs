@@ -9,8 +9,6 @@
 use chrono::{DateTime, Local, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
-// ---- People ------------------------------------------------------------------
-
 /// A user reference. Cloud identifies by `accountId`, Data Center by `name`;
 /// both land here so mention rendering has one shape.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -38,8 +36,6 @@ pub fn parse_user(value: &str) -> Option<String> {
     }
     Some(value.to_string())
 }
-
-// ---- Issues ------------------------------------------------------------------
 
 pub fn is_issue_key(s: &str) -> bool {
     let Some((project, number)) = s.split_once('-') else {
@@ -75,8 +71,6 @@ pub struct ChecklistItem {
     pub description: Option<String>,
 }
 
-// ---- Links -------------------------------------------------------------------
-
 /// The `links:` key a web (remote) link is written under, in place of a
 /// direction: `- web: https://wiki.example/x "Release notes"`.
 ///
@@ -95,8 +89,6 @@ pub fn web_value(url: &str, title: &str) -> String {
     }
 }
 
-// ---- Time --------------------------------------------------------------------
-
 /// Parse a Jira timestamp into UTC.
 ///
 /// Jira Cloud emits ISO-8601 with an offset; Data Center emits the same shape
@@ -114,7 +106,7 @@ pub fn parse_timestamp(s: &str) -> Option<DateTime<Utc>> {
             return Some(dt.with_timezone(&Utc));
         }
     }
-    // Date-only values appear in duedate and custom date fields.
+    // Due dates and custom date fields carry no time (SPEC-0017).
     if let Ok(d) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d") {
         return d.and_hms_opt(0, 0, 0).map(|dt| dt.and_utc());
     }
@@ -129,9 +121,7 @@ pub fn parse_timestamp(s: &str) -> Option<DateTime<Utc>> {
 /// ever fills in a blank.
 pub fn parse_local_timestamp(s: &str) -> Option<DateTime<Utc>> {
     let s = s.trim();
-    // Naive shapes first: none of them match a string that carries an offset,
-    // and going the other way would let `parse_timestamp` read a bare date as
-    // midnight UTC before this ever saw it.
+    // Before `parse_timestamp`, which reads a bare date as midnight UTC (ADR-0069).
     for fmt in [
         "%Y-%m-%d %H:%M:%S",
         "%Y-%m-%dT%H:%M:%S",
@@ -267,7 +257,6 @@ pub fn parse_duration(text: &str) -> Option<u64> {
             }
         }
     }
-    // A bare number is ambiguous — Jira reads it as minutes only because of an
-    // instance setting — so it is refused rather than assumed.
+    // A bare number is minutes only by an instance setting, so refuse it (SPEC-0017).
     (any && digits.is_empty() && total > 0).then_some(total)
 }

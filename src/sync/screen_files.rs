@@ -90,8 +90,6 @@ fn kept(cur: &[String], want: &[String]) -> Vec<bool> {
         .map(|f| cur.iter().position(|c| c == f))
         .collect();
     let n = want.len();
-    // Longest strictly increasing subsequence of the positions, O(n²): a tab
-    // holds tens of fields, not thousands.
     let mut len = vec![0usize; n];
     let mut prev = vec![None; n];
     for i in 0..n {
@@ -107,7 +105,6 @@ fn kept(cur: &[String], want: &[String]) -> Vec<bool> {
         }
     }
     let mut keep = vec![false; n];
-    // On a tie, the first longest run found.
     let mut at = (0..n)
         .filter(|&i| len[i] > 0)
         .max_by(|&a, &b| len[a].cmp(&len[b]).then(b.cmp(&a)));
@@ -141,7 +138,6 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
         .map(|t| t.id.clone())
         .collect();
 
-    // 1. New tabs, in the file's order: each lands last.
     for t in wanted.tabs.iter().filter(|t| t.id.is_none()) {
         ops.push(ScreenOp::AddTab {
             name: t.name.clone(),
@@ -152,7 +148,6 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
             fields: Vec::new(),
         });
     }
-    // 2. Renames.
     for t in &wanted.tabs {
         let Some(id) = &t.id else { continue };
         if let Some(s) = sim.iter_mut().find(|s| s.key == TabRef::Id(id.clone())) {
@@ -165,7 +160,6 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
             }
         }
     }
-    // Where the file puts each field.
     let home = |field: &str| {
         wanted
             .tabs
@@ -173,8 +167,7 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
             .find(|t| t.fields.iter().any(|f| f == field))
             .map(key_of)
     };
-    // 3. Fields leaving a tab — for another, or for nowhere. One on a tab that
-    // is about to be deleted and is wanted nowhere goes with the tab, uncalled.
+    // A field on a doomed tab and wanted nowhere goes with the tab (ADR-0081).
     for s in sim.iter_mut() {
         let TabRef::Id(id) = s.key.clone() else {
             continue;
@@ -193,7 +186,6 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
         }
         s.fields = stay;
     }
-    // 4. Fields arriving: each lands last on its tab.
     for t in &wanted.tabs {
         let key = key_of(t);
         let Some(s) = sim.iter_mut().find(|s| s.key == key) else {
@@ -209,9 +201,6 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
             }
         }
     }
-    // 5. Order within each tab: the longest run already in order stays, and
-    // every other field is moved, in the file's order, after the one before it
-    // — which is by then where it belongs.
     for t in &wanted.tabs {
         let key = key_of(t);
         let Some(s) = sim.iter_mut().find(|s| s.key == key) else {
@@ -239,13 +228,11 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
             });
         }
     }
-    // 6. Tabs deleted: every field the file wants elsewhere has left them by
-    // now, and a tab that is going needs no place in the order.
+    // Last but the order: wanted fields have left these tabs by now (ADR-0081).
     for id in &deleted {
         ops.push(ScreenOp::DeleteTab { tab: id.clone() });
         sim.retain(|s| s.key != TabRef::Id(id.clone()));
     }
-    // 7. Tab order: the file's.
     for (i, t) in wanted.tabs.iter().enumerate() {
         let want = key_of(t);
         if sim.get(i).map(|s| &s.key) == Some(&want) {
@@ -360,8 +347,6 @@ pub fn same(a: &model::Screen, b: &ScreenDoc) -> bool {
                 && x.fields.iter().zip(&y.fields).all(|(f, g)| f.id == *g)
         })
 }
-
-// ---- the files: fetch and pull ---------------------------------------------
 
 /// `admin.sync` names `screens`; off by default.
 pub fn enabled(ctx: &mut Context) -> Result<bool> {
@@ -613,8 +598,7 @@ pub fn pull(
     let mut writes: Vec<(PathBuf, String)> = Vec::new();
     let mut removals: Vec<PathBuf> = Vec::new();
 
-    // The wiring file is only ever written: an edit to it is overwritten, and
-    // said to be, since it changes nothing on the server.
+    // Only ever written: an edit here changes nothing on the server (ADR-0081).
     let scheme_path = root.join(SCHEME_FILE);
     let wanted = scheme_text(&project, &remote);
     match std::fs::read_to_string(&scheme_path) {
@@ -702,11 +686,9 @@ pub fn pull(
             }
             settled.push(r.clone());
         } else if r_is_b && theirs {
-            // `theirs` discards local edits here as it does an issue's.
             rename(&mut report, &mut removals, &mut writes, text, "updated");
             settled.push(r.clone());
         } else if r_is_b {
-            // A local edit, waiting for a push.
             settled.extend(b);
         } else if same(r, &w) {
             settled.push(r.clone());
@@ -716,8 +698,7 @@ pub fn pull(
                     rename(&mut report, &mut removals, &mut writes, text, "updated");
                     settled.push(r.clone());
                 }
-                // A screen cannot be merged: `merge` keeps the file, as `ours`
-                // does, and its difference from the server is now an edit.
+                // A screen's order cannot be merged, so `merge` keeps the file (ADR-0081).
                 Strategy::Ours | Strategy::Merge => settled.push(r.clone()),
                 Strategy::Abort => {
                     warnings.push(format!(
@@ -734,8 +715,6 @@ pub fn pull(
             }
         }
     }
-    // A screen the project no longer uses: its file goes when it holds nothing
-    // of the user's, and stays, said, when it does.
     for (id, path) in &on_disk {
         if remote.screens.iter().any(|s| &s.id == id) {
             continue;
@@ -788,8 +767,6 @@ pub fn pull(
 fn r_text(r: &model::Screen, names: &BTreeMap<String, String>) -> String {
     doc_of(r).render(names)
 }
-
-// ---- status and push ---------------------------------------------------------
 
 /// What a screen's file says that would stop a push, before anything is asked
 /// of the server, and what is worth saying that would not.
@@ -1160,14 +1137,11 @@ pub fn push(
             ));
             continue;
         }
-        // Against what the server holds now: under `--force` the file is the
-        // wanted state, whatever the server did since.
+        // Against the live screen: under `--force` the file is what is wanted (ADR-0081).
         let ops = plan(&live, &w);
         if ops.is_empty() {
             continue;
         }
-        // A field put on the screen — not one moved between its tabs — must be
-        // one the screen can take.
         let on_screen: Vec<&str> = live
             .tabs
             .iter()
@@ -1249,7 +1223,7 @@ pub fn push(
             }
         }
 
-        // A 2xx is not taken on trust: what the screen holds afterwards is.
+        // A 2xx is not proof; the screen read back is (ADR-0072).
         let after = match crate::api::block_on(client.screen_tabs(&id)) {
             Ok(tabs) => model::Screen {
                 id: id.clone(),
@@ -1266,8 +1240,7 @@ pub fn push(
                 continue;
             }
         };
-        // The file keeps what it asked for, with the ids of the tabs that were
-        // made: after a partial push the next one plans only the rest.
+        // Ids of the tabs made go in the file, so the next push plans the rest (ADR-0081).
         let mut settled = w.clone();
         for t in settled.tabs.iter_mut().filter(|t| t.id.is_none()) {
             t.id = created.get(&t.name).cloned();
@@ -1502,7 +1475,6 @@ mod tests {
             tab: "12".into(),
             name: "First".into()
         }));
-        // `c` goes with its tab: no call is spent taking it off first.
         assert!(!ops
             .iter()
             .any(|o| matches!(o, ScreenOp::RemoveField { field, .. } if field == "c")));
@@ -1541,7 +1513,6 @@ mod tests {
         let mut rng = XorShift(0x5eed_1234_abcd_0001);
         let pool: Vec<String> = (0..12).map(|i| format!("f{i}")).collect();
         for _ in 0..400 {
-            // A current screen: a few tabs, a random subset of the pool spread over them.
             let ntabs = 1 + rng.below(4);
             let mut cur_tabs: Vec<(String, String, Vec<String>)> = (0..ntabs)
                 .map(|i| (format!("{}", 10 + i), format!("T{i}"), Vec::new()))
@@ -1552,8 +1523,6 @@ mod tests {
                     cur_tabs[t].2.push(f.clone());
                 }
             }
-            // A wanted screen: some tabs kept (renamed, reordered), some new,
-            // fields reshuffled over them.
             let mut want: Vec<(Option<String>, String, Vec<String>)> = Vec::new();
             for (id, name, _) in &cur_tabs {
                 if rng.below(4) > 0 {
@@ -1615,8 +1584,6 @@ mod tests {
             let ops = plan(&cur, &wanted);
             let after = apply(&cur, &ops);
             assert!(same(&after, &wanted), "{cur:?}\n{wanted:?}\n{ops:?}");
-            // Per tab: never more moves than the fields out of the longest run
-            // already in order.
             for t in &wanted.tabs {
                 let key = key_of(t);
                 let n = ops

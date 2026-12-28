@@ -187,8 +187,6 @@ pub(crate) fn user_line(u: &DirectoryUser) -> String {
     line
 }
 
-// ---- show ------------------------------------------------------------------
-
 fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
     let s = connect_instance(g, out)?;
     let client = s.client.as_ref();
@@ -214,8 +212,6 @@ fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-// ---- find ------------------------------------------------------------------
-
 fn find(g: &GlobalArgs, args: &FindArgs, out: Out) -> Result<ExitCode> {
     let s = connect_instance(g, out)?;
     let users = crate::api::block_on(s.client.find_users(&args.text, args.limit))?;
@@ -234,8 +230,6 @@ fn find(g: &GlobalArgs, args: &FindArgs, out: Out) -> Result<ExitCode> {
     );
     Ok(ExitCode::Success)
 }
-
-// ---- shared by the writers -------------------------------------------------
 
 /// What Cloud cannot do through Jira's own API: an account there belongs to
 /// the Atlassian organization, which has an API of its own that jired does not
@@ -294,8 +288,6 @@ fn label(u: &DirectoryUser) -> String {
     format!("{} ({})", u.id, u.display_name)
 }
 
-// ---- create ----------------------------------------------------------------
-
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
     let client = s.client.as_ref();
@@ -322,8 +314,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
                 notify: args.notify,
             }
         }
-        // An invitation carries an e-mail address and nothing else: the person
-        // picks their own name when they accept it.
         Deployment::Cloud => {
             if args.username.is_some() || args.name.is_some() {
                 return Err(JiredError::usage(
@@ -367,8 +357,7 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     crate::api::block_on(client.create_user(&new))?;
     let id = match d {
         Deployment::DataCenter => planned_id,
-        // The invited account's id is the server's to give, and the only way
-        // to learn it is to look the address up.
+        // Cloud gives an invited account its id; only a lookup by address tells it (SPEC-0015).
         Deployment::Cloud => crate::api::block_on(client.find_users(&new.email, 5))?
             .into_iter()
             .find(|u| u.email.as_deref() == Some(new.email.as_str()))
@@ -424,8 +413,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-// ---- edit, activate, deactivate --------------------------------------------
-
 /// One field of an edit, for the document and the line that reports it.
 fn change(field: &str, from: impl Into<Value>, to: impl Into<Value>) -> Value {
     json!({ "field": field, "from": from.into(), "to": to.into() })
@@ -437,8 +424,6 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     cloud_refuses(client, "edit")?;
     let u = resolve(client, &args.user)?;
 
-    // A value equal to the one held is dropped: sending it would be a write
-    // that changes nothing, and a read-back that proves nothing.
     let mut update = UserUpdate::default();
     let mut changes = Vec::new();
     if let Some(name) = args.name.as_ref().filter(|n| **n != u.display_name) {
@@ -578,8 +563,6 @@ fn apply_update(
     );
     Ok(ExitCode::Success)
 }
-
-// ---- remove ----------------------------------------------------------------
 
 fn remove(g: &GlobalArgs, args: &OneUserArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;

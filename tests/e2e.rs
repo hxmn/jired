@@ -110,9 +110,6 @@ impl Ws {
             std::fs::copy(entry.path(), fixtures.join(entry.file_name())).unwrap();
         }
 
-        // Attachment bodies are generated rather than committed: they are large
-        // and carry no information beyond their size, which is exactly what the
-        // download path verifies.
         let bodies = fixtures.join("attachments");
         std::fs::create_dir_all(&bodies).unwrap();
         for (name, size) in deployment.attachment_bodies() {
@@ -162,13 +159,10 @@ impl Ws {
             .env_remove("JIRED_LOG");
 
         match self.deployment {
-            // Cloud authenticates as email + API token.
             Deployment::Cloud => {
                 cmd.env("JIRED_URL", "https://fixture.invalid")
                     .env("JIRED_EMAIL", "ilya@example.com");
             }
-            // Data Center uses a bearer PAT and no email at all — unless the
-            // test asked for basic auth, which needs a username to go with it.
             Deployment::DataCenter => {
                 cmd.env("JIRED_URL", "https://jira.corp.example/jira")
                     .env("JIRED_AUTH", self.auth);
@@ -318,10 +312,6 @@ impl Ws {
 
 const ISSUE_FILE: &str = "PROJ-0142. Fix login flow.md";
 
-// ---------------------------------------------------------------------------
-// version
-// ---------------------------------------------------------------------------
-
 /// A bug report needs to name the exact binary, so `--version` carries the
 /// commit and the build time, not just the release number.
 #[test]
@@ -333,7 +323,6 @@ fn version_names_the_commit_and_when_it_was_built() {
     let line = String::from_utf8(short.stdout).unwrap();
     let line = line.trim();
 
-    // jired <semver> (<commit> <timestamp>)
     let (name_version, rest) = line.split_once(" (").unwrap_or_else(|| panic!("{line}"));
     assert!(name_version.starts_with("jired "), "{line}");
     let (commit, timestamp) = rest
@@ -371,7 +360,6 @@ fn the_binary_carries_the_changelog_it_was_built_from() {
         String::from_utf8(out.stdout).unwrap()
     };
 
-    // Plain `version` is what `--version` says, and points at the changelog.
     let plain = run(&["version"]);
     for expected in ["commit:", "built:", "rustc:", "target:"] {
         assert!(plain.contains(expected), "{expected} missing from\n{plain}");
@@ -379,7 +367,6 @@ fn the_binary_carries_the_changelog_it_was_built_from() {
     assert!(plain.contains("--changelog"), "{plain}");
     assert!(!plain.contains("# Changelog"), "not unless asked:\n{plain}");
 
-    // And it is the file, not a summary of it.
     let printed = run(&["version", "--changelog"]);
     let repo = std::fs::read_to_string(repo_root().join("CHANGELOG.md")).unwrap();
     assert_eq!(printed.trim_end(), repo.trim_end());
@@ -387,8 +374,6 @@ fn the_binary_carries_the_changelog_it_was_built_from() {
     let doc: Value = serde_json::from_str(&run(&["version", "--json"])).unwrap();
     assert_eq!(doc["schema"], "jired/version/1");
     assert_eq!(doc["version"], env!("CARGO_PKG_VERSION"));
-    // 19 KB of prose in every document would be paid for by agents that never
-    // read it, so it arrives only when asked for.
     assert_eq!(doc["changelog"], Value::Null);
 
     let asked: Value = serde_json::from_str(&run(&["version", "--changelog", "--json"])).unwrap();
@@ -436,10 +421,6 @@ fn assert_timestamp(value: &str) {
     assert!((2020..2100).contains(&year), "{value}");
 }
 
-// ---------------------------------------------------------------------------
-// init
-// ---------------------------------------------------------------------------
-
 #[test]
 fn init_creates_the_workspace_and_agent_files() {
     let ws = Ws::new();
@@ -450,10 +431,8 @@ fn init_creates_the_workspace_and_agent_files() {
     assert_eq!(report["account"]["auth_kind"], "api_token");
     assert_eq!(report["account"]["display_name"], "Ilya A");
     assert_eq!(report["workspace"]["project"], "PROJ");
-    // It ends on the workspace's state, so nobody has to ask `status`.
     assert_eq!(report["state"]["clean"], true, "{report}");
 
-    // The config file is the whole picture, and explains itself.
     let config = ws.read(".jired/config.toml");
     for key in [
         "url =",
@@ -490,9 +469,6 @@ fn init_creates_the_workspace_and_agent_files() {
         );
     }
 
-    // An agent that has to ask before every `jired status` is an agent nobody
-    // uses, so setup grants the commands that cannot change anything — and
-    // only those.
     let files = report["workspace"]["agent_files"].as_array().unwrap();
     let files: Vec<&str> = files.iter().map(|v| v.as_str().unwrap()).collect();
     assert_eq!(
@@ -523,8 +499,7 @@ fn init_creates_the_workspace_and_agent_files() {
         "{rules}"
     );
     assert!(!rules.contains(r#"pattern = ["jired", "push"]"#), "{rules}");
-    // Every rule grants; a `prompt` or `forbidden` here would be jired
-    // overruling a decision that is the user's to make.
+    // A `prompt` or `forbidden` would overrule a decision that is the user's (ADR-0049).
     assert_eq!(
         rules.matches("decision = \"allow\"").count(),
         rules.matches("prefix_rule(").count()
@@ -541,7 +516,6 @@ fn a_doc_written_by_another_jired_is_reported_and_replaced() {
     let ws = Ws::new();
     ws.init();
 
-    // Fresh from `init`, nothing is stale and the block names its version.
     let status = ws.json(&["status"]);
     assert!(
         status["stale_agent_docs"].as_array().unwrap().is_empty(),
@@ -554,8 +528,6 @@ fn a_doc_written_by_another_jired_is_reported_and_replaced() {
         "the block records which jired wrote it"
     );
 
-    // What an upgrade leaves behind: one file stamped by an older jired, one
-    // from before the stamp existed, and a note of the user's around each.
     ws.write(
         "CLAUDE.md",
         "# My notes\n\nkeep me\n\n<!-- BEGIN jired v0.0.1 -->\nancient instructions\n<!-- END jired -->\n",
@@ -577,7 +549,6 @@ fn a_doc_written_by_another_jired_is_reported_and_replaced() {
         "a block from before the stamp has no version to name"
     );
 
-    // Doctor names the version rather than only reporting a difference.
     let dry = ws.json(&["doctor", "--dry-run"]);
     let agents = dry["checks"]
         .as_array()
@@ -766,7 +737,6 @@ fn init_help_says_what_it_works_out_and_shows_a_call_without_prompts() {
 #[test]
 fn a_failed_init_leaves_the_directory_as_it_was() {
     let ws = Ws::new();
-    // Refused before anything is written: no server to sign in to.
     let out = ws
         .cmd(&["init", "--dir", "NEW/DELTA"])
         .env_remove("JIRED_URL")
@@ -775,8 +745,6 @@ fn a_failed_init_leaves_the_directory_as_it_was() {
     assert_eq!(out.status.code(), Some(7));
     assert!(!ws.path().join("NEW").exists());
 
-    // Refused after the workspace was made: the token cannot be stored
-    // where it was asked to go. An existing directory stays, `.jired/` goes.
     std::fs::create_dir_all(ws.path().join("KEEP")).unwrap();
     let out = ws
         .cmd(&["init", "--dir", "KEEP"])
@@ -792,7 +760,6 @@ fn a_failed_init_leaves_the_directory_as_it_was() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    // And the same directory then initializes cleanly.
     let out = ws
         .cmd(&["init", "--dir", "KEEP", "--no-pull"])
         .output()
@@ -808,7 +775,6 @@ fn a_failed_init_leaves_the_directory_as_it_was() {
 fn init_agents_is_idempotent_and_leaves_other_permissions_alone() {
     let ws = Ws::new();
     ws.init();
-    // Something the user put there themselves, in both files.
     ws.write(
         ".claude/settings.json",
         r#"{"permissions": {"allow": ["Bash(make test:*)"]}}"#,
@@ -848,7 +814,6 @@ fn init_never_writes_the_token_to_disk_in_readable_form() {
         "token leaked into config.toml"
     );
 
-    // The session database holds it only as an encrypted blob.
     let db = std::fs::read(ws.path().join(".jired/session.db")).unwrap();
     assert!(
         !db.windows(14)
@@ -875,8 +840,7 @@ fn a_missing_required_value_exits_7_and_names_it() {
         .env_clear()
         .env("PATH", std::env::var("PATH").unwrap_or_default())
         .env("JIRED_FIXTURES", &ws.fixtures)
-        // A directory of its own: beside the other tests' workspaces in the
-        // temp directory, init would take their server and ask for a token.
+        // Beside the other tests' workspaces, init would take their server (ADR-0049).
         .args(["init", "--dir", "fresh", "--no-input", "--json"])
         .output()
         .unwrap();
@@ -887,10 +851,6 @@ fn a_missing_required_value_exits_7_and_names_it() {
     assert_eq!(err["details"]["key"], "server.url");
     assert_eq!(err["details"]["env"], "JIRED_URL");
 }
-
-// ---------------------------------------------------------------------------
-// fetch and pull
-// ---------------------------------------------------------------------------
 
 #[test]
 fn pull_writes_one_file_per_issue() {
@@ -1026,13 +986,11 @@ fn pull_reports_what_changed_field_by_field() {
     assert_eq!(labels["from"], "auth, backend");
     assert_eq!(labels["to"], "auth, backend, sso");
 
-    // Custom fields are named individually, with the instance's own label.
     let team = changes["custom.customfield_10456"];
     assert_eq!(team["label"], "Team");
     assert_eq!(team["from"], "Platform");
     assert_eq!(team["to"], "Engineering");
 
-    // Body text is counted, not quoted.
     let body = changes["description"];
     assert!(body["added"].as_u64().unwrap() > 0, "{body}");
     assert!(
@@ -1040,7 +998,6 @@ fn pull_reports_what_changed_field_by_field() {
         "a body diff carries no values: {body}"
     );
 
-    // The coarse field list is still there for anything that reads it.
     let names: Vec<&str> = updated["fields"]
         .as_array()
         .unwrap()
@@ -1050,7 +1007,6 @@ fn pull_reports_what_changed_field_by_field() {
     assert!(names.contains(&"status"), "{names:?}");
     assert!(names.contains(&"custom"), "{names:?}");
 
-    // And the human output shows the same thing.
     let out = ws.cmd(&["pull"]).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("unchanged"), "{text}");
@@ -1074,7 +1030,6 @@ fn pull_names_each_issue_by_its_summary() {
         "{text}"
     );
 
-    // An issue renamed on the server goes by its new name.
     ws.mutate_remote("PROJ-143", |issue| {
         issue["fields"]["summary"] = "Add an integration test for SSO".into();
     });
@@ -1096,8 +1051,6 @@ fn pull_names_each_issue_by_its_summary() {
         "{text}"
     );
 
-    // And one that conflicts goes by the server's name for it, whatever the
-    // file calls it: the conflict is the line that says they differ.
     let edited = ws
         .read(ISSUE_FILE)
         .replace("summary: Fix login flow", "summary: Ours");
@@ -1186,7 +1139,6 @@ fn pull_names_a_bare_timestamp_move_rather_than_an_empty_list() {
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
-    // Nothing a file shows; only the stamp.
     ws.mutate_remote("PROJ-142", |_| {});
     let report = ws.json(&["pull"]);
     let changes = report["updated"][0]["changes"].as_array().unwrap();
@@ -1221,10 +1173,6 @@ fn a_remote_summary_change_renames_the_file_and_keeps_the_key() {
         .join("PROJ-0142. Fix the SSO login flow.md")
         .is_file());
 }
-
-// ---------------------------------------------------------------------------
-// status and diff
-// ---------------------------------------------------------------------------
 
 #[test]
 fn status_and_diff_see_a_local_edit_without_the_network() {
@@ -1274,10 +1222,6 @@ fn a_clean_workspace_reports_nothing_to_push() {
     assert!(diff["issues"].as_array().unwrap().is_empty());
 }
 
-// ---------------------------------------------------------------------------
-// push
-// ---------------------------------------------------------------------------
-
 #[test]
 fn dry_run_shows_the_exact_calls_and_sends_nothing() {
     let ws = Ws::new();
@@ -1304,7 +1248,6 @@ fn dry_run_shows_the_exact_calls_and_sends_nothing() {
         "Renamed locally"
     );
 
-    // Nothing was sent, so the issue is still dirty afterwards.
     let status = ws.json(&["status"]);
     assert_eq!(status["dirty"].as_array().unwrap().len(), 1);
 }
@@ -1518,9 +1461,6 @@ fn editing_a_read_only_region_blocks_the_push_with_exit_6() {
     );
     ws.write(ISSUE_FILE, &text);
 
-    // The block is reported per issue, not as a whole-run error: another issue
-    // in the same push is unaffected and must still go out. The exit code stays
-    // 6 because that is the only kind of failure in the run.
     let report = ws.json_code(&["push"], 6);
     let failed = &report["results"][0];
     assert_eq!(failed["key"], "PROJ-142");
@@ -1553,7 +1493,6 @@ fn editing_a_region_inside_a_comment_blocks_the_push_too() {
         ),
     );
 
-    // `status` has to agree with the push it precedes.
     let dirty = &ws.json(&["status"])["dirty"][0];
     assert_eq!(dirty["key"], "DC-77");
     assert_eq!(dirty["lossy_touched"], true, "{dirty}");
@@ -1597,7 +1536,6 @@ fn editing_a_comment_already_on_the_server_is_reported_as_dirty() {
         "{dirty}"
     );
 
-    // What `status` reports and what `push` sends are the same change.
     let ops = ws.json(&["push", "PROJ-142"])["results"][0]["ops"]
         .as_array()
         .unwrap()
@@ -1680,7 +1618,6 @@ fn an_indented_region_does_not_block_a_change_elsewhere_in_the_issue() {
     ]);
     ws.json(&["label", "add", "probe-label", "PROJ-150"]);
 
-    // Neither change is anywhere near the description.
     let dirty = &ws.json(&["status"])["dirty"][0];
     assert_eq!(dirty["key"], "PROJ-150");
     assert_eq!(
@@ -1711,8 +1648,6 @@ fn a_region_running_past_its_first_line_does_not_block_the_issue() {
 
     let file = "DC-0078. Document the LDAP rollback plan.md";
     let text = ws.read(file);
-    // `1. …<!--jired:raw:…-->` opens mid-line, and the line under it is indented
-    // to sit inside the item.
     assert!(
         text.contains("1. Restore the previous secret <!--jired:raw:"),
         "the fixture must open a region mid-item:\n{text}"
@@ -1750,8 +1685,6 @@ fn a_region_running_past_its_first_line_does_not_block_the_issue() {
         .expect("DC-78 was pushed");
     assert_eq!(result["ok"], true, "{result}");
 
-    // Still a gate: an edit *inside* one of them is refused, at the indent it
-    // is written at.
     let text = ws.read(file).replace(
         "\n   verified on staging",
         "\n   verified on staging and in production",
@@ -1824,7 +1757,6 @@ fn staging_a_field_in_an_old_rendering_stages_only_the_field() {
     let file = ws.issue_file();
     let today = ws.read(file);
     assert!(today.contains("- [x] [02.11] Check the release"), "{today}");
-    // The image region, markers and all.
     let region = |text: &str| -> Option<String> {
         let label = text.find("**[jired: image image-1.png — read-only]**")?;
         let open = text[..label].rfind("<!--jired:raw:")?;
@@ -1834,8 +1766,6 @@ fn staging_a_field_in_an_old_rendering_stages_only_the_field() {
     };
     let image = region(&today).unwrap_or_else(|| panic!("no image region:\n{today}"));
 
-    // The same issue as an older jired wrote it, and as `state.db` remembers
-    // writing it.
     let old = today.replace(&image, r"!image-1.png\|thumbnail!").replace(
         "- [x] [02.11] Check the release",
         r"- [x] \[02.11\] Check the release",
@@ -1849,7 +1779,6 @@ fn staging_a_field_in_an_old_rendering_stages_only_the_field() {
     .unwrap();
     assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 
-    // A dry run puts back what it found, and what it found was clean.
     ws.json(&[
         "set",
         "--field",
@@ -1871,8 +1800,6 @@ fn staging_a_field_in_an_old_rendering_stages_only_the_field() {
     assert_eq!(dirty["fields"], json!(["labels"]), "{dirty}");
     assert_eq!(dirty["lossy_touched"], false, "{dirty}");
 
-    // The file is in today's rendering, so its regions resolve against the
-    // store and an edit beside them is still just that edit.
     let now = ws.read(file);
     assert_eq!(region(&now).as_deref(), Some(image.as_str()), "{now}");
     assert!(now.contains("- [x] [02.11] Check the release"), "{now}");
@@ -1889,7 +1816,6 @@ fn an_untouched_lossy_region_pushes_back_byte_identically() {
     ws.init();
     ws.json(&["pull"]);
 
-    // Edit only the description text *outside* the panel.
     let text = ws.read(ISSUE_FILE).replace(
         "Steps to reproduce are below.",
         "Steps to reproduce are listed below.",
@@ -1926,7 +1852,6 @@ fn an_untouched_lossy_region_pushes_back_byte_identically() {
         .find(|n| n["type"] == "panel")
         .expect("the panel survived the round trip");
 
-    // Byte-identical to the fixture's original node, attributes and all.
     assert_eq!(
         serde_json::to_string(panel).unwrap(),
         serde_json::to_string(&serde_json::json!({
@@ -1952,7 +1877,6 @@ fn push_refuses_a_stale_issue_with_exit_5() {
         .replace("summary: Fix login flow", "summary: Local rename");
     ws.write(ISSUE_FILE, &text);
 
-    // Someone else edits the same issue on the server.
     ws.mutate_remote("PROJ-142", |issue| {
         issue["fields"]["priority"] = serde_json::json!({ "name": "Low" });
     });
@@ -1962,7 +1886,6 @@ fn push_refuses_a_stale_issue_with_exit_5() {
 
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["stale"][0], "PROJ-142");
-    // And the one-line summary says so without walking the results.
     assert_eq!(report["summary"]["stale"][0], "PROJ-142");
     assert_eq!(report["summary"]["ok"], 0);
     assert_eq!(report["summary"]["failed"], 1);
@@ -1970,7 +1893,6 @@ fn push_refuses_a_stale_issue_with_exit_5() {
     assert_eq!(report["results"][0]["error_kind"], "conflict");
     assert_eq!(report["results"][0]["ops"][0]["status"], "skipped");
 
-    // The local edit is untouched, so nothing was lost.
     assert!(ws.read(ISSUE_FILE).contains("summary: Local rename"));
 }
 
@@ -1985,7 +1907,6 @@ fn an_issue_the_server_has_not_touched_is_not_refused_as_stale() {
     let stamp = ws.touch_remote_with_millis("PROJ-142");
     ws.json(&["pull"]);
 
-    // What the file records is the truncation: whole seconds, no milliseconds.
     let file = ws.read(ISSUE_FILE);
     assert!(
         file.contains(&format!("base_updated: {}", stamp.replace(".480Z", "Z"))),
@@ -2024,7 +1945,6 @@ fn the_stale_message_names_the_zone_its_timestamps_are_in() {
 
     let report = ws.json_code(&["push"], 5);
     let message = report["results"][0]["error"].as_str().unwrap();
-    // An offset, or `Z` where the reader is on UTC — either way, a zone.
     let zoned = |stamp: &str| {
         stamp.ends_with('Z') || stamp[10..].contains('+') || stamp[10..].contains('-')
     };
@@ -2040,10 +1960,6 @@ fn the_stale_message_names_the_zone_its_timestamps_are_in() {
         "both timestamps are in the message: {message}"
     );
 }
-
-// ---------------------------------------------------------------------------
-// conflicts
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_field_changed_on_both_sides_makes_pull_exit_5_and_write_nothing() {
@@ -2087,7 +2003,6 @@ fn a_non_conflicting_remote_change_merges_into_a_dirty_file() {
     ws.init();
     ws.json(&["pull"]);
 
-    // Local: add a label. Remote: change the priority. Disjoint fields.
     let text = ws
         .read(ISSUE_FILE)
         .replace("- backend\n", "- backend\n- local-only\n");
@@ -2143,10 +2058,6 @@ fn strategy_merge_writes_conflict_markers() {
     assert!(after.contains(">>>>>>> REMOTE (PROJ-142@"));
 }
 
-// ---------------------------------------------------------------------------
-// contracts
-// ---------------------------------------------------------------------------
-
 /// In `--json` mode *both* streams must be machine-readable: stdout carries the
 /// result document and stderr carries the structured error, nothing else.
 /// Narration mixed into stderr would sit alongside the error and make it
@@ -2164,7 +2075,6 @@ fn json_mode_keeps_both_streams_machine_readable() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    // On failure, stderr is exactly one error document.
     let out = ws
         .cmd(&["transition", "PROJ-142", "--to", "Nowhere", "--json"])
         .output()
@@ -2358,7 +2268,6 @@ fn concurrent_invocations_are_serialized_by_the_lock() {
     let ws = Ws::new();
     ws.init();
 
-    // Hold the lock from outside by locking the file the same way jired does.
     let lock_path = ws.path().join(".jired/lock");
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -2382,8 +2291,7 @@ fn an_interrupted_push_is_replayed_by_resume() {
     ws.init();
     ws.json(&["pull"]);
 
-    // The server rejects the update, so base is not advanced and the journal
-    // keeps the operation — exactly the state a crash would leave behind.
+    // A rejected update leaves the journal as a crash would (ADR-0045).
     let faults = serde_json::json!({
         "PUT /issue/PROJ-142": { "kind": "generic", "message": "boom" }
     });
@@ -2411,7 +2319,6 @@ fn an_interrupted_push_is_replayed_by_resume() {
         "base must not advance for a failed push"
     );
 
-    // With the server healthy again, --resume completes the same work.
     std::fs::remove_file(ws.fixtures.join("faults.json")).unwrap();
     let report = ws.json(&["push", "--resume"]);
     assert_eq!(report["results"][0]["key"], "PROJ-142");
@@ -2421,7 +2328,6 @@ fn an_interrupted_push_is_replayed_by_resume() {
     assert!(status["dirty"].as_array().unwrap().is_empty());
     assert!(status["pending_ops"].as_array().unwrap().is_empty());
 
-    // A confirmed summary change renames the file, so the old name is gone.
     assert!(!ws.path().join(ISSUE_FILE).exists());
     assert!(ws
         .read("PROJ-0142. Retried.md")
@@ -2505,7 +2411,6 @@ fn a_rebuilt_state_db_does_not_cost_an_edit() {
     let report = ws.json_code(&["pull"], 5);
     assert_eq!(report["conflicts"][0]["key"], "PROJ-142", "{report}");
     assert_eq!(ws.read(ISSUE_FILE), edited, "the edit was overwritten");
-    // The files nobody edited are written as before.
     assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
 
     ws.json(&["pull", "--strategy", "ours"]);
@@ -2700,7 +2605,6 @@ fn a_long_summary_and_a_file_that_cannot_be_written_stop_nothing_else() {
     ws.mutate_remote("PROJ-142", |issue| {
         issue["fields"]["summary"] = summary.clone().into()
     });
-    // Something is in the way of PROJ-143's file.
     std::fs::create_dir_all(ws.path().join("PROJ-0143. Add integration test.md/x")).unwrap();
 
     let report = ws.json_code(&["pull"], 1);
@@ -2833,8 +2737,7 @@ fn an_unwritable_file_is_named_in_the_json_error() {
     std::fs::create_dir_all(ws.path().join("AGENTS.md/in-the-way")).unwrap();
     let err = ws.json_err(&["init-agents"], 1);
     let message = err["message"].as_str().unwrap();
-    // The reason is the system's, in its words: "Is a directory" on Unix,
-    // "Access is denied" on Windows.
+    // The system words the reason differently on Unix and Windows (SPEC-0014).
     assert!(
         message.contains("AGENTS.md: "),
         "the file and the reason: {err}"
@@ -2854,7 +2757,6 @@ fn a_config_file_named_by_flag_is_read_inside_a_workspace() {
     assert_eq!(got["value"], "stub", "{got}");
     assert_eq!(got["source"], "extra-config", "{got}");
 
-    // Without the flag, the workspace's file answers as before.
     let got = ws.json(&["config", "get", "links.mode"]);
     assert_eq!(got["source"], "local-config", "{got}");
 }
@@ -2935,7 +2837,6 @@ fn an_interrupted_fetch_keeps_its_pages_and_goes_on_from_them() {
     let report = ws.json(&["fetch"]);
     assert_eq!(report["resumed"], true, "{report}");
     assert_eq!(stored(&ws), 3);
-    // Finished, so the next one is an ordinary incremental fetch.
     let report = ws.json(&["fetch"]);
     assert_eq!(report["resumed"], false, "{report}");
 }
@@ -2948,14 +2849,6 @@ fn resume_with_nothing_pending_is_a_no_op() {
     let report = ws.json(&["push", "--resume"]);
     assert!(report["results"].as_array().unwrap().is_empty());
 }
-
-// ---------------------------------------------------------------------------
-// Both deployments
-//
-// Cloud and Data Center differ in API version, rich-text format and user
-// identifiers. These run the same workflow against both so a change cannot
-// pass on one product while quietly breaking the other.
-// ---------------------------------------------------------------------------
 
 /// Run one scenario against each deployment, labelling any failure with which.
 fn for_each_deployment(scenario: impl Fn(&Ws)) {
@@ -2979,7 +2872,6 @@ fn every_comment_is_pulled_when_the_issue_payload_pages_them() {
         ws.json(&["pull"]);
         let key = deployment.key();
 
-        // The server now says there are three, and still sends one.
         ws.mutate_remote(key, |issue| {
             issue["fields"]["comment"]["total"] = 3.into();
         });
@@ -3042,8 +2934,6 @@ fn a_data_center_below_ten_is_refused_before_anything_is_stored() {
     assert_eq!(err["details"]["version"], "9.12.4");
     assert_eq!(err["details"]["minimum"], "10.0");
 
-    // Nothing was written for a server jired will not talk to: no credential,
-    // and no workspace to mislead the next command.
     assert!(!ws.path().join(".jired/session.db").exists(), "{err}");
 }
 
@@ -3066,7 +2956,6 @@ fn data_center_wiki_markup_becomes_markdown() {
     ws.json(&["pull"]);
     let text = ws.read(ws.issue_file());
 
-    // Structure survives the wiki → Markdown conversion.
     assert!(text.contains("### Steps"), "h3 heading:\n{text}");
     assert!(text.contains("- Generate the replacement secret"));
     assert!(
@@ -3076,10 +2965,8 @@ fn data_center_wiki_markup_becomes_markdown() {
     assert!(text.contains("| Environment | Owner |"), "table:\n{text}");
     assert!(text.contains("@[jane](jane)"), "mention:\n{text}");
 
-    // Data Center identifies users by username, not an account id.
     assert!(text.contains("assignee: '@[Ilya A](ilya)'"), "{text}");
 
-    // A `{panel}` macro has no Markdown form, so it is preserved read-only.
     assert!(text.contains("lossy: true"));
     assert!(text.contains("<!--jired:raw:"));
     assert!(text.contains("No directory changes during the release window."));
@@ -3109,7 +2996,6 @@ fn literal_markup_characters_are_escaped_on_data_center() {
         sent.ends_with("Signs: \\+plus\\+ and \\-minus\\-, a well-known \\^caret\\^."),
         "{sent}"
     );
-    // The untouched part goes back as the server had it.
     assert!(sent.contains("{panel:title=Change freeze}"), "{sent}");
 }
 
@@ -3125,10 +3011,8 @@ fn computed_custom_fields_stay_out_of_the_file() {
     assert!(!text.contains("customfield_10000"), "{text}");
     assert!(!text.contains("customfield_10108"), "{text}");
     assert!(!text.contains("summaryBean"), "{text}");
-    // An ordinary unmapped field is still there.
     assert!(text.contains("customfield_10300"), "{text}");
 
-    // And nothing about them is ever planned.
     let report = ws.json(&["push", "--dry-run"]);
     assert!(
         !report.to_string().contains("customfield_10108"),
@@ -3167,7 +3051,6 @@ fn a_computed_field_left_in_an_old_file_is_never_sent() {
     let ops = plan["results"][0]["ops"].to_string();
     assert!(!ops.contains("customfield_10108"), "{plan:#}");
     assert!(ops.contains("labels"), "{plan:#}");
-    // Not sent, and said so: the file still holds it until `doctor` runs.
     let warned = plan["warnings"].as_array().unwrap();
     assert_eq!(
         warned
@@ -3218,8 +3101,6 @@ fn an_issue_that_cannot_be_converted_fails_alone_in_a_pull() {
     assert_eq!(files.len(), 3, "{first:#}");
     let on_disk = ws.read(ws.issue_file());
 
-    // DC-77 stays on disk and moves on the server; DC-78 and DC-79 are new to
-    // the workspace, and only DC-78 can be read.
     let db = rusqlite::Connection::open(ws.path().join(".jired/state.db")).unwrap();
     db.execute(
         "UPDATE issue SET remote_updated = '2099-01-01T00:00:00.000+0000' WHERE key = 'DC-77'",
@@ -3285,7 +3166,6 @@ fn an_issue_that_cannot_be_converted_does_not_stop_doctor() {
         .map(|c| c["file"].as_str().unwrap().to_string())
         .find(|f| f.starts_with("DC-0078"))
         .unwrap();
-    // A Rank left behind by an older jired, which doctor takes out.
     let stale = ws.read(&other).replacen(
         "\njired:",
         "\ncustom:\n  customfield_10108: '0|i000aa:'\njired:",
@@ -3339,10 +3219,8 @@ fn an_edit_in_the_same_second_as_the_last_sync_is_pulled() {
         }
         std::fs::write(&path, serde_json::to_string_pretty(&issues).unwrap()).unwrap();
     };
-    // A write early in the second, which the workspace syncs…
     set("100", None);
     ws.json(&["pull"]);
-    // …and another later in the same second.
     set("480", Some("Edited in the same second."));
 
     let report = ws.json(&["pull"]);
@@ -3357,7 +3235,6 @@ fn an_edit_in_the_same_second_as_the_last_sync_is_pulled() {
         .read(ws.issue_file())
         .contains("Edited in the same second."));
 
-    // And a pull with nothing new stays quiet.
     let again = ws.json(&["pull"]);
     assert!(again["updated"].as_array().unwrap().is_empty(), "{again}");
 }
@@ -3369,12 +3246,9 @@ fn data_center_custom_fields_are_mapped_by_name() {
     ws.json(&["pull"]);
     let text = ws.read(ws.issue_file());
 
-    // Ids differ per instance, so these are resolved through /field.
     assert!(text.contains("story_points: 3"), "{text}");
     assert!(text.contains("epic: DC-50"), "{text}");
-    // Data Center returns sprints as a stringified Java object.
     assert!(text.contains("sprint: Ops Sprint 12"), "{text}");
-    // An unmapped custom field round-trips under its raw id.
     assert!(text.contains("customfield_10300"), "{text}");
 }
 
@@ -3523,14 +3397,6 @@ fn a_conflict_aborts_the_pull_on_both_deployments() {
     });
 }
 
-// ---------------------------------------------------------------------------
-// Issue lifecycle: comment, transition, assign, create [M3]
-//
-// These commands stage their change in the working copy rather than talking to
-// the server directly, so `status` and `diff` see them and `push` remains the
-// single mutation point. `--push` runs that same path immediately.
-// ---------------------------------------------------------------------------
-
 /// With no issue named `comment` searches for one, which needs a terminal to
 /// draw the list on. Without one it says what to type, rather than clap's
 /// "required arguments were not provided".
@@ -3544,8 +3410,6 @@ fn comment_with_nothing_named_and_no_terminal_says_to_name_one() {
     assert_eq!(err["kind"], "missing_value");
     assert!(err["hint"].as_str().unwrap().contains("PROJ-142"), "{err}");
 
-    // And the body is never asked for first: nothing to comment on means
-    // nothing to write, and $EDITOR must not open over a question that failed.
     let err = ws.json_err(&["comment", "-m", "on it"], 7);
     assert_eq!(err["kind"], "missing_value");
 }
@@ -3568,7 +3432,6 @@ fn the_issue_picker_settings_round_trip_and_reject_nonsense() {
         "category:done"
     );
 
-    // A bare column takes the direction that column is usually read in.
     ws.json(&["config", "set", "ui.issues.sort", "updated"]);
     assert_eq!(
         ws.json(&["config", "get", "ui.issues.sort"])["value"],
@@ -3685,8 +3548,6 @@ fn logwork_stages_time_that_push_then_books() {
         .unwrap_or_else(|| panic!("no create_worklog op in {ops:?}"));
     assert_eq!(booked["status"], "done");
 
-    // The staged entry comes back with the id the server gave it, and the
-    // duration the file asked for.
     let after = ws.read(ISSUE_FILE);
     assert!(
         !after.contains("### [new]"),
@@ -3723,7 +3584,6 @@ fn a_duration_that_is_not_one_is_refused_before_anything_is_written() {
     assert!(err["hint"].as_str().unwrap().contains("2h 30m"), "{err}");
     assert_eq!(ws.read(ISSUE_FILE), before, "nothing may have been written");
 
-    // A bare number means minutes only because of an instance setting.
     ws.json_err(&["logwork", "PROJ-142", "90"], 2);
 }
 
@@ -3776,7 +3636,6 @@ fn removing_a_worklog_is_reported_rather_than_deleted_by_default() {
         "nothing may have been sent: {push}"
     );
 
-    // With the flag, it goes.
     let push = ws.json(&["push", "--allow-worklog-delete"]);
     let ops = push["results"][0]["ops"].as_array().unwrap();
     assert!(
@@ -3805,7 +3664,6 @@ fn logwork_with_nothing_to_go_on_asks_rather_than_failing_to_parse() {
         );
     }
 
-    // And the form cannot be demanded where there is nothing to draw it on.
     let err = ws.json_err(&["logwork", "-i", "PROJ-142", "1h"], 7);
     assert!(err["message"].as_str().unwrap().contains("--interactive"));
 }
@@ -3872,7 +3730,6 @@ fn transition_stages_a_status_change_and_push_applies_it() {
 #[test]
 fn transition_moves_several_issues_and_a_stuck_one_does_not_stop_the_rest() {
     let ws = Ws::new();
-    // PROJ-143's workflow position offers no route to Done.
     ws.write_fixture(
         "transitions-PROJ-143.json",
         serde_json::json!([
@@ -3908,7 +3765,6 @@ fn transition_moves_several_issues_and_a_stuck_one_does_not_stop_the_rest() {
             "{push}"
         );
     }
-    // The stuck one kept its status: nothing was staged for it.
     assert!(ws
         .read("PROJ-0143. Add integration test.md")
         .contains("status: To Do"));
@@ -3947,7 +3803,6 @@ fn an_impossible_transition_is_refused_with_the_available_ones() {
     assert_eq!(err["kind"], "usage");
     let available = err["details"]["available"].as_array().unwrap();
     assert!(available.contains(&Value::from("Done")), "{available:?}");
-    // Nothing was staged.
     assert!(ws.read(ISSUE_FILE).contains("status: In Progress"));
 }
 
@@ -3992,7 +3847,6 @@ fn assign_stages_several_issues_at_once() {
     let report = ws.json(&["assign", "PROJ-142", "PROJ-143", "--me"]);
     let staged = report["issues"].as_array().unwrap();
     assert_eq!(staged.len(), 2, "{report}");
-    // PROJ-142 is already Ilya's in the fixture: reported, not staged.
     assert_eq!(staged[0]["key"], "PROJ-142");
     assert_eq!(staged[0]["changed"], false, "{report}");
     assert_eq!(staged[1]["key"], "PROJ-143");
@@ -4001,7 +3855,6 @@ fn assign_stages_several_issues_at_once() {
         .read("PROJ-0143. Add integration test.md")
         .contains("5b10a2ilya"));
 
-    // Only the issue that moved is dirty.
     let status = ws.json(&["status"]);
     let dirty: Vec<&str> = status["dirty"]
         .as_array()
@@ -4020,7 +3873,6 @@ fn assign_stages_several_issues_at_once() {
 #[test]
 fn a_field_the_edit_screen_lacks_is_refused_before_the_server_sees_it() {
     let ws = Ws::of(Deployment::DataCenter);
-    // What this instance's edit screen carries — and priority is not on it.
     ws.write_fixture(
         "editmeta-DC-77.json",
         serde_json::json!({"fields": {
@@ -4040,17 +3892,13 @@ fn a_field_the_edit_screen_lacks_is_refused_before_the_server_sees_it() {
     let result = &dry["results"][0];
     assert_eq!(result["ok"], false, "{dry}");
     let shown = serde_json::to_string(result).unwrap();
-    // Named as the workspace knows it. This fixture's `/field` lists no system
-    // fields, so the id is the best name there is — which is the fallback
-    // working, not the mapping failing.
+    // This fixture's `/field` lists no system fields, so the id is the name (ADR-0047).
     assert!(
         shown.contains("priority is not on the edit screen"),
         "the refusal has to name the field: {shown}"
     );
     assert_eq!(result["error_kind"], "usage", "{dry}");
 
-    // Nothing was sent, and the edit is still there to send once the screen
-    // carries it.
     let journal = ws.path().join("calls.jsonl");
     ws.cmd(&["push", "--json"])
         .env("JIRED_FIXTURE_JOURNAL", &journal)
@@ -4104,7 +3952,6 @@ fn an_incremental_fetch_west_of_utc_sees_what_changed_since_the_last() {
             .format("%Y-%m-%dT%H:%M:%S%.3f%z")
             .to_string()
     };
-    // The "server" renders in the profile's zone and reads literals in it.
     ws.write_fixture("profile-zone.json", serde_json::json!({"offset": "-08:00"}));
     let path = ws.fixtures.join("issues.json");
     let mut issues: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -4148,8 +3995,6 @@ fn a_named_issue_is_read_by_key_and_a_missing_one_is_said() {
     ws.init();
     ws.json(&["pull"]);
 
-    // A search that answers nothing useful, as Cloud's index does for an
-    // issue it has not caught up with: a named fetch must not depend on it.
     ws.write_fixture(
         "faults.json",
         serde_json::json!({"POST /search": {"kind": "network", "message": "not indexed"}}),
@@ -4206,7 +4051,7 @@ fn an_edited_key_is_refused_and_doctor_does_not_follow_it() {
 
     let status = ws.json(&["status"]);
     let warnings = status["warnings"].as_array().unwrap();
-    // Once: a rendered copy of it came back as a second entry (F-039).
+    // A rendered copy of the warning once came back as a second entry (ADR-0046).
     assert_eq!(warnings.len(), 1, "{status}");
     assert!(
         warnings[0]["message"].to_string().contains("PROJ-99998"),
@@ -4310,7 +4155,7 @@ fn set_splits_a_custom_list_and_sends_a_paragraph_as_a_document() {
 #[test]
 fn story_points_follow_the_field_the_issue_and_its_screen_use() {
     let ws = Ws::new();
-    // The order that caught the live run out: the team-managed field first.
+    // The team-managed field comes first: that order once bound the wrong one (SPEC-0013).
     ws.write_fixture(
         "fields.json",
         serde_json::json!([
@@ -4330,7 +4175,6 @@ fn story_points_follow_the_field_the_issue_and_its_screen_use() {
         issue["fields"]["customfield_10016"] = Value::Null;
         issue["fields"]["customfield_10043"] = 5.into();
     });
-    // PROJ's screens carry the board's field and not the other one.
     ws.write_fixture(
         "editmeta-PROJ-142.json",
         serde_json::json!({"fields": {
@@ -4356,7 +4200,6 @@ fn story_points_follow_the_field_the_issue_and_its_screen_use() {
     assert_eq!(sent["customfield_10043"], 3.0, "{dry}");
     assert!(sent.get("customfield_10016").is_none(), "{dry}");
 
-    // `set` naming the field by id writes the one place the file keeps it.
     ws.json(&[
         "set",
         "--field",
@@ -4369,8 +4212,6 @@ fn story_points_follow_the_field_the_issue_and_its_screen_use() {
     assert!(text.contains("story_points: 2"), "{text}");
     assert!(!text.contains("customfield_10043"), "{text}");
 
-    // Named by id on a create, the field comes back as `story_points`, which
-    // is where verify has to look for it rather than reporting it missing.
     let created = ws.json(&[
         "create",
         "--summary",
@@ -4513,8 +4354,6 @@ fn an_assignee_edit_is_its_own_call_on_the_assignee_route() {
                 && c["body"][field] == who),
             "{deployment:?}: no call to the assignee route in {calls:#?}"
         );
-        // And it did not also travel as a field, which is the thing that fails
-        // on an instance whose edit screen has no assignee on it.
         assert!(
             !calls
                 .iter()
@@ -4552,7 +4391,6 @@ fn an_assignee_the_server_did_not_apply_fails_the_push() {
         error.contains("the assignee is still"),
         "the failure has to name what the server did not do: {error}"
     );
-    // The edit stays in the file: it was never sent anywhere that kept it.
     assert!(
         ws.read(Deployment::DataCenter.issue_file())
             .contains("jane"),
@@ -4616,7 +4454,6 @@ fn push_warns_about_unfinished_work_it_did_not_touch() {
     ws.json(&["assign", "DC-77", "--user", "jane"]);
     ws.json_code(&["push"], 10);
 
-    // A push aimed elsewhere: DC-77 is not in its results.
     let report = ws.json(&["push", "DC-78", "--dry-run"]);
     assert!(report["results"].as_array().unwrap().is_empty(), "{report}");
     let warning = report["warnings"][0].as_str().unwrap_or_default();
@@ -4624,7 +4461,6 @@ fn push_warns_about_unfinished_work_it_did_not_touch() {
     assert!(warning.contains("assign"), "{report}");
     assert!(warning.contains("--resume"), "{report}");
 
-    // A push that re-plans the issue says it in `results`, not twice.
     let report = ws.json_code(&["push"], 10);
     assert!(
         report["warnings"]
@@ -4679,7 +4515,6 @@ fn assign_searches_the_users_who_can_be_assigned_the_issue() {
             {"id": "bob", "display_name": "Bob R"},
         ]),
     );
-    // Bob exists on the instance and cannot be assigned this issue.
     ws.write_fixture(
         "assignable-DC-77.json",
         serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
@@ -4708,8 +4543,7 @@ fn assign_none_clears_the_field_and_pushes_a_null() {
 
     let push = ws.json(&["push", "--dry-run"]);
     let op = &push["results"][0]["ops"][0];
-    // Its own route, and the null goes on the id rather than on the field: a
-    // bare `null` is what a `fields` payload clears with, and this is not one.
+    // The null goes on the id: a bare `null` is how a `fields` payload clears (SPEC-0013).
     assert_eq!(op["kind"], "assign", "{push}");
     assert_eq!(op["request"]["path"], "/issue/{key}/assignee");
     assert_eq!(
@@ -4756,14 +4590,11 @@ fn create_makes_a_local_issue_that_push_turns_into_a_real_one() {
     let new_key = result["new_key"].as_str().expect("a real key was assigned");
     assert!(new_key.starts_with("PROJ-"), "{new_key}");
 
-    // The temporary key is gone from the workspace and from state.
     assert!(!ws.path().join(report["file"].as_str().unwrap()).exists());
     let status = ws.json(&["status"]);
     assert!(status["new_issues"].as_array().unwrap().is_empty());
     assert!(status["dirty"].as_array().unwrap().is_empty());
 
-    // The file carries the padded spelling of the key; the frontmatter carries
-    // the key itself.
     let number = new_key.rsplit('-').next().unwrap();
     let created = ws.read(&format!("PROJ-{number:0>4}. Audit the SSO config.md"));
     assert!(created.contains(&format!("key: {new_key}")));
@@ -4950,7 +4781,6 @@ fn creating_an_issue_sends_every_field_the_file_carries() {
         );
     ws.write(&file, &text);
 
-    // What diff promises is what push has to send.
     let diff = ws.json(&["diff"]);
     let promised: Vec<&str> = diff["issues"][0]["fields"]
         .as_array()
@@ -4963,10 +4793,8 @@ fn creating_an_issue_sends_every_field_the_file_carries() {
         assert!(promised.contains(&field), "diff promised: {promised:?}");
     }
 
-    // The plan shows the follow-ups too, not just the create.
     let dry = ws.json(&["push", "--dry-run"]);
     let sent = &dry["results"][0]["ops"][0]["request"]["body"]["fields"];
-    // Cloud identifies a user by account id, Data Center by name.
     assert_eq!(sent["assignee"]["accountId"], "5b10a2ilya", "{sent}");
     assert_eq!(sent["priority"]["name"], "High");
     assert_eq!(sent["components"][0]["name"], "Auth");
@@ -4995,7 +4823,6 @@ fn creating_an_issue_sends_every_field_the_file_carries() {
         .collect();
     assert_eq!(ops, ["create_issue", "move_sprint"]);
 
-    // And the issue that came back really has them.
     let number = new_key.rsplit('-').next().unwrap();
     let created = ws.read(&format!("PROJ-{number:0>4}. Audit the SSO config.md"));
     assert!(
@@ -5004,9 +4831,6 @@ fn creating_an_issue_sends_every_field_the_file_carries() {
     );
     assert!(created.contains("priority: High"), "{created}");
     assert!(created.contains("Auth"), "{created}");
-    // The sprint came from the `move_sprint` op rather than from the create
-    // payload, and the file proves the move actually landed — an op reported
-    // done that the server did not act on now fails the push.
     assert!(created.contains("sprint: Sprint 43"), "{created}");
 }
 
@@ -5064,7 +4888,6 @@ fn a_field_push_cannot_send_is_warned_about_rather_than_dropped() {
     let text = ws.read(file).replace("epic: DC-50", "epic: DC-100");
     ws.write(file, &text);
 
-    // `diff` calls it a change, so a push that says nothing has misreported.
     let diff = ws.json(&["diff"]);
     assert!(
         diff["issues"][0]["fields"]
@@ -5110,20 +4933,17 @@ fn a_link_edit_becomes_its_own_calls_on_push() {
     assert_eq!(create["request"]["method"], "POST");
     assert_eq!(create["request"]["path"], "/issueLink");
     assert_eq!(create["request"]["body"]["type"]["name"], "Blocks");
-    // PROJ-142 is blocked by PROJ-143: the blocker is the inward issue.
     assert_eq!(create["request"]["body"]["inwardIssue"]["key"], "PROJ-143");
     assert_eq!(create["request"]["body"]["outwardIssue"]["key"], "PROJ-142");
     let delete = ops
         .iter()
         .find(|o| o["kind"] == "delete_link")
         .expect("a delete_link op");
-    // By the link's own id, read out of the base snapshot.
     assert_eq!(delete["request"]["path"], "/issueLink/10500");
 
     let push = ws.json(&["push"]);
     assert_eq!(push["results"][0]["ok"], true, "{push}");
 
-    // The re-read shows the link from this issue's side, and base advanced.
     let after = ws.read(ISSUE_FILE);
     assert!(after.contains("is blocked by: PROJ-143"), "{after}");
     assert!(!after.contains("blocks: PROJ-150"), "{after}");
@@ -5237,7 +5057,6 @@ fn an_unknown_link_direction_is_refused_at_plan_time() {
         "{dry}"
     );
 
-    // Refused for real too, with the edit still in the file.
     ws.json_code(&["push"], 2);
     let status = ws.json(&["status"]);
     assert_eq!(status["dirty"].as_array().unwrap().len(), 1, "{status}");
@@ -5326,7 +5145,6 @@ fn link_and_unlink_stage_the_lines_push_sends() {
         "{}",
         ws.read(file)
     );
-    // Again is not a change.
     let again = ws.json(&["link", "PROJ-143", "blocks", "PROJ-150"]);
     assert_eq!(again["issues"][0]["changed"], false);
 
@@ -5371,11 +5189,9 @@ fn web_links_round_trip_through_links() {
         .expect("the web link was created");
     assert_eq!(create["body"]["object"]["url"], url);
     assert_eq!(create["body"]["object"]["title"], "Release 1.0.0");
-    // Read back into the file from the server, and nothing left to push.
     assert!(ws.read(file).contains(&line), "{}", ws.read(file));
     assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
 
-    // One the server gained arrives with the next pull.
     ws.mutate_remote("PROJ-150", |issue| {
         issue["_fixture_remotelinks"] = serde_json::json!([
             {"id": 501, "object": {"url": "https://ci.example/run/7", "title": "CI run"}}
@@ -5388,7 +5204,6 @@ fn web_links_round_trip_through_links() {
         "{other}"
     );
 
-    // And removing the line deletes it by the id the server gave it.
     let removed = ws.json(&[
         "unlink",
         "PROJ-150",
@@ -5445,7 +5260,6 @@ fn linked_release_tasks_are_created_and_verified_with_jired_alone() {
         "Release 2.5.0",
     ]);
 
-    // The chain goes out in one push, and the server holds what the files say.
     let pushed = ws.json(&["push", "--verify"]);
     assert_eq!(pushed["summary"]["failed"], 0, "{pushed}");
     assert!(pushed["stale"].as_array().unwrap().is_empty(), "{pushed}");
@@ -5473,8 +5287,7 @@ fn verify_does_not_count_a_link_another_issue_made_as_a_failure() {
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
-    // PROJ-143 has an edit of its own, so it is sent — and held to its file —
-    // before PROJ-150's link reaches it.
+    // This edit sends PROJ-143 before PROJ-150's link reaches it (ADR-0045).
     ws.json(&["label", "add", "release", "PROJ-143"]);
     ws.json(&["link", "PROJ-150", "is blocked by", "PROJ-143"]);
 
@@ -5499,7 +5312,7 @@ fn web_links_go_out_on_data_center_too() {
         .iter()
         .find(|c| c["path"] == "/issue/DC-77/remotelink")
         .expect("the web link was created");
-    // No title given: the server needs one, and the URL is what Jira uses.
+    // Jira needs a title, so the URL stands in for a missing one (SPEC-0013).
     assert_eq!(
         create["body"]["object"]["title"],
         "https://wiki.corp.example/x"
@@ -5585,18 +5398,14 @@ fn create_resolves_its_sprint_and_a_dry_run_leaves_nothing() {
         "{status}"
     );
 
-    // Staged for real, the file carries the sprint's name, not the number.
     let staged = ws.json(&["create", "--summary", "Ship 1.0.0", "--sprint", "17"]);
     assert_eq!(staged["staged"], true);
     let text = ws.read(staged["file"].as_str().unwrap());
     assert!(text.contains("sprint: TSK Sprint 17"), "{text}");
 
-    // A sprint nobody has is refused before anything is written.
     let err = ws.json_err(&["create", "--summary", "Nope", "--sprint", "99"], 2);
     assert!(err["message"].as_str().unwrap().contains("99"), "{err}");
 
-    // And one written into a file by hand is refused at plan time, not warned
-    // about while the issue goes to the backlog.
     let file = staged["file"].as_str().unwrap();
     ws.write(file, &ws.read(file).replace("TSK Sprint 17", "Sprint 99"));
     let refused = ws.json_code(&["push", "--dry-run"], 2);
@@ -5620,7 +5429,6 @@ fn a_dry_run_of_a_staging_command_leaves_the_files_as_they_were() {
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
-    // An edit already waiting in the file, which the dry run must not lose.
     let waiting = ws
         .read(ISSUE_FILE)
         .replace("summary: Fix login flow", "summary: Fix the login flow");
@@ -5713,7 +5521,6 @@ fn a_sprint_number_that_is_one_sprint_s_id_and_another_s_name_is_refused() {
     assert_eq!(by_id["sprint"]["name"], "TSK Спринт 15", "{by_id}");
     let by_name = ws.json(&["sprint", "add", "PROJ-150", "--sprint", "TSK Спринт 17"]);
     assert_eq!(by_name["sprint"]["id"], "19", "{by_name}");
-    // A number only one reading of finds is still taken.
     let one = ws.json(&["sprint", "add", "PROJ-143", "--sprint", "15"]);
     assert_eq!(one["sprint"]["id"], "17", "{one}");
 }
@@ -5728,8 +5535,6 @@ fn create_requires_a_summary() {
 
 #[test]
 fn the_create_form_is_refused_rather_than_skipped_when_it_cannot_be_shown() {
-    // `--interactive` asks for the form; `--no-input` forbids asking. Silently
-    // creating something from the defaults would be the wrong resolution.
     let ws = Ws::new();
     ws.init();
     let err = ws.json_err(&["create", "-i", "--summary", "Anything"], 7);
@@ -5758,7 +5563,6 @@ fn a_template_supplies_every_field_a_flag_did_not() {
     assert!(file.contains("- incident"), "{file}");
     assert!(file.contains("What happened"), "{file}");
 
-    // An explicit flag still wins over what the template says.
     let overridden = ws.json(&[
         "create",
         "--template",
@@ -5770,10 +5574,6 @@ fn a_template_supplies_every_field_a_flag_did_not() {
     ]);
     assert_eq!(overridden["type"], "Task");
 }
-
-// ---------------------------------------------------------------------------
-// Reports
-// ---------------------------------------------------------------------------
 
 /// The field report's chart — issues per sprint and type — took 75 searches
 /// and a `jq` loop. One command answers it, from the working copy offline or
@@ -5797,7 +5597,6 @@ fn report_issues_counts_a_matrix_from_the_files_or_the_server() {
     assert_eq!(rows[0]["value"], "Sprint 42", "{local}");
     assert_eq!(rows[0]["counts"]["Story"], 1);
     assert_eq!(rows[0]["total"], 1);
-    // An issue in no sprint is counted, under a name a chart can show.
     assert_eq!(rows[1]["value"], "(none)", "{local}");
     assert_eq!(rows[1]["total"], 2);
     assert_eq!(local["totals"]["Task"], 1);
@@ -5814,7 +5613,6 @@ fn report_issues_counts_a_matrix_from_the_files_or_the_server() {
     assert_eq!(remote["jql"], "project = PROJ");
     assert_eq!(remote["rows"], local["rows"], "{remote}");
 
-    // Markdown to paste into a page: header, alignment, a total row last.
     let md = ws
         .cmd(&["report", "issues", "--by", "sprint,type", "--format", "md"])
         .output()
@@ -5858,7 +5656,6 @@ fn report_time_totals_what_everyone_booked() {
     assert_eq!(report["entries"], 2);
     assert_eq!(report["skipped"], 0);
 
-    // Most time first: two and a half hours from Jane, one from the account.
     let people = report["people"].as_array().unwrap();
     assert_eq!(people.len(), 2, "{report}");
     assert_eq!(people[0]["name"], "Jane D");
@@ -5866,14 +5663,10 @@ fn report_time_totals_what_everyone_booked() {
     assert_eq!(people[1]["name"], "Ilya A");
     assert_eq!(people[1]["seconds"], 3600);
 
-    // And under each of them, where the time went.
     assert_eq!(people[0]["issues"][0]["key"], "PROJ-142");
     assert_eq!(people[0]["issues"][0]["summary"], "Fix login flow");
     assert_eq!(people[0]["issues"][0]["seconds"], 9000);
 
-    // A column per day of the window, and every entry in the column of the day
-    // it was booked on: Jane's two and a half hours on the 15th, the account's
-    // hour on the 16th.
     let dates = report["dates"].as_array().unwrap();
     assert_eq!(dates.len(), 3650);
     let column = |day: &str| {
@@ -5893,7 +5686,6 @@ fn report_time_totals_what_everyone_booked() {
     assert_eq!(by_day(&people[0])[column("2026-08-15")], 9000);
     assert_eq!(by_day(&people[1])[column("2026-08-16")], 3600);
     assert_eq!(by_day(&people[0]), by_day(&people[0]["issues"][0]));
-    // The column totals are the same figures, added up the other way.
     assert_eq!(by_day(&report).iter().sum::<u64>(), 9000 + 3600);
 }
 
@@ -5934,7 +5726,6 @@ fn report_time_counts_only_the_days_asked_for() {
     assert_eq!(seconds(&after) - before, 2700, "{after}");
     assert_eq!(after["days"], 1);
 
-    // A window has to have days in it.
     let out = ws.cmd(&["report", "time", "--days", "0"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -5990,7 +5781,6 @@ fn report_time_draws_the_parent_level_table_for_a_window_of_dates() {
         });
     });
     ws.json(&["pull"]);
-    // Staged on the sub-task, so it is the account's and rolls up into PROJ-142.
     ws.json(&[
         "logwork",
         "PROJ-143",
@@ -6043,7 +5833,6 @@ fn report_time_draws_the_parent_level_table_for_a_window_of_dates() {
     assert_eq!(top["type"], "Story");
     assert_eq!(top["rolled_up"], serde_json::json!(["PROJ-143"]));
 
-    // Without the rollup the sub-task is its own row, saying where it hangs.
     let flat = ws.json(&[
         "report",
         "time",
@@ -6060,7 +5849,6 @@ fn report_time_draws_the_parent_level_table_for_a_window_of_dates() {
         .unwrap_or_else(|| panic!("{flat}"));
     assert_eq!(sub["parent"], "PROJ-142");
 
-    // Dates the wrong way round are a usage error, naming both.
     let err = ws.json_err(
         &[
             "report",
@@ -6078,10 +5866,6 @@ fn report_time_draws_the_parent_level_table_for_a_window_of_dates() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Attachments [M3.3]
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_large_attachment_becomes_a_stub_until_asked_for() {
     let ws = Ws::new();
@@ -6095,7 +5879,6 @@ fn a_large_attachment_becomes_a_stub_until_asked_for() {
     assert!(stub.is_file(), "a 2.1 MiB file must not download eagerly");
     assert!(!folder.join(name).exists());
 
-    // The stub says what the file is, so the folder still tells the truth.
     let meta: Value = serde_json::from_str(&std::fs::read_to_string(&stub).unwrap()).unwrap();
     assert_eq!(meta["filename"], name);
     assert_eq!(meta["size"], 2_200_000u64);
@@ -6147,8 +5930,6 @@ fn attachments_pull_honours_max_size() {
 
 #[test]
 fn a_small_attachment_is_downloaded_eagerly_on_pull() {
-    // Data Center's fixture attachment is small enough for the default
-    // threshold, so it arrives without being asked for.
     let ws = Ws::of(Deployment::DataCenter);
     ws.init();
     ws.json(&["pull"]);
@@ -6182,8 +5963,6 @@ fn an_attachment_deleted_in_jira_is_not_uploaded_back() {
     assert!(folder.join("ldap-audit.log").is_file());
 
     ws.mutate_remote("DC-77", |i| i["fields"]["attachment"] = json!([]));
-    // A fetch alone touches no file, so between it and the pull the copy is
-    // still there, and still not the user's.
     ws.json(&["fetch"]);
     assert!(!plans_an_upload(&ws), "planned between fetch and pull");
 
@@ -6259,10 +6038,6 @@ fn an_uploaded_file_deleted_in_jira_is_not_uploaded_again() {
         .exists());
     assert!(!plans_an_upload(&ws));
 }
-
-// ---------------------------------------------------------------------------
-// Attachless mode [M8]
-// ---------------------------------------------------------------------------
 
 impl Ws {
     /// A workspace set up with `init --attachless`, not yet pulled.
@@ -6345,7 +6120,6 @@ fn an_attachless_pull_fetches_nothing_and_writes_no_folder() {
         );
         assert!(!ws.attachment_folder().exists(), "{deployment:?}");
         assert!(stubs_under(ws.path()).is_empty(), "{deployment:?}");
-        // The issue still says what it has.
         let text = ws.read(ws.issue_file());
         let section = &text[text.find("## Attachments").unwrap()..];
         assert!(
@@ -6381,7 +6155,6 @@ fn the_mode_does_not_change_the_issue_files() {
     assert!(!a.is_empty());
     assert_eq!(a.len(), b.len());
     for ((name, left), (_, right)) in a.iter().zip(&b) {
-        // The fetch stamp differs by when each pull ran, and nothing else may.
         let strip = |t: &str| {
             t.lines()
                 .filter(|l| !l.trim_start().starts_with("fetched_at"))
@@ -6408,7 +6181,6 @@ fn the_mode_does_not_change_the_issue_files() {
 fn attachments_list_says_offline_what_a_stub_said() {
     let ws = Ws::attachless(Deployment::Cloud);
     ws.json(&["pull"]);
-    // No server at all: the list is answered from the workspace.
     std::fs::remove_dir_all(&ws.fixtures).unwrap();
 
     let listed = ws.json(&["attachments", "list", "PROJ-142"]);
@@ -6522,7 +6294,6 @@ fn an_attachless_workspace_uploads_as_any_other() {
             );
         }
 
-        // The server moves on; the next pull still writes no stub.
         ws.mutate_remote(key, |i| i["fields"]["labels"] = json!(["moved"]));
         ws.json(&["pull"]);
         assert!(stubs_under(ws.path()).is_empty(), "{deployment:?}");
@@ -6591,12 +6362,10 @@ fn prune_frees_only_what_the_server_certainly_has() {
     ws.json(&["attachments", "pull", "PROJ-142"]);
     let original = std::fs::read(folder.join(name)).unwrap();
 
-    // Uploaded, then edited: the server has other bytes.
     let source = ws.path().join("evidence.txt");
     std::fs::write(&source, b"captured during the incident").unwrap();
     ws.json(&["attach", "PROJ-142", source.to_str().unwrap(), "--push"]);
     std::fs::write(folder.join("evidence.txt"), b"edited since").unwrap();
-    // Staged, not pushed: the folder holds its only copy.
     std::fs::write(folder.join("staged.txt"), b"not sent yet").unwrap();
 
     ws.json_err(&["attachments", "prune"], 2);
@@ -6628,7 +6397,6 @@ fn prune_frees_only_what_the_server_certainly_has() {
     assert!(reasons.contains(&("evidence.txt".into(), "changed locally".into())));
     assert!(reasons.contains(&("staged.txt".into(), "staged".into())));
     assert!(!folder.join(name).exists());
-    // Lazy: the folder goes on saying what the issue has.
     assert!(folder.join(format!("{name}.jiredstub")).is_file());
     assert!(folder.join("evidence.txt").is_file() && folder.join("staged.txt").is_file());
 
@@ -6705,7 +6473,6 @@ fn a_staged_attachment_makes_the_issue_dirty() {
     std::fs::write(&source, b"evidence").unwrap();
     ws.json(&["attach", "PROJ-142", source.to_str().unwrap()]);
 
-    // The `.md` file is untouched, so only the folder scan can reveal this.
     let status = ws.json(&["status"]);
     let dirty = &status["dirty"][0];
     assert_eq!(dirty["key"], "PROJ-142");
@@ -6717,10 +6484,6 @@ fn a_staged_attachment_makes_the_issue_dirty() {
     ws.json(&["push"]);
     assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
 }
-
-// ---------------------------------------------------------------------------
-// Conflict resolution [M3.8]
-// ---------------------------------------------------------------------------
 
 /// Put the workspace into the state a conflicting pull leaves behind.
 fn conflicted(ws: &Ws) {
@@ -6760,7 +6523,6 @@ fn resolve_without_a_choice_refuses_rather_than_guessing() {
     let err = ws.json_err(&["resolve"], 7);
     assert_eq!(err["kind"], "missing_value");
     assert!(err["hint"].as_str().unwrap().contains("--ours"));
-    // Still stuck, deliberately.
     assert_eq!(
         ws.json(&["status"])["conflicts"].as_array().unwrap().len(),
         1
@@ -6777,8 +6539,6 @@ fn resolve_theirs_takes_the_server_value_and_clears_the_conflict() {
     let report = ws.json(&["resolve", "--theirs"]);
     assert_eq!(report["strategy"], "theirs");
     assert_eq!(report["resolved"][0], "PROJ-142");
-    // Settled, so not a conflict: the pull it ran says what it decided rather
-    // than listing the issue as still standing.
     assert!(
         report["pull"]["conflicts"].as_array().unwrap().is_empty(),
         "{report}"
@@ -6803,7 +6563,6 @@ fn resolve_ours_keeps_the_local_value_and_leaves_it_to_push() {
     assert!(ws.read("PROJ-0142. Ours.md").contains("summary: Ours"));
     let status = ws.json(&["status"]);
     assert!(status["conflicts"].as_array().unwrap().is_empty());
-    // Keeping the local value means there is something to send.
     assert_eq!(status["dirty"][0]["key"], "PROJ-142");
     assert!(status["dirty"][0]["fields"]
         .as_array()
@@ -6845,7 +6604,6 @@ fn resolve_theirs_after_a_merging_pull_takes_the_server_side() {
     ws.json(&["pull"]);
     merged_with_markers(&ws);
 
-    // What there is to decide between is on the record.
     let listed = ws.json(&["resolve", "--list"]);
     let summary = listed["conflicts"]
         .as_array()
@@ -6901,7 +6659,6 @@ fn resolve_done_refuses_a_file_that_still_has_markers() {
     ws.init();
     ws.json(&["pull"]);
 
-    // Conflict in the body so `--strategy merge` writes markers.
     let text = ws
         .read(ISSUE_FILE)
         .replace("Steps to reproduce are below.", "Our steps.");
@@ -6919,12 +6676,10 @@ fn resolve_done_refuses_a_file_that_still_has_markers() {
     assert_eq!(out.status.code(), Some(5));
     assert!(ws.read(ISSUE_FILE).contains("<<<<<<< LOCAL"));
 
-    // Pushing markers into the issue would be worse than the conflict.
     let err = ws.json_err(&["resolve", "--done"], 5);
     assert_eq!(err["kind"], "conflict");
     assert!(err["hint"].as_str().unwrap().contains("<<<<<<<"));
 
-    // Edit them out by hand, then accept.
     let cleaned: String = ws
         .read(ISSUE_FILE)
         .lines()
@@ -6942,10 +6697,6 @@ fn resolve_done_refuses_a_file_that_still_has_markers() {
         .is_empty());
 }
 
-// ---------------------------------------------------------------------------
-// History and housekeeping [M3.7, M3.9]
-// ---------------------------------------------------------------------------
-
 #[test]
 fn log_shows_the_changelog_newest_first_and_caches_it() {
     let ws = Ws::new();
@@ -6954,8 +6705,6 @@ fn log_shows_the_changelog_newest_first_and_caches_it() {
 
     let report = ws.json(&["log", "PROJ-142"]);
     let entries = report["entries"].as_array().unwrap();
-    // Two changelog entries, one comment and two worklogs: the log is the
-    // issue's history, and Jira's changelog is only part of that.
     assert_eq!(entries.len(), 5);
     assert_eq!(entries[0]["id"], "70002", "newest first");
     assert_eq!(entries[0]["kind"], "change");
@@ -6964,7 +6713,6 @@ fn log_shows_the_changelog_newest_first_and_caches_it() {
     assert_eq!(changes.len(), 2);
     assert_eq!(changes[1]["items"][0]["from"], "To Do");
 
-    // Cached, so a second run needs no server at all.
     let out = ws
         .cmd(&["log", "PROJ-142", "--json"])
         .env_remove("JIRED_FIXTURES")
@@ -7001,16 +6749,11 @@ fn colour_is_on_by_default_and_can_be_turned_off_either_way() {
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
 
-    // `always` because the test's stdout is a pipe, where `auto` correctly
-    // stays plain — that is the default doing its job, not colour being off.
     assert!(
         printed(&["log", "--color", "always"], false).contains('\u{1b}'),
         "colour was asked for and not delivered"
     );
 
-    // Asking for colour outright beats the environment saying no: `NO_COLOR`
-    // is how someone states a preference once, not a veto over the flag they
-    // just typed.
     assert!(
         printed(&["log", "--color", "always"], true).contains('\u{1b}'),
         "an explicit --color always should outrank NO_COLOR"
@@ -7019,7 +6762,7 @@ fn colour_is_on_by_default_and_can_be_turned_off_either_way() {
     for args in [
         vec!["log", "--no-color"],
         vec!["log", "--color", "never"],
-        vec!["log"], // a pipe, where auto means plain
+        vec!["log"],
     ] {
         let text = printed(&args, false);
         assert!(
@@ -7105,7 +6848,6 @@ fn search_rows_carry_type_parent_sprint_and_versions() {
         "PROJ-142\nPROJ-143\nPROJ-150\n"
     );
 
-    // Fewer than were asked for is said, with the total the server reported.
     let two = ws.json(&["search", "project = PROJ", "--limit", "2"]);
     assert_eq!(two["issues"].as_array().unwrap().len(), 2);
     assert_eq!(two["total"], 3);
@@ -7124,7 +6866,6 @@ fn a_status_is_coloured_by_its_category() {
         .output()
         .expect("run");
     let text = String::from_utf8_lossy(&out.stdout);
-    // In Progress is `indeterminate` (yellow); To Do is `new` (dim).
     assert!(text.contains("\u{1b}[33mIn Progress"), "{text}");
     assert!(text.contains("\u{1b}[2mTo Do"), "{text}");
 }
@@ -7135,7 +6876,7 @@ fn a_status_is_coloured_by_its_category() {
 /// that is the 16th at 21:03, and from New York the 16th at 08:03 — but the
 /// JSON says the same thing from either chair, because agents and issue files
 /// need one instant rather than one per machine.
-// Windows takes its zone from the system, not from `TZ`.
+// Windows takes its zone from the system, not from `TZ` (SPEC-0014).
 #[cfg(not(windows))]
 #[test]
 fn printed_times_follow_the_readers_timezone_and_json_does_not() {
@@ -7153,14 +6894,9 @@ fn printed_times_follow_the_readers_timezone_and_json_does_not() {
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
 
-    // The fixture's history is months old, so every heading carries its date;
-    // the year is this one, which the reader knows, so it is not printed. Ilya
-    // touched the issue twice that day, so the heading spans both — one date,
-    // two clock readings, and it is the readings that move with the chair.
     assert!(printed("Asia/Tokyo").contains("08-16 18:05–21:03"));
     assert!(printed("America/New_York").contains("08-16 05:05–08:03"));
     assert!(printed("UTC").contains("08-16 09:05–12:03"));
-    // The zone marker goes with the zone: what is left is the reader's clock.
     assert!(!printed("Asia/Tokyo").contains('Z'));
 
     for zone in ["Asia/Tokyo", "America/New_York", "UTC"] {
@@ -7180,7 +6916,7 @@ fn printed_times_follow_the_readers_timezone_and_json_does_not() {
 /// A start time with no zone means the one the reader was just shown; one that
 /// names its zone is kept in the words it was written in. Either way what
 /// reaches Jira is the same instant.
-// Windows takes its zone from the system, not from `TZ`.
+// Windows takes its zone from the system, not from `TZ` (SPEC-0014).
 #[cfg(not(windows))]
 #[test]
 fn a_worklog_start_time_is_read_in_the_readers_timezone() {
@@ -7206,7 +6942,6 @@ fn a_worklog_start_time_is_read_in_the_readers_timezone() {
         "read in the reader's zone, and written down with it spelled out"
     );
 
-    // 09:00 in Tokyo is midnight UTC, which is what the server is told.
     let push = ws.json(&["push", "--dry-run"]);
     let sent = push.to_string();
     assert!(
@@ -7234,8 +6969,6 @@ fn log_with_no_issue_covers_the_whole_workspace() {
     assert_eq!(entries[0]["summary"], "Fix login flow", "what the key is");
     assert_eq!(entries.last().unwrap()["id"], "70001", "oldest last");
 
-    // The kinds are told apart, and each carries what it is: a change has the
-    // fields it touched, a comment and a worklog have their text.
     let kinds: Vec<&str> = entries
         .iter()
         .map(|e| e["kind"].as_str().unwrap())
@@ -7247,7 +6980,6 @@ fn log_with_no_issue_covers_the_whole_workspace() {
     let worklog = entries.iter().find(|e| e["kind"] == "worklog").unwrap();
     assert!(worklog["time_spent"].is_string());
 
-    // The narrow form still works, and still says which issue it read.
     let one = ws.json(&["log", "PROJ-142"]);
     assert_eq!(one["scope"], "issue");
     assert_eq!(one["key"], "PROJ-142");
@@ -7299,7 +7031,6 @@ fn log_field_is_a_flat_history_of_the_fields_named() {
     assert_eq!(change["author"], "Jane D");
     assert_eq!(change["created"], "2026-08-14T09:00:00Z");
 
-    // Several fields, newest first; reversed on request.
     let two = ws.json(&["log", "--field", "STATUS,priority"]);
     assert_eq!(two["scope"], "workspace");
     let fields: Vec<&str> = two["changes"]
@@ -7319,7 +7050,6 @@ fn log_field_is_a_flat_history_of_the_fields_named() {
     ]);
     assert_eq!(reversed["changes"][0]["field"], "status");
 
-    // One line per change on a terminal or off one.
     let out = ws
         .cmd(&["log", "PROJ-142", "--field", "status", "--color", "never"])
         .output()
@@ -7330,7 +7060,6 @@ fn log_field_is_a_flat_history_of_the_fields_named() {
     assert!(line.contains("Jane D"), "{text}");
     assert!(line.contains("status: To Do → In Progress"), "{text}");
 
-    // A field nobody changed is an answer, not an error.
     let none = ws.json(&["log", "PROJ-142", "--field", "Fix Version"]);
     assert_eq!(none["total"], 0);
 }
@@ -7365,8 +7094,6 @@ fn log_takes_a_span_as_a_limit() {
     assert_eq!(entries.len(), 5);
     assert_eq!(entries[0]["id"], "70002", "newest first, as ever");
 
-    // History exists, it is just older than the window — the difference is
-    // said out loud rather than read as an empty changelog.
     let out = ws
         .cmd(&["log", "PROJ-142", "--limit", "1d"])
         .output()
@@ -7407,13 +7134,11 @@ fn log_diffs_a_text_field_and_leaves_short_changes_alone() {
         !printed.contains("1. Log in\n2. Log out\n3. Log in again → "),
         "the arrow row must not be used for prose:\n{printed}"
     );
-    // The short changes in the same entry are untouched.
     assert!(
         printed.contains("Medium → High") && printed.contains("To Do → In Progress"),
         "a status or a priority still reads as one line:\n{printed}"
     );
 
-    // The JSON is the record: it keeps both texts whole, diffed by nobody.
     let report = ws.json(&["log", "PROJ-142"]);
     let items = report["entries"][0]["items"].as_array().unwrap();
     let description = items.iter().find(|i| i["field"] == "description").unwrap();
@@ -7476,7 +7201,6 @@ fn log_merges_comments_and_worklogs_into_the_timeline() {
         printed.contains("+worklog: 2h 30m — Chased the redirect loop."),
         "so is time booked, with the note it was booked with:\n{printed}"
     );
-    // Ordered against the field changes rather than listed after them.
     let comment = printed.find("+comment:").expect("a comment");
     let status = printed.find("status: To Do").expect("the status change");
     let priority = printed
@@ -7501,9 +7225,6 @@ fn log_entries_are_separated_by_a_blank_line_and_nothing_else_is() {
     let printed = String::from_utf8_lossy(&out.stdout);
     let lines: Vec<&str> = printed.lines().collect();
 
-    // The fixture's five events are two people's, so two blocks and one gap —
-    // and the description diff carries a blank line of its own, which must not
-    // read as a second.
     assert_eq!(
         lines.iter().filter(|l| l.trim().is_empty()).count(),
         1,
@@ -7542,15 +7263,12 @@ fn log_gives_one_hand_on_one_issue_a_single_heading() {
         .unwrap();
     let printed = String::from_utf8_lossy(&out.stdout);
 
-    // Ilya's change and worklog are hours apart on one day, so the date is
-    // printed once and the clock twice; the time column pads the shorter
-    // heading out to the longer, which is why the row is matched in pieces.
+    // The time column pads short headings, so the row is matched in pieces (ADR-0048).
     assert!(
         printed.contains("08-16 09:05–12:03")
             && printed.contains("PROJ-142  Fix login flow  (Ilya A)"),
         "one heading over the pair, spanning both:\n{printed}"
     );
-    // Jane's three run over two days, and both ends carry their date.
     assert!(
         printed.contains("08-14 09:00–08-15 11:30  PROJ-142  Fix login flow  (Jane D)"),
         "a block that is not one afternoon must not read as one:\n{printed}"
@@ -7560,7 +7278,6 @@ fn log_gives_one_hand_on_one_issue_a_single_heading() {
         2,
         "five events, two hands, two headings:\n{printed}"
     );
-    // The events themselves are all still there, in the order they happened.
     let order = [
         "priority: Medium",
         "+worklog: 1h",
@@ -7575,7 +7292,6 @@ fn log_gives_one_hand_on_one_issue_a_single_heading() {
         cursor += found;
     }
 
-    // Grouping is a rendering; the record stays one document per event.
     let report = ws.json(&["log", "PROJ-142"]);
     assert_eq!(report["entries"].as_array().unwrap().len(), 5);
 }
@@ -7630,7 +7346,6 @@ fn clean_removes_a_file_whose_issue_left_the_server() {
     ws.init();
     ws.json(&["pull"]);
 
-    // Drop the issue from the fixture "server" entirely.
     let path = ws.fixtures.join("issues.json");
     let mut issues: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     issues
@@ -7675,7 +7390,6 @@ fn clean_keeps_an_orphan_that_still_holds_unpushed_edits() {
     std::fs::write(&path, serde_json::to_string_pretty(&issues).unwrap()).unwrap();
     ws.json(&["fetch", "--full"]);
 
-    // Deleting it would lose work the server has never seen.
     let out = ws.cmd(&["clean", "--yes", "--json"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -7683,7 +7397,6 @@ fn clean_keeps_an_orphan_that_still_holds_unpushed_edits() {
     assert_eq!(report["kept"][0]["dirty"], true);
     assert!(ws.path().join(orphan).is_file());
 
-    // --force says "yes, I mean it".
     let report = ws.json(&["clean", "--yes", "--force"]);
     assert_eq!(report["removed"][0]["key"], "PROJ-150");
     assert!(!ws.path().join(orphan).exists());
@@ -7698,10 +7411,6 @@ fn clean_leaves_a_healthy_workspace_alone() {
     assert!(report["removed"].as_array().unwrap().is_empty());
     assert!(ws.path().join(ISSUE_FILE).is_file());
 }
-
-// ---------------------------------------------------------------------------
-// reset
-// ---------------------------------------------------------------------------
 
 /// The whole point: an edited file goes back to exactly what the last pull
 /// wrote, and the workspace has nothing left to send.
@@ -7721,8 +7430,7 @@ fn reset_puts_an_edited_file_back_and_leaves_the_workspace_clean() {
             "Steps to reproduce are below.",
             "Steps to reproduce are below. And a line nobody asked for.",
         );
-    // The summary drives the file name, so `jired edit` renames on save; doing
-    // it here too is what makes reset put the name back as well as the content.
+    // `jired edit` renames on save; done here so reset must restore the name (ADR-0046).
     let renamed = "PROJ-0142. Fix login flow properly.md";
     ws.write(renamed, &edited);
     std::fs::remove_file(ws.path().join(ISSUE_FILE)).unwrap();
@@ -7830,8 +7538,7 @@ fn reset_clears_the_conflict_the_dropped_edit_caused() {
     let status = ws.json(&["status"]);
     assert!(status["conflicts"].as_array().unwrap().is_empty());
     assert!(status["dirty"].as_array().unwrap().is_empty());
-    // The server moved on while this was going round, so the issue is behind —
-    // which is a pull's business, not a reset's.
+    // The server moved on: being behind is a pull's business, not a reset's (ADR-0046).
     assert_eq!(status["behind"][0], "PROJ-142");
 }
 
@@ -7990,10 +7697,6 @@ fn reset_on_a_clean_workspace_says_so_and_does_nothing() {
     assert!(ws.path().join(ISSUE_FILE).is_file());
 }
 
-// ---------------------------------------------------------------------------
-// edit [M4.7]
-// ---------------------------------------------------------------------------
-
 /// The form needs a terminal. Without one the command has to say so rather
 /// than half-work, because there is no flags-only path to fall back to.
 #[test]
@@ -8049,8 +7752,7 @@ fn an_issue_is_found_by_key_in_any_case_or_by_its_file_name() {
     let file = created["file"].as_str().unwrap().to_string();
     assert!(key.starts_with("NEW-"), "{key}");
 
-    // `edit` resolves each spelling before deciding it needs a terminal, so the
-    // key it reports back is the proof the lookup worked.
+    // `edit` finds the issue before it needs a terminal, so exit 7 proves it (ADR-0047).
     for spelling in [
         key.clone(),
         key.to_uppercase(),
@@ -8064,7 +7766,6 @@ fn an_issue_is_found_by_key_in_any_case_or_by_its_file_name() {
         );
     }
 
-    // And the commands that stage a single change resolve them the same way.
     let commented = ws.json(&["comment", &key.to_uppercase(), "-m", "works"]);
     assert_eq!(commented["key"], key);
 }
@@ -8086,10 +7787,6 @@ fn a_story_point_change_is_pushed_to_the_instances_own_field() {
     let body = &dry["results"][0]["ops"][0]["request"]["body"]["fields"];
     assert_eq!(body["customfield_10016"], 8.0, "{body}");
 }
-
-// ---------------------------------------------------------------------------
-// open [M3.7]
-// ---------------------------------------------------------------------------
 
 /// The URL is built from the stored server and the key, however the key was
 /// spelled; nothing is launched when the answer is going into a pipeline.
@@ -8119,10 +7816,6 @@ fn open_with_nothing_named_and_no_terminal_says_to_name_one() {
     assert_eq!(err["kind"], "missing_value");
     assert!(err["hint"].as_str().unwrap().contains("PROJ-142"), "{err}");
 }
-
-// ---------------------------------------------------------------------------
-// Sprints
-// ---------------------------------------------------------------------------
 
 /// The Sprint field is read-only on most instances, so a move is a board call
 /// rather than a field update.
@@ -8193,8 +7886,6 @@ fn an_issue_in_several_sprints_keeps_all_of_them() {
     let text = ws.read(ISSUE_FILE);
     assert!(text.contains("sprint:\n- Sprint 41\n- Sprint 42"), "{text}");
 
-    // Both folders exist once closed sprints are asked for; only the open one
-    // before that.
     assert!(ws.path().join("sprints/Sprint 42").is_dir());
     assert!(!ws.path().join("sprints/Sprint 41").exists());
     ws.json(&["config", "set", "sprints.include_closed", "true"]);
@@ -8207,7 +7898,6 @@ fn an_issue_in_several_sprints_keeps_all_of_them() {
         "a rolled-over issue belongs in the sprint it came from too"
     );
 
-    // Moving it on acts on the last sprint, which is where it is now.
     let text = text.replace(
         "sprint:\n- Sprint 41\n- Sprint 42",
         "sprint:\n- Sprint 41\n- Sprint 42\n- Sprint 43",
@@ -8296,8 +7986,6 @@ fn a_sub_task_cannot_be_moved_into_a_sprint_of_its_own() {
         &text.replace("type: Sub-task", "type: Sub-task\nsprint: Sprint 43"),
     );
 
-    // The dry run is where this has to show: a clean green plan is what made
-    // the push worth trusting.
     for args in [&["push", "--dry-run"][..], &["push", "--yes"][..]] {
         let report = ws.json_code(args, 2);
         let result = &report["results"][0];
@@ -8314,8 +8002,6 @@ fn a_sub_task_cannot_be_moved_into_a_sprint_of_its_own() {
         assert!(result["ops"].as_array().unwrap().is_empty(), "{report}");
     }
 
-    // Nothing was sent and nothing was overwritten: the edit is where the user
-    // left it, and `status` still says so.
     assert!(ws.read(SUB_TASK).contains("sprint: Sprint 43"));
     assert_eq!(ws.json(&["status"])["dirty"][0]["key"], "PROJ-143");
 }
@@ -8339,8 +8025,6 @@ fn a_sub_task_moves_to_another_parent_on_data_center() {
     assert!(text.contains("parent: DC-77"), "{text}");
     ws.write(DC_SUB_TASK, &text.replace("parent: DC-77", "parent: DC-78"));
 
-    // The dry run names the wizard, not `PUT /issue`: the whole point is that
-    // the call jired would otherwise make is the one that does nothing.
     let planned = ws.json(&["push", "--dry-run"]);
     let op = &planned["results"][0]["ops"][0];
     assert_eq!(op["kind"], "move_parent", "{planned}");
@@ -8363,8 +8047,6 @@ fn a_sub_task_moves_to_another_parent_on_data_center() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    // The parent left the field payload: sending it there is the silence this
-    // whole path exists to avoid.
     let calls: Vec<Value> = std::fs::read_to_string(&journal)
         .unwrap()
         .lines()
@@ -8384,8 +8066,6 @@ fn a_sub_task_moves_to_another_parent_on_data_center() {
         "no PUT carried the parent: {calls:?}"
     );
 
-    // And the file now reads back from the server, which is what a push that
-    // worked looks like.
     assert!(ws.read(DC_SUB_TASK).contains("parent: DC-78"));
     assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
 }
@@ -8417,7 +8097,6 @@ fn a_pushed_sub_task_is_listed_under_its_parent_at_once() {
             "{:?}: {after}",
             ws.deployment
         );
-        // What was listed before is still listed, in the same place.
         let listed = |text: &str| -> Vec<String> {
             text.split("## Children")
                 .nth(1)
@@ -8430,8 +8109,6 @@ fn a_pushed_sub_task_is_listed_under_its_parent_at_once() {
         };
         assert_eq!(listed(&after)[..listed(&before).len()], listed(&before)[..]);
 
-        // Rewritten as a sync, not as an edit: nothing to push, nothing to
-        // pull, and the next pull leaves the file alone.
         let status = ws.json(&["status"]);
         assert!(status["dirty"].as_array().unwrap().is_empty(), "{status}");
         assert!(status["behind"].as_array().unwrap().is_empty(), "{status}");
@@ -8596,7 +8273,6 @@ fn a_sub_task_cannot_lose_its_parent_or_change_project() {
         "{report}"
     );
 
-    // Nothing was sent and nothing was rewritten, either time.
     assert!(ws.read(DC_SUB_TASK).contains("parent: OPS-12"));
 }
 
@@ -8617,13 +8293,10 @@ fn parent_stages_a_move_and_pushes_it() {
     assert!(ws.read(DC_SUB_TASK).contains("parent: DC-78"));
     assert_eq!(ws.json(&["status"])["dirty"][0]["key"], "DC-79");
 
-    // Staging the move it is already staged for changes nothing rather than
-    // giving `push` an operation that does nothing.
     let again = ws.json(&["parent", "DC-79", "--to", "DC-78"]);
     assert_eq!(again["issues"][0]["changed"], false, "{again}");
     ws.json(&["push", "--yes"]);
 
-    // And back again, sent in the one command this time.
     let pushed = ws.json(&["parent", "DC-79", "--to", "DC-77", "--push"]);
     assert_eq!(pushed["push"]["summary"]["ok"], 1, "{pushed}");
     assert_eq!(
@@ -8657,7 +8330,7 @@ fn parent_refuses_an_issue_as_its_own_parent() {
 /// makes a green plan worth trusting.
 #[test]
 fn a_move_needing_a_web_page_is_refused_under_a_token_that_cannot_open_one() {
-    let ws = Ws::of(Deployment::DataCenter); // a PAT, which is init's default here
+    let ws = Ws::of(Deployment::DataCenter);
     ws.init();
     ws.json(&["pull"]);
 
@@ -8676,8 +8349,6 @@ fn a_move_needing_a_web_page_is_refused_under_a_token_that_cannot_open_one() {
             result["hint"].as_str().unwrap().contains("--auth basic"),
             "the way out is named: {report}"
         );
-        // Nothing was planned, so nothing was sent — least of all the `PUT`
-        // that Jira would have accepted and ignored.
         assert!(result["ops"].as_array().unwrap().is_empty(), "{report}");
     }
 
@@ -8702,13 +8373,11 @@ fn parent_warns_when_the_credential_cannot_reach_the_wizard() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("DC-79"), "{stderr}");
     assert!(stderr.contains("web page"), "{stderr}");
-    // The way out goes where every other hint goes.
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("--auth basic"), "{stdout}");
     assert!(ws.read(DC_SUB_TASK).contains("parent: DC-78"));
 
-    // A standard issue's parent is an ordinary field update, which the same
-    // token sends: warning about that one would only teach people to ignore it.
+    // This parent is an ordinary field update, so a warning would be noise (ADR-0047).
     let out = ws
         .cmd(&["parent", "DC-78", "--to", "DC-77"])
         .output()
@@ -8753,14 +8422,12 @@ fn a_change_the_server_accepts_and_ignores_fails_the_push() {
     for op in result["ops"].as_array().unwrap() {
         assert_eq!(op["status"], "failed", "{report}");
         assert!(op["error"].is_string(), "{report}");
-        // What was sent, which a real push used to drop on the floor.
         assert!(op["request"]["path"].is_string(), "{report}");
     }
     let errors = result["ops"].to_string();
     assert!(errors.contains("the parent is still unset"), "{errors}");
     assert!(errors.contains("still in Sprint 42"), "{errors}");
 
-    // The point of all of it: the edit survived and base did not advance.
     let after = ws.read(ISSUE_FILE);
     assert!(after.contains("sprint: Sprint 43"), "{after}");
     assert!(after.contains("parent: PROJ-150"), "{after}");
@@ -8781,7 +8448,6 @@ fn a_swallowed_follow_up_to_a_create_fails_the_issue_and_keeps_the_edit() {
         serde_json::json!(["POST /rest/agile/1.0/sprint/43/issue"]),
     );
     ws.init();
-    // The board move needs the sprint cache to resolve the name to an id.
     ws.json(&["pull"]);
     ws.json(&[
         "create",
@@ -8812,8 +8478,6 @@ fn a_swallowed_follow_up_to_a_create_fails_the_issue_and_keeps_the_edit() {
         "{report}"
     );
 
-    // Renamed to its real key, with the sprint it was not moved into still
-    // written in it — an edit to an issue that exists, which `status` sees.
     let number = new_key.rsplit('-').next().unwrap();
     let file = format!("PROJ-{number:0>4}. Audit the SSO config.md");
     assert!(
@@ -8843,8 +8507,6 @@ fn a_swallowed_follow_up_to_a_create_fails_the_issue_and_keeps_the_edit() {
         "{status}"
     );
 
-    // And `--resume` takes it up as the update it now is, rather than as a
-    // second create.
     let dry = ws.json(&["push", "--resume", "--dry-run"]);
     let kinds: Vec<&str> = dry["results"][0]["ops"]
         .as_array()
@@ -8879,12 +8541,10 @@ fn creating_a_sprint_puts_it_on_the_board() {
     assert_eq!(out["schema"], "jired/sprint-create/1");
     assert_eq!(out["dry_run"], false);
     assert_eq!(out["sprint"]["name"], "Sprint 44");
-    // Jira decides the state, and a sprint nobody has started yet is future.
     assert_eq!(out["sprint"]["state"], "future");
     assert_eq!(out["sprint"]["board_id"], "12");
     assert_eq!(out["board"]["name"], "Platform Board");
     assert_eq!(out["request"]["path"], "/rest/agile/1.0/sprint");
-    // The board id goes out as a number, which is what the agile API wants.
     assert_eq!(out["request"]["body"]["originBoardId"], 12);
     assert_eq!(out["request"]["body"]["startDate"], "2026-09-01T09:00:00Z");
     assert_eq!(out["request"]["body"]["goal"], "Ship SSO.");
@@ -8909,7 +8569,6 @@ fn a_project_with_one_board_needs_no_board_flag() {
     let out = ws.json(&["sprint", "create", "Hardening week"]);
     assert_eq!(out["board"]["id"], "12");
     assert_eq!(out["sprint"]["name"], "Hardening week");
-    // Neither date was given, so neither is sent: Jira takes both or neither.
     assert!(out["request"]["body"].get("startDate").is_none(), "{out}");
     assert_eq!(out["sprint"]["start_date"], Value::Null);
 }
@@ -8974,7 +8633,7 @@ fn the_values_a_sprint_cannot_do_without_are_checked_without_a_terminal() {
         .unwrap()
         .contains("`tuesday` is not a date"));
 
-    // Jira takes both dates or neither; an end on its own is silently dropped.
+    // Jira silently drops an end date sent without a start date (SPEC-0013).
     let err = ws.json_err(&["sprint", "create", "S", "--end", "2026-09-15"], 2);
     assert!(err["message"]
         .as_str()
@@ -9044,8 +8703,6 @@ fn sprint_add_stages_the_move_on_every_issue_named() {
     assert_eq!(out["sprint"]["id"], "43");
     assert_eq!(out["sprint"]["name"], "Sprint 43");
     assert_eq!(out["pushed"], false);
-    // Said in the document, where an agent reading --json looks: the moves
-    // are in the files and nothing has reached the server.
     assert_eq!(out["staged"], true);
     assert_eq!(out["next"], "jired push PROJ-142 PROJ-150");
     let keys: Vec<&str> = out["issues"]
@@ -9056,14 +8713,12 @@ fn sprint_add_stages_the_move_on_every_issue_named() {
         .collect();
     assert_eq!(keys, ["PROJ-142", "PROJ-150"]);
 
-    // The list is a history, so a move appends rather than overwrites.
     let text = ws.read(ISSUE_FILE);
     assert!(
         text.contains("sprint:\n- Sprint 42\n- Sprint 43"),
         "the sprint it came from is kept:\n{text}"
     );
 
-    // Staged, not sent — and `push` turns it into the board call.
     assert_eq!(ws.json(&["status"])["dirty"].as_array().unwrap().len(), 2);
     let dry = ws.json(&["push", "--dry-run"]);
     let op = &dry["results"][0]["ops"][0];
@@ -9082,7 +8737,6 @@ fn sprint_add_takes_a_name_or_an_id_and_refuses_neither() {
 
     let by_id = ws.json(&["sprint", "add", "PROJ-142", "--sprint", "43"]);
     assert_eq!(by_id["sprint"]["name"], "Sprint 43");
-    // Written in the board's own spelling, not the one that was typed.
     let lower = ws.json(&["sprint", "add", "PROJ-150", "--sprint", "sprint 43"]);
     assert_eq!(lower["sprint"]["name"], "Sprint 43");
     assert!(ws
@@ -9151,10 +8805,8 @@ fn a_sprint_can_be_created_and_seeded_in_one_go() {
     assert_eq!(out["push"]["results"][0]["ok"], true);
     assert_eq!(out["push"]["results"][0]["ops"][0]["kind"], "move_sprint");
     assert_eq!(out["push"]["results"][0]["ops"][0]["status"], "done");
-    // The push wrote the server's answer back, which is the new sprint alone.
     assert!(ws.read(ISSUE_FILE).contains("sprint: Sprint 44"));
 
-    // The issues really are on the new sprint, not merely staged for it.
     let id = out["sprint"]["id"].as_str().unwrap().to_string();
     ws.json(&["pull"]);
     assert!(
@@ -9169,10 +8821,8 @@ fn a_sprint_can_be_created_and_seeded_in_one_go() {
 fn starting_a_sprint_sets_its_state_and_leaves_the_rest_alone() {
     let ws = Ws::new();
     ws.init();
-    // The sprint cache is what resolves a name to an id.
     ws.json(&["fetch"]);
 
-    // Sprint 42 is the one running; Jira allows one per board.
     ws.json(&["sprint", "close", "Sprint 42"]);
 
     let out = ws.json(&["sprint", "start", "Sprint 43", "--goal", "Ship SSO."]);
@@ -9181,8 +8831,7 @@ fn starting_a_sprint_sets_its_state_and_leaves_the_rest_alone() {
     assert_eq!(out["request"]["path"], "/rest/agile/1.0/sprint/43");
     assert_eq!(out["request"]["body"]["state"], "active");
     assert_eq!(out["request"]["body"]["goal"], "Ship SSO.");
-    // The dates were already on the sprint, so they are not resent: what is not
-    // sent is what the sprint keeps.
+    // What is not sent is what the sprint keeps, so dates are not resent (ADR-0050).
     assert!(out["request"]["body"].get("startDate").is_none(), "{out}");
     assert_eq!(out["sprint"]["state"], "active");
     assert_eq!(out["sprint"]["goal"], "Ship SSO.");
@@ -9205,10 +8854,8 @@ fn starting_a_sprint_sets_its_state_and_leaves_the_rest_alone() {
 fn a_sprint_jira_would_refuse_to_start_is_refused_here() {
     let ws = Ws::new();
     ws.init();
-    // The sprint cache is what resolves a name to an id.
     ws.json(&["fetch"]);
 
-    // One running sprint per board, and the one in the way is named.
     let err = ws.json_err(&["sprint", "start", "Sprint 43"], 2);
     assert!(
         err["message"]
@@ -9221,7 +8868,6 @@ fn a_sprint_jira_would_refuse_to_start_is_refused_here() {
 
     ws.json(&["sprint", "close", "Sprint 42"]);
 
-    // A sprint with no dates cannot be started, and the missing half is named.
     let made = ws.json(&["sprint", "create", "Hardening week"]);
     let id = made["sprint"]["id"].as_str().unwrap().to_string();
     let err = ws.json_err(&["sprint", "start", &id], 2);
@@ -9230,7 +8876,6 @@ fn a_sprint_jira_would_refuse_to_start_is_refused_here() {
         "{err}"
     );
 
-    // Passing the dates sets them and starts it in the one call.
     let out = ws.json(&[
         "sprint",
         "start",
@@ -9243,7 +8888,6 @@ fn a_sprint_jira_would_refuse_to_start_is_refused_here() {
     assert_eq!(out["request"]["body"]["startDate"], "2026-09-01T09:00:00Z");
     assert_eq!(out["sprint"]["state"], "active");
 
-    // And one that is already running says so rather than sending again.
     let err = ws.json_err(&["sprint", "start", &id], 2);
     assert!(err["message"].as_str().unwrap().contains("already running"));
     assert_eq!(err["details"]["sprint_id"], id);
@@ -9254,14 +8898,12 @@ fn a_sprint_jira_would_refuse_to_start_is_refused_here() {
 fn a_sprints_goal_and_dates_can_be_changed_after_it_is_made() {
     let ws = Ws::new();
     ws.init();
-    // The sprint cache is what resolves a name to an id.
     ws.json(&["fetch"]);
 
     let out = ws.json(&["sprint", "edit", "Sprint 43", "--goal", "Ship the fluids."]);
     assert_eq!(out["schema"], "jired/sprint-update/1");
     assert_eq!(out["request"]["path"], "/rest/agile/1.0/sprint/43");
     assert_eq!(out["request"]["body"]["goal"], "Ship the fluids.");
-    // A goal alone changes nothing else, because nothing else is sent.
     assert!(out["request"]["body"].get("state").is_none(), "{out}");
     assert_eq!(out["sprint"]["goal"], "Ship the fluids.");
     assert_eq!(
@@ -9269,7 +8911,6 @@ fn a_sprints_goal_and_dates_can_be_changed_after_it_is_made() {
         "editing does not start it"
     );
 
-    // An empty goal is how one is taken back off; `create` has no such reading.
     let cleared = ws.json(&["sprint", "edit", "43", "--goal", ""]);
     assert_eq!(cleared["request"]["body"]["goal"], "");
     assert_eq!(cleared["sprint"]["goal"], Value::Null);
@@ -9277,15 +8918,12 @@ fn a_sprints_goal_and_dates_can_be_changed_after_it_is_made() {
     let renamed = ws.json(&["sprint", "edit", "43", "--name", "Sprint 43a"]);
     assert_eq!(renamed["sprint"]["name"], "Sprint 43a");
 
-    // An empty name is refused where an empty goal is not: a sprint without a
-    // goal is an ordinary sprint, one without a name is nothing to point at.
     let err = ws.json_err(&["sprint", "edit", "43", "--name", ""], 2);
     assert!(err["message"]
         .as_str()
         .unwrap()
         .contains("cannot be renamed to nothing"));
 
-    // Nothing to change is a mistake about the command, made before any request.
     let err = ws.json_err(&["sprint", "edit", "43"], 7);
     assert_eq!(err["kind"], "missing_value");
     assert!(err["message"]
@@ -9293,7 +8931,6 @@ fn a_sprints_goal_and_dates_can_be_changed_after_it_is_made() {
         .unwrap()
         .contains("nothing to change"));
 
-    // The same date checks `create` makes, against what the sprint would have.
     let err = ws.json_err(&["sprint", "edit", "43", "--end", "2026-01-01"], 2);
     assert!(err["message"]
         .as_str()
@@ -9308,7 +8945,6 @@ fn closing_a_sprint_names_what_it_would_strand_and_can_carry_it_over() {
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
-    // Two issues in the running sprint, one of which gets finished.
     ws.json(&[
         "sprint",
         "add",
@@ -9320,8 +8956,6 @@ fn closing_a_sprint_names_what_it_would_strand_and_can_carry_it_over() {
     ws.json(&["transition", "PROJ-150", "--to", "Done", "--push"]);
     ws.json(&["pull"]);
 
-    // Without the flag: closed, and the unfinished issue named rather than
-    // quietly stranded.
     let seen = ws.json(&["sprint", "close", "Sprint 42", "--dry-run"]);
     assert_eq!(seen["schema"], "jired/sprint-close/1");
     assert_eq!(seen["dry_run"], true);
@@ -9340,7 +8974,6 @@ fn closing_a_sprint_names_what_it_would_strand_and_can_carry_it_over() {
     );
     assert_eq!(seen["request"]["path"], "/rest/agile/1.0/sprint/42");
     assert_eq!(seen["request"]["body"]["state"], "closed");
-    // A dry run sends nothing at all.
     assert_eq!(
         ws.json(&["sprints", "--board", "12"])["sprints"]
             .as_array()
@@ -9365,12 +8998,9 @@ fn closing_a_sprint_names_what_it_would_strand_and_can_carry_it_over() {
     assert_eq!(out["push"]["results"][0]["ops"][0]["kind"], "move_sprint");
     assert_eq!(out["push"]["results"][0]["ops"][0]["status"], "done");
 
-    // The carry-over is a real move, not a staged one: the file holds what the
-    // push wrote back, which is where the "server" now says the issue is.
     let text = ws.read(ISSUE_FILE);
     assert_eq!(out["issues"][0]["changed"], true);
     assert!(text.contains("sprint: Sprint 43"), "{text}");
-    // The finished one stayed where it was.
     assert!(ws
         .read("PROJ-0150. Rotate IdP certificate.md")
         .contains("sprint: Sprint 42"));
@@ -9381,7 +9011,6 @@ fn closing_a_sprint_names_what_it_would_strand_and_can_carry_it_over() {
 fn a_sprint_that_cannot_be_closed_says_so_before_sending() {
     let ws = Ws::new();
     ws.init();
-    // The sprint cache is what resolves a name to an id.
     ws.json(&["fetch"]);
 
     let err = ws.json_err(&["sprint", "close", "Sprint 43"], 2);
@@ -9395,7 +9024,6 @@ fn a_sprint_that_cannot_be_closed_says_so_before_sending() {
     let err = ws.json_err(&["sprint", "close", "Sprint 41"], 2);
     assert!(err["message"].as_str().unwrap().contains("already closed"));
 
-    // Carrying into a closed sprint would strand the issues just as thoroughly.
     let err = ws.json_err(
         &[
             "sprint",
@@ -9433,7 +9061,6 @@ fn a_sprint_that_cannot_be_closed_says_so_before_sending() {
 fn start_and_edit_print_the_call_under_a_dry_run() {
     let ws = Ws::new();
     ws.init();
-    // The sprint cache is what resolves a name to an id.
     ws.json(&["fetch"]);
 
     let out = ws.json(&["sprint", "edit", "43", "--goal", "Ship SSO.", "-n"]);
@@ -9441,7 +9068,6 @@ fn start_and_edit_print_the_call_under_a_dry_run() {
     assert_eq!(out["sprint"], Value::Null);
     assert_eq!(out["request"]["body"]["goal"], "Ship SSO.");
 
-    // Nothing was sent: the sprint still has no goal.
     let listed = ws.json(&["sprints", "--board", "12"]);
     let s = listed["sprints"]
         .as_array()
@@ -9478,7 +9104,6 @@ fn an_issue_the_workspace_does_not_have_is_reported_and_the_rest_still_move() {
         "{out}"
     );
 
-    // None of them being here is the command failing, not a quiet success.
     let err = ws.json_err(&["sprint", "add", "PROJ-998", "--sprint", "43"], 2);
     assert!(
         err["message"]
@@ -9507,12 +9132,10 @@ fn label_add_and_remove_touch_one_label_and_leave_the_rest() {
     assert_eq!(out["labels"][0], "regular");
     assert_eq!(out["issues"].as_array().unwrap().len(), 2);
 
-    // The labels that were already there are still there.
     let text = ws.read(ISSUE_FILE);
     assert!(text.contains("- auth"), "{text}");
     assert!(text.contains("- regular"), "{text}");
 
-    // Already labelled is reported, not staged a second time.
     let again = ws.json(&["label", "add", "regular", "PROJ-142"]);
     assert_eq!(again["issues"][0]["changed"], false);
 
@@ -9580,7 +9203,6 @@ fn set_writes_any_editable_field_across_issues() {
     assert_eq!(out["issues"].as_array().unwrap().len(), 2);
     assert!(ws.read(ISSUE_FILE).contains("priority: Low"));
 
-    // A list field takes commas, and a number is parsed as one.
     ws.json(&[
         "set",
         "--field",
@@ -9595,11 +9217,9 @@ fn set_writes_any_editable_field_across_issues() {
     ws.json(&["set", "--field", "story_points", "--value", "8", "PROJ-142"]);
     assert!(ws.read(ISSUE_FILE).contains("story_points: 8"));
 
-    // Setting what is already there is reported rather than staged.
     let again = ws.json(&["set", "--field", "priority", "--value", "Low", "PROJ-142"]);
     assert_eq!(again["issues"][0]["changed"], false);
 
-    // An empty value clears, which is what a push sends as null.
     ws.json(&["set", "--field", "priority", "--value", "", "PROJ-142"]);
     assert!(!ws.read(ISSUE_FILE).contains("priority:"));
 
@@ -9669,7 +9289,6 @@ fn fields_projects_the_document_and_keeps_the_schema() {
     assert_eq!(out["schema"], "jired/status/1");
     assert_eq!(out.as_object().unwrap().len(), 3, "{out}");
 
-    // A path maps over an array: how did each issue do, in one call.
     ws.json(&["label", "add", "regular", "PROJ-142", "PROJ-150"]);
     let out = ws.json(&["push", "--fields", "summary,results.key,results.ok"]);
     assert_eq!(out["summary"]["ok"], 2);
@@ -9699,7 +9318,6 @@ fn json_compact_drops_nulls_and_empties() {
     let result = lean["results"][0].as_object().unwrap();
     assert!(!result.contains_key("new_key"), "{lean}");
     assert!(!result.contains_key("error"), "{lean}");
-    // A value that is `false` is a value, not an absence.
     assert_eq!(lean["dry_run"], true);
     assert_eq!(lean["schema"], "jired/push/1", "the schema always survives");
 }
@@ -9717,9 +9335,6 @@ fn push_leads_with_a_one_line_summary() {
     assert_eq!(push["summary"]["ok"], 2);
     assert_eq!(push["summary"]["failed"], 0);
     assert!(push["summary"]["stale"].as_array().unwrap().is_empty());
-
-    // The stale case is asserted where a stale push is set up properly:
-    // see `push_refuses_a_stale_issue_with_exit_5`.
 }
 
 /// The other half of any bulk edit: choosing what to edit. Without it the
@@ -9737,18 +9352,15 @@ fn list_selects_issues_from_the_working_copy() {
     assert!(total >= 2, "{all}");
     assert!(all["issues"][0]["file"].as_str().unwrap().ends_with(".md"));
 
-    // A summary is a substring search, which is what looking for `[ALL]` means.
     let some = ws.json(&["list", "--summary-contains", "login"]);
     assert_eq!(some["count"], 1);
     assert_eq!(some["issues"][0]["key"], "PROJ-142");
 
-    // The rest match whole values.
     assert_eq!(ws.json(&["list", "--status", "In Progress"])["count"], 1);
     assert_eq!(ws.json(&["list", "--status", "In"])["count"], 0);
     assert_eq!(ws.json(&["list", "--label", "auth"])["count"], 1);
     assert_eq!(ws.json(&["list", "--sprint", "Sprint 42"])["count"], 1);
 
-    // Filters are a conjunction.
     let none = ws.json(&["list", "--label", "auth", "--status", "Done"]);
     assert_eq!(none["count"], 0);
 }
@@ -9773,12 +9385,9 @@ fn list_reports_the_sprint_history_the_file_carries() {
         listed["issues"][0]["sprint"],
         serde_json::json!(["Sprint 41", "Sprint 42"])
     );
-    // An issue in none of them gets an empty list rather than a null.
     let backlog = ws.json(&["list", "--summary-contains", "IdP"]);
     assert_eq!(backlog["issues"][0]["sprint"], serde_json::json!([]));
 
-    // The column is where it is *now*, the way `assignee` shows a name out of
-    // the `@[Name](id)` the JSON carries.
     let out = ws
         .cmd(&["list", "--columns", "key,sprint", "--sprint", "Sprint 42"])
         .output()
@@ -9799,20 +9408,17 @@ fn list_selects_by_category_and_by_negated_status() {
     ws.init();
     ws.json(&["pull"]);
 
-    // The fixture: PROJ-142 In Progress (indeterminate), 143 and 150 To Do (new).
     let open = ws.json(&["list", "--category", "indeterminate"]);
     assert_eq!(open["count"], 1, "{open}");
     assert_eq!(open["issues"][0]["key"], "PROJ-142");
     assert_eq!(ws.json(&["list", "--category", "new"])["count"], 2);
     assert_eq!(ws.json(&["list", "--category", "done"])["count"], 0);
 
-    // A repeated `--status` accepts any of them; `--not-status` excludes.
     let either = ws.json(&["list", "--status", "To Do", "--status", "In Progress"]);
     assert_eq!(either["count"], 3, "{either}");
     let not_started = ws.json(&["list", "--not-status", "In Progress"]);
     assert_eq!(not_started["count"], 2, "{not_started}");
 
-    // A status the flag cannot name is refused where the typo is on screen.
     let out = ws
         .cmd(&["list", "--category", "unfinished"])
         .output()
@@ -9842,7 +9448,6 @@ fn list_keys_pipes_into_the_commands_that_edit() {
         .collect();
     assert_eq!(keys, ["PROJ-142"], "nothing but the keys, one per line");
 
-    // Which is exactly what `label add` takes.
     let mut args = vec!["label", "add", "picked"];
     args.extend(keys.iter().map(String::as_str));
     let labelled = ws.json(&args);
@@ -9865,18 +9470,14 @@ fn list_columns_pick_the_fields_and_tab_separate_them_off_a_terminal() {
         .output()
         .unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
-    // stdout here is a pipe, so the row is a record: one tab per boundary and
-    // no padding, which is what makes the second field addressable by number.
     let fields: Vec<&str> = text.trim_end().split('\t').collect();
     assert_eq!(fields[0], "PROJ-142", "{text:?}");
     assert_eq!(
         fields[1],
         ws.json(&["list", "--label", "auth"])["issues"][0]["type"]
     );
-    // The name out of `@[Name](id)`: the id stays in `--json`.
     assert_eq!(fields[2], "Ilya A", "{text:?}");
 
-    // Order is the caller's, and a column can be left out.
     let only = ws
         .cmd(&["list", "--columns", "status,key", "--label", "auth"])
         .output()
@@ -9886,12 +9487,8 @@ fn list_columns_pick_the_fields_and_tab_separate_them_off_a_terminal() {
         "In Progress\tPROJ-142"
     );
 
-    // A column jired has no field for is refused where the typo is on screen,
-    // rather than printing a listing that quietly lacks it.
     let bad = ws.cmd(&["list", "--columns", "asignee"]).output().unwrap();
     assert_eq!(bad.status.code(), Some(2));
-    // `--keys` is the same choice made differently, so asking for both is not a
-    // question with an answer.
     let both = ws
         .cmd(&["list", "--keys", "--columns", "key"])
         .output()
@@ -9940,7 +9537,6 @@ fn create_takes_the_fields_an_issue_is_raised_with() {
         assert!(text.contains(expected), "{expected} missing from\n{text}");
     }
 
-    // And every one of them reaches the server, not just the file.
     let dry = ws.json(&["push", "--dry-run"]);
     let sent = &dry["results"][0]["ops"][0]["request"]["body"]["fields"];
     assert_eq!(sent["priority"]["name"], "High");
@@ -10009,16 +9605,13 @@ fn refresh_stale_retries_an_issue_whose_incoming_change_is_unrelated() {
     ws.json(&["pull"]);
     ws.json(&["label", "add", "regular", "PROJ-142"]);
 
-    // Somebody else touches a field this push is not sending.
     ws.mutate_remote("PROJ-142", |issue| {
         issue["fields"]["description"] = "Someone else edited this.".into();
     });
 
-    // Without the flag it is refused, exactly as before.
     let refused = ws.json_code(&["push"], 5);
     assert_eq!(refused["summary"]["stale"][0], "PROJ-142");
 
-    // With it, the issue is re-fetched and sent.
     let out = ws.json(&["push", "--refresh-stale"]);
     assert!(
         out["summary"]["stale"].as_array().unwrap().is_empty(),
@@ -10026,7 +9619,6 @@ fn refresh_stale_retries_an_issue_whose_incoming_change_is_unrelated() {
     );
     assert_eq!(out["summary"]["ok"], 1, "{out}");
     assert_eq!(out["results"][0]["ops"][0]["kind"], "update_fields");
-    // Both changes survive: theirs came in on the re-fetch, ours went out.
     let text = ws.read(ISSUE_FILE);
     assert!(text.contains("- regular"), "{text}");
     assert!(text.contains("Someone else edited this."), "{text}");
@@ -10040,7 +9632,6 @@ fn refresh_stale_leaves_a_real_conflict_alone() {
     ws.json(&["pull"]);
     ws.json(&["set", "--field", "priority", "--value", "Low", "PROJ-142"]);
 
-    // The same field, changed on the server.
     ws.mutate_remote("PROJ-142", |issue| {
         issue["fields"]["priority"] = serde_json::json!({ "name": "Highest" });
     });
@@ -10055,7 +9646,6 @@ fn refresh_stale_leaves_a_real_conflict_alone() {
             .any(|w| w.as_str().unwrap().contains("touches a field you changed")),
         "{out}"
     );
-    // The local edit is untouched, so nothing was lost.
     assert!(ws.read(ISSUE_FILE).contains("priority: Low"));
 }
 
@@ -10079,13 +9669,10 @@ fn create_like_copies_the_shape_of_another_issue() {
     ]);
     let text = ws.read(report["file"].as_str().unwrap());
 
-    // What describes the kind of issue this is, copied.
     assert!(text.contains("type: Story"), "{text}");
     assert!(text.contains("- regular"), "{text}");
     assert!(text.contains("assignee:"), "{text}");
-    // A flag beats the model.
     assert!(text.contains("priority: Low"), "{text}");
-    // What belongs to the issue that already exists, not copied.
     assert!(
         text.contains("summary: '[CARE] A new one'")
             || text.contains("summary: \"[CARE] A new one\"")
@@ -10111,7 +9698,6 @@ fn show_answers_from_the_snapshot_including_the_raw_payload() {
     assert_eq!(out["source"], "file");
     assert_eq!(out["frontmatter"]["summary"], "Fix login flow");
 
-    // The server's own payload, where a field jired does not model still is.
     let raw = ws.json(&["show", "PROJ-142", "--raw"]);
     assert!(
         raw["raw"]["fields"].as_object().unwrap().len() > 5,
@@ -10142,11 +9728,9 @@ fn show_prints_chosen_sections_of_several_issues() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let (first, second) = stdout.split_at(stdout.find("DC-79").expect("both issues"));
     assert!(first.contains("DC-77"), "{stdout}");
-    // In the file's order, whatever order they were asked in.
     let (d, c) = (first.find("## Description"), first.find("## Comments"));
     assert!(d.is_some() && c.is_some() && d < c, "{stdout}");
     assert!(first.contains("### Steps"), "{stdout}");
-    // No frontmatter fields unless asked for.
     assert!(!first.contains("priority"), "{stdout}");
     assert!(second.contains("connector.yaml"), "{stdout}");
 
@@ -10159,7 +9743,6 @@ fn show_prints_chosen_sections_of_several_issues() {
         .unwrap()
         .contains("connector.yaml"));
 
-    // One issue is the document it always was.
     assert_eq!(ws.json(&["show", "DC-77"])["key"], "DC-77");
 
     let err = ws.json_err(&["show", "DC-77", "--section", "body"], 2);
@@ -10185,10 +9768,8 @@ fn show_path_names_the_file_whatever_the_key_looks_like() {
     }
     let doc = ws.json(&["show", "PROJ-142", "--path"]);
     assert_eq!(doc["file"], ISSUE_FILE);
-    // And `file` is in the ordinary document too.
     assert_eq!(ws.json(&["show", "PROJ-142"])["file"], ISSUE_FILE);
 
-    // An issue with no file says so, rather than printing nothing.
     std::fs::remove_file(ws.path().join(ISSUE_FILE)).unwrap();
     let err = ws.json_err(&["show", "PROJ-142", "--path"], 2);
     assert!(
@@ -10219,8 +9800,6 @@ fn users_lists_one_entry_per_person_under_their_newest_name() {
     assert_eq!(ilya["display_name"], "Ilya A");
     assert_eq!(ilya["mention"], "@[Ilya A](5b10a2ilya)");
 
-    // Jane is renamed on the server; the newer name wins, the old one stays
-    // findable.
     ws.mutate_remote("PROJ-150", |issue| {
         issue["fields"]["assignee"] = serde_json::json!({
             "accountId": "5b1af9jane", "displayName": "Jane Doe-Smith"
@@ -10259,7 +9838,6 @@ fn fields_names_what_the_instance_calls_its_fields() {
     assert!(ids.contains(&"customfield_10016"), "{story}");
     assert_eq!(story["fields"][0]["name"], "Story Points");
 
-    // And only the instance's own, when that is the question.
     let custom = ws.json(&["fields", "--custom"]);
     assert!(custom["fields"]
         .as_array()
@@ -10285,8 +9863,6 @@ fn a_due_date_is_read_from_the_server_and_sent_back() {
         text.contains("due_date:"),
         "no due date in the file:\n{text}"
     );
-    // And it reads back as the string it was written as, rather than YAML
-    // quietly turning an unquoted date into something else.
     assert_eq!(
         ws.json(&["show", "PROJ-142"])["frontmatter"]["due_date"],
         "2026-09-14"
@@ -10310,7 +9886,6 @@ fn a_due_date_is_read_from_the_server_and_sent_back() {
         "2026-09-30"
     );
 
-    // A date Jira would refuse is refused here, before the push.
     let err = ws.json_err(
         &[
             "set",
@@ -10328,10 +9903,6 @@ fn a_due_date_is_read_from_the_server_and_sent_back() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Custom fields [M2.3]
-// ---------------------------------------------------------------------------
-
 /// A select list arrives as `{"value": "Platform"}`; the file shows `Platform`,
 /// because nobody should have to write Jira's wire format into YAML.
 #[test]
@@ -10346,7 +9917,6 @@ fn custom_fields_are_written_in_a_form_a_person_can_edit() {
         text.contains("customfield_10205:\n  - Payments"),
         "a multi-select becomes a list:\n{text}"
     );
-    // And an untouched file is not an edit.
     let push = ws.json(&["push", "--dry-run"]);
     assert!(push["results"].as_array().unwrap().is_empty(), "{push}");
 }
@@ -10382,7 +9952,6 @@ fn editing_a_custom_field_pushes_the_shape_jira_expects() {
         "a multi-select goes back as a list of options"
     );
 
-    // A real push leaves the workspace clean.
     ws.json(&["push"]);
     assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
 }
@@ -10425,10 +9994,6 @@ fn a_custom_field_left_in_its_raw_shape_is_sent_verbatim() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Credential storage [M1.5]
-// ---------------------------------------------------------------------------
-
 /// Run a command with extra environment, returning its parsed JSON stdout.
 fn json_with(ws: &Ws, env: &[(&str, &str)], args: &[&str]) -> Value {
     let mut cmd = ws.cmd(args);
@@ -10461,8 +10026,7 @@ fn credentials_default_to_the_workspace_when_there_is_no_keychain() {
 
 /// `creds.storage` is a decision, not a description: changing it moves the
 /// credential rather than making the user authenticate again.
-// Windows finds the user config directory through the shell, not the
-// environment, so a test cannot give it one of its own.
+// Windows finds the config directory through the shell, not the environment (SPEC-0014).
 #[cfg(not(windows))]
 #[test]
 fn doctor_moves_the_credential_when_creds_storage_changes() {
@@ -10470,8 +10034,7 @@ fn doctor_moves_the_credential_when_creds_storage_changes() {
     let home = TempDir::new().unwrap();
     let xdg = home.path().to_str().unwrap();
     ws.init();
-    // Where the user config directory is, asked of jired: under
-    // `XDG_CONFIG_HOME` on Linux, under `HOME` on macOS, which ignores it.
+    // The directory follows `XDG_CONFIG_HOME` on Linux and `HOME` on macOS (SPEC-0014).
     let global = json_with(
         &ws,
         &[("XDG_CONFIG_HOME", xdg), ("HOME", xdg)],
@@ -10506,10 +10069,8 @@ fn doctor_moves_the_credential_when_creds_storage_changes() {
     let who = json_with(&ws, &[("XDG_CONFIG_HOME", xdg), ("HOME", xdg)], &["whoami"]);
     assert_eq!(who["secret_location"], "user_config");
 
-    // And a command that needs the token still finds it.
     json_with(&ws, &[("XDG_CONFIG_HOME", xdg), ("HOME", xdg)], &["pull"]);
 
-    // Moving it back leaves nothing behind in the shared file.
     json_with(
         &ws,
         &[("XDG_CONFIG_HOME", xdg), ("HOME", xdg)],
@@ -10525,15 +10086,14 @@ fn doctor_moves_the_credential_when_creds_storage_changes() {
 }
 
 /// The point of the user-config store: one credential, many workspaces.
-// Windows finds the user config directory through the shell, not the
-// environment, so a test cannot give it one of its own.
+// Windows finds the config directory through the shell, not the environment (SPEC-0014).
 #[cfg(not(windows))]
 #[test]
 fn a_second_workspace_reuses_a_credential_from_the_user_config_store() {
     let first = Ws::new();
     let home = TempDir::new().unwrap();
     let xdg = home.path().to_str().unwrap();
-    // `HOME` too: macOS keeps the user config under it and ignores XDG.
+    // `HOME` too: macOS keeps the user config under it and ignores XDG (SPEC-0014).
     let env: &[(&str, &str)] = &[
         ("XDG_CONFIG_HOME", xdg),
         ("HOME", xdg),
@@ -10543,7 +10103,6 @@ fn a_second_workspace_reuses_a_credential_from_the_user_config_store() {
     let report = json_with(&first, env, &["init", "--no-pull"]);
     assert_eq!(report["account"]["secret_location"], "user_config");
 
-    // A fresh workspace with no token anywhere in its environment.
     let second = Ws::new();
     let mut cmd = second.cmd(&["init", "--no-pull", "--json"]);
     for (k, v) in env {
@@ -10585,10 +10144,6 @@ fn an_unknown_credential_store_is_rejected_when_it_is_set() {
     assert_eq!(out.status.code(), Some(2));
 }
 
-// ---------------------------------------------------------------------------
-// doctor
-// ---------------------------------------------------------------------------
-
 /// The migration path for the padded filenames: a workspace written by an older
 /// jired has `PROJ-142. …md`, and doctor has to move it without losing the
 /// attachment folder, the database row, or the grouping links.
@@ -10609,7 +10164,6 @@ fn doctor_migrates_filenames_written_before_the_padding_convention() {
     let dry = ws.json(&["doctor", "--dry-run"]);
     assert_eq!(dry["schema"], "jired/doctor/1");
     assert_eq!(dry["dry_run"], true);
-    // The rename and the grouping links it invalidates.
     assert_eq!(dry["pending"], 2);
     assert_eq!(dry["fixed"], 0);
     assert!(
@@ -10636,18 +10190,15 @@ fn doctor_migrates_filenames_written_before_the_padding_convention() {
         ws.path().join(".PROJ-0142. Fix login flow").is_dir(),
         "the attachment folder follows the rename"
     );
-    // The grouping links point at the new name rather than dangling.
     let linked = ws
         .path()
         .join("by-parent/PROJ-0142. Fix login flow")
         .join("PROJ-0143. Add integration test.md");
     assert!(linked.exists(), "grouping links were rebuilt");
 
-    // Everything jired command touches still resolves to the real key.
     let status = ws.json(&["status"]);
     assert!(status["dirty"].as_array().unwrap().is_empty());
 
-    // Idempotent: a second run has nothing left to do.
     let again = ws.json(&["doctor"]);
     assert_eq!(again["fixed"], 0);
     assert_eq!(again["pending"], 0);
@@ -10673,7 +10224,6 @@ fn doctor_restores_config_defaults_and_the_gitignore_block() {
     for key in ["links", "auto_download_max", "insecure"] {
         assert!(config.contains(key), "{key} missing from {config}");
     }
-    // The rewritten file explains itself.
     assert!(config.contains("# "), "{config}");
 }
 
@@ -10699,10 +10249,6 @@ fn doctor_reports_a_workspace_that_was_never_initialized() {
     assert_eq!(credentials["status"], "problem");
 }
 
-// ---------------------------------------------------------------------------
-// Children and checklists [M3.4, M5.4]
-// ---------------------------------------------------------------------------
-
 #[test]
 fn subtasks_render_as_children_with_their_done_state() {
     let ws = Ws::new();
@@ -10724,16 +10270,12 @@ fn ticking_a_box_does_nothing_until_a_done_transition_is_configured() {
         .replace("- [ ] PROJ-143", "- [x] PROJ-143");
     ws.write(ISSUE_FILE, &text);
 
-    // The edit is visible, but transitioning an issue because a box was ticked
-    // is too surprising to do without being asked (decision D12).
     let status = ws.json(&["status"]);
     assert!(status["dirty"][0]["fields"]
         .as_array()
         .unwrap()
         .contains(&Value::from("children")));
 
-    // Nothing is planned, and push says why rather than leaving the file
-    // mysteriously dirty.
     let dry = ws.json(&["push", "--dry-run"]);
     let planned: Vec<&Value> = dry["results"]
         .as_array()
@@ -10769,7 +10311,6 @@ fn ticking_a_box_transitions_the_subtask_when_configured() {
         .iter()
         .find(|o| o["kind"] == "transition")
         .expect("the subtask transition was planned");
-    // The transition targets the subtask, not the issue listing it.
     assert_eq!(op["request"]["path"], "/issue/PROJ-143/transitions");
     assert_eq!(op["request"]["body"]["to"], "Done");
 
@@ -10779,8 +10320,6 @@ fn ticking_a_box_transitions_the_subtask_when_configured() {
         .iter()
         .any(|o| o["kind"] == "transition" && o["status"] == "done"));
 
-    // The subtask really moved on the server, so pulling brings its new status
-    // back into the working copy.
     assert!(ws
         .read("PROJ-0143. Add integration test.md")
         .contains("status: To Do"));
@@ -10820,7 +10359,6 @@ fn a_plugin_checklist_renders_as_checkboxes_in_its_own_section() {
         "{text}"
     );
 
-    // Subtasks are a different list and live under their own heading.
     assert_eq!(
         section(&text, "## Children").trim(),
         "- [ ] DC-79 Update the connector config"
@@ -10864,8 +10402,6 @@ fn a_checklist_edit_is_pushed_as_the_plugins_own_syntax() {
     );
     ws.write(file, &text);
 
-    // Unpushed work, and `status` says so — it used to call the file clean
-    // because there was nothing push could do about it.
     let status = ws.json(&["status"]);
     let dirty = status["dirty"]
         .as_array()
@@ -10881,8 +10417,6 @@ fn a_checklist_edit_is_pushed_as_the_plugins_own_syntax() {
         "{status}"
     );
 
-    // One write of the plugin's property, carrying the text and nothing
-    // derived from it — and no `PUT /issue` at all.
     let dry = ws.json(&["push", "--dry-run"]);
     let ops = dry["results"][0]["ops"].as_array().unwrap();
     assert_eq!(ops.len(), 1, "{dry}");
@@ -10904,8 +10438,6 @@ fn a_checklist_edit_is_pushed_as_the_plugins_own_syntax() {
         "{dry}"
     );
 
-    // And the file settles: what comes back is what was sent, so a second push
-    // has nothing left to do.
     assert!(ws.json(&["push"])["results"][0]["ok"]
         .as_bool()
         .unwrap_or(false));
@@ -10951,8 +10483,6 @@ fn a_checklist_can_be_written_onto_an_issue_that_had_none() {
         "{after}"
     );
 
-    // And emptying the section empties the checklist: the property is given
-    // an empty text, which is a checklist with nothing in it.
     ws.write(
         file,
         &after.replace(
@@ -11066,7 +10596,6 @@ fn a_checklist_property_nothing_reads_fails_and_keeps_the_edit() {
         serde_json::json!(["PUT /issue/DC-77/properties/com.railsware.SmartChecklist.checklist"]),
     );
     ws.init();
-    // Nothing is coming, so waiting for it would only slow the test down.
     ws.json(&["config", "set", "checklist.apply_wait", "0"]);
     ws.json(&["pull"]);
     let file = Deployment::DataCenter.issue_file();
@@ -11253,8 +10782,7 @@ fn a_new_issues_checklist_the_server_refused_stays_in_its_file() {
             "## Checklist\n\n- [ ] Draft the plan\n- [ ] Review it\n",
         ),
     );
-    // The key the fixture will hand out, so the refusal can be scripted for
-    // it: ids count from 90001 in a fresh fixture.
+    // A fresh fixture numbers new issues from 90001; this is the next key (ADR-0052).
     ws.write_fixture(
         "faults.json",
         serde_json::json!({
@@ -11303,7 +10831,6 @@ fn a_new_issues_checklist_the_server_refused_stays_in_its_file() {
         "{status}"
     );
 
-    // Once the server takes it, `--resume` finishes the job as an update.
     ws.write_fixture("faults.json", serde_json::json!({}));
     let resumed = ws.json(&["push", "--resume"]);
     assert_eq!(resumed["summary"]["ok"], 1, "{resumed}");
@@ -11329,7 +10856,6 @@ fn a_checklist_jired_cannot_reproduce_is_refused_rather_than_flattened() {
     ws.json(&["pull"]);
     let file = Deployment::DataCenter.issue_file();
 
-    // The server grows a construct this jired does not model.
     ws.mutate_remote("DC-77", |issue| {
         issue["fields"]["customfield_10206"] =
             Value::from("- Update the connector config\n! Sign it off\n");
@@ -11362,8 +10888,6 @@ fn doctor_moves_an_old_checklist_section_into_children() {
     let file = Deployment::DataCenter.issue_file();
     let current = ws.read(file);
 
-    // What the same issue looked like when `## Checklist` meant the subtasks
-    // and the plugin's own field was just another opaque `custom:` entry.
     let head = current.find("## Checklist").unwrap();
     let tail = current.find("## Comments").unwrap();
     let old = format!(
@@ -11377,7 +10901,6 @@ fn doctor_moves_an_old_checklist_section_into_children() {
     );
     ws.write(file, &old);
 
-    // A dry run says what it would do and leaves the file alone.
     let dry = ws.json(&["doctor", "--dry-run"]);
     let check = dry["checks"]
         .as_array()
@@ -11396,21 +10919,16 @@ fn doctor_moves_an_old_checklist_section_into_children() {
     );
     assert_eq!(ws.read(file), old);
 
-    // The repair reproduces exactly what this build writes: the subtask under
-    // `## Children`, the plugin's checklist back from the last snapshot, and no
-    // `custom:` entry for a field that now has a section of its own.
     ws.json(&["doctor"]);
     assert!(!ws.read(file).contains("customfield_10205"));
     assert_eq!(ws.read(file), current);
 
-    // Byte-identical means in sync, so nothing is left looking edited.
     let status = ws.json(&["status"]);
     assert!(
         status["dirty"].as_array().unwrap().is_empty(),
         "the migrated file should not read as edited: {status}"
     );
 
-    // And running it again is a no-op.
     let again = ws.json(&["doctor"]);
     let check = again["checks"]
         .as_array()
@@ -11440,16 +10958,12 @@ fn an_ignored_custom_field_leaves_the_files_and_stays_out() {
     assert_eq!(added["values"][0], "customfield_10300");
     assert_eq!(added["changed"], true);
 
-    // The config file keeps it as a list, above the first table where a
-    // root-level key has to live.
     let config = std::fs::read_to_string(ws.path().join(".jired").join("config.toml")).unwrap();
     assert!(
         config.contains("ignored_custom_fields = [\"customfield_10300\"]"),
         "{config}"
     );
 
-    // The same command takes it out of the file that already carries it, so
-    // there is no second step to forget; doctor then finds nothing to do.
     assert_eq!(added["rewritten"][0]["file"], file, "{added}");
     assert!(!ws.read(file).contains("customfield_10300"));
     let report = ws.json(&["doctor"]);
@@ -11461,17 +10975,12 @@ fn an_ignored_custom_field_leaves_the_files_and_stays_out() {
         .expect("doctor checks the ignored fields");
     assert_eq!(check["status"], "ok", "{report}");
 
-    // Removing it from the file is not an edit anyone has to push, and the
-    // field does not come back on the next pull either.
     let status = ws.json(&["status"]);
     assert!(status["dirty"].as_array().unwrap().is_empty(), "{status}");
     ws.json(&["pull"]);
     assert!(!ws.read(file).contains("customfield_10300"));
 
-    // Un-ignoring brings it back, because nothing was thrown away: the value
-    // was in the database the whole time. It has to come back into the file —
-    // otherwise the file would read as having deleted the field, and push
-    // would clear it on the server.
+    // Left out of the file, the field would read as deleted and be cleared (ADR-0052).
     let removed = ws.json(&[
         "config",
         "remove",
@@ -11512,9 +11021,7 @@ fn an_ignored_field_left_in_a_file_is_reported_rather_than_pushed() {
 
     ignore_by_hand(&ws, "customfield_10300");
 
-    // Push only looks at a file it has a reason to look at, so the leftover
-    // field only matters alongside a real edit — which is exactly when it would
-    // have been sent.
+    // Push skips an untouched file, so the leftover needs a real edit beside it (ADR-0052).
     let text = ws.read(file).replace("priority: High", "priority: Low");
     ws.write(file, &text);
 
@@ -11526,8 +11033,6 @@ fn an_ignored_field_left_in_a_file_is_reported_rather_than_pushed() {
     assert!(sent.get("priority").is_some(), "{sent}");
     assert!(sent.get("customfield_10300").is_none(), "{sent}");
 
-    // And once doctor has taken it out of the file there is nothing to warn
-    // about; the real edit still goes.
     ws.json(&["doctor"]);
     assert!(!ws.read(file).contains("customfield_10300"));
     let dry = ws.json(&["push", "--dry-run"]);
@@ -11549,9 +11054,7 @@ fn an_untouched_file_diffs_clean_however_base_renders_today() {
     ws.init();
     ws.json(&["pull"]);
 
-    // The drift, without running `doctor` to reconcile the file: base now
-    // renders without the field, the file still carries it, the hash is the
-    // one the pull recorded.
+    // By hand, so the file keeps a field that base no longer renders (ADR-0046).
     ignore_by_hand(&ws, "customfield_10300");
 
     let status = ws.json(&["status"]);
@@ -11565,8 +11068,6 @@ fn an_untouched_file_diffs_clean_however_base_renders_today() {
     let dry = ws.json(&["push", "--dry-run"]);
     assert!(dry["results"].as_array().unwrap().is_empty(), "{dry}");
 
-    // A real edit still shows: the hash is not a blindfold, it is the answer
-    // to "did anyone touch this file".
     let file = Deployment::DataCenter.issue_file();
     let text = ws.read(file).replace("priority: High", "priority: Low");
     ws.write(file, &text);
@@ -11637,13 +11138,6 @@ fn section<'a>(text: &'a str, heading: &str) -> &'a str {
     body.split_once("\n## ").map(|(s, _)| s).unwrap_or(body)
 }
 
-// ---------------------------------------------------------------------------
-// Grouping folders [M4.2, M4.3, M4.4, M4.5]
-//
-// These are views over state.db, never the source of truth, which is what lets
-// `doctor --regroup` throws them away and rebuilds.
-// ---------------------------------------------------------------------------
-
 /// Resolve a link of whichever kind this platform produced.
 /// The grouping check inside a `jired doctor` report.
 fn groups_check(report: &Value) -> &Value {
@@ -11657,9 +11151,7 @@ fn groups_check(report: &Value) -> &Value {
 
 fn resolves_to_issue(link: &Path, key: &str) -> bool {
     match std::fs::read_to_string(link) {
-        // A symlink or hard link reads as the issue itself.
         Ok(text) if text.contains(&format!("key: {key}")) => true,
-        // A stub points at it instead.
         Ok(text) => text.contains("link: '") && text.contains(key),
         Err(_) => false,
     }
@@ -11674,7 +11166,6 @@ fn pull_builds_the_parent_and_sprint_folders() {
     let groups = &report["groups"];
     assert!(groups["links"].as_u64().unwrap() > 0, "{report}");
 
-    // PROJ-143 is a subtask of PROJ-142, so it groups under the parent's file.
     let parent = ws
         .path()
         .join("by-parent/PROJ-0142. Fix login flow/PROJ-0143. Add integration test.md");
@@ -11685,7 +11176,6 @@ fn pull_builds_the_parent_and_sprint_folders() {
     );
     assert!(resolves_to_issue(&parent, "PROJ-143"));
 
-    // PROJ-142 is in Sprint 42.
     let sprint = ws
         .path()
         .join("sprints/Sprint 42/PROJ-0142. Fix login flow.md");
@@ -11698,8 +11188,6 @@ fn a_closed_sprint_is_skipped_unless_asked_for() {
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
-    // Sprint 41 is closed in the fixture and no issue references it, so the
-    // folder must not appear.
     assert!(!ws.path().join("sprints/Sprint 41").exists());
 }
 
@@ -11709,7 +11197,6 @@ fn board_columns_group_issues_by_status() {
     ws.init();
     ws.json(&["pull"]);
 
-    // PROJ-142 is In Progress (status id 3), PROJ-143 and PROJ-150 are To Do.
     let in_progress = ws
         .path()
         .join("boards/Platform Board/In Progress/PROJ-0142. Fix login flow.md");
@@ -11730,16 +11217,13 @@ fn grouping_folders_are_never_mistaken_for_issues() {
     ws.init();
     ws.json(&["pull"]);
 
-    // Three issues, however many links exist beneath the grouping roots.
     let status = ws.json(&["status"]);
     assert_eq!(status["workspace"]["issues"], 3);
     assert!(status["dirty"].as_array().unwrap().is_empty());
 
-    // And a second pull still sees nothing to do.
     let again = ws.json(&["pull"]);
     assert_eq!(again["updated"].as_array().unwrap().len(), 0);
     assert_eq!(again["unchanged"], 3);
-    // And says so, the way `status` would, so nobody has to ask.
     assert_eq!(again["state"]["clean"], true, "{again}");
     let text = ws.cmd(&["pull"]).output().unwrap();
     let text = String::from_utf8_lossy(&text.stdout);
@@ -11760,7 +11244,6 @@ fn doctor_regroup_rebuilds_everything_from_the_database() {
         .join("sprints/Sprint 42/PROJ-0142. Fix login flow.md");
     assert!(std::fs::symlink_metadata(&sprint).is_ok());
 
-    // Throw the whole lot away, as a confused user or a bad merge might.
     for root in ["by-parent", "sprints", "boards"] {
         std::fs::remove_dir_all(ws.path().join(root)).unwrap();
     }
@@ -11786,11 +11269,9 @@ fn regroup_clears_a_stale_group_rather_than_leaving_it() {
     ws.init();
     ws.json(&["pull"]);
 
-    // A group folder from an earlier sprint the issue has since left.
     let stale = ws.path().join("sprints/Sprint 40");
     std::fs::create_dir_all(&stale).unwrap();
-    // A copy of the file as jired wrote it, which is what a hard link is
-    // left holding once the issue file it shared is rewritten.
+    // A hard link is left holding this copy once its issue file is rewritten (ADR-0051).
     std::fs::write(
         stale.join("PROJ-0142. Fix login flow.md"),
         ws.read(ISSUE_FILE),
@@ -11854,7 +11335,6 @@ fn stub_mode_produces_followable_files_where_links_are_unavailable() {
         text.contains("../../PROJ-0142. Fix login flow.md"),
         "{text}"
     );
-    // Readable by a human in any editor, not just resolvable by the filesystem.
     assert!(text.contains("[Open the issue]"), "{text}");
 }
 
@@ -11864,8 +11344,6 @@ fn dragging_a_card_between_columns_stages_a_transition() {
     ws.init();
     ws.json(&["pull"]);
 
-    // Move PROJ-142's link from "In Progress" to "Done", as dragging the card
-    // on a board would.
     let from = ws
         .path()
         .join("boards/Platform Board/In Progress/PROJ-0142. Fix login flow.md");
@@ -11873,7 +11351,6 @@ fn dragging_a_card_between_columns_stages_a_transition() {
     std::fs::create_dir_all(&to_dir).unwrap();
     std::fs::rename(&from, to_dir.join("PROJ-0142. Fix login flow.md")).unwrap();
 
-    // The `.md` file is untouched, so only the board folders reveal this.
     let status = ws.json(&["status"]);
     let staged = &status["staged_transitions"][0];
     assert_eq!(staged["key"], "PROJ-142");
@@ -11881,8 +11358,6 @@ fn dragging_a_card_between_columns_stages_a_transition() {
     assert_eq!(staged["to"], "Done");
     assert_eq!(staged["origin"], "board-move");
 
-    // `diff` reports the same change, so the two never disagree about
-    // whether there is anything to push.
     let diff = ws.json(&["diff"]);
     let row = &diff["issues"][0]["fields"][0];
     assert_eq!(diff["issues"][0]["key"], "PROJ-142", "{diff}");
@@ -11894,7 +11369,6 @@ fn dragging_a_card_between_columns_stages_a_transition() {
     let text = String::from_utf8_lossy(&text.stdout);
     assert!(text.contains("move the link back"), "{text}");
 
-    // `push --dry-run` accounts for it, so nothing happens unannounced.
     let dry = ws.json(&["push", "--dry-run"]);
     let op = dry["results"][0]["ops"]
         .as_array()
@@ -11911,7 +11385,6 @@ fn dragging_a_card_between_columns_stages_a_transition() {
         .iter()
         .any(|o| o["kind"] == "transition" && o["status"] == "done"));
 
-    // The issue really moved, and the rebuilt board reflects it.
     let after = ws.read(ISSUE_FILE);
     assert!(after.contains("status: Done"), "{after}");
     assert!(ws.json(&["status"])["staged_transitions"]
@@ -11947,7 +11420,6 @@ fn two_boards_with_one_name_stage_nothing_after_a_pull() {
         ]"#,
     )
     .unwrap();
-    // The second board's `To Do` holds a status none of the issues has.
     std::fs::write(
         ws.fixtures.join("board-13-columns.json"),
         r#"[
@@ -11977,8 +11449,6 @@ fn two_boards_with_one_name_stage_nothing_after_a_pull() {
                 .any(|o| o["kind"] == "transition")),
         "push must not plan a transition nobody asked for"
     );
-    // Each board has a folder of its own, and a card only on the board that
-    // maps its status.
     let todo = "To Do/PROJ-0150. Rotate IdP certificate.md";
     assert!(
         std::fs::symlink_metadata(ws.path().join("boards/Platform Board (12)").join(todo)).is_ok()
@@ -12028,7 +11498,6 @@ fn an_explicit_status_edit_wins_over_a_board_move() {
     ws.init();
     ws.json(&["pull"]);
 
-    // Say one thing in the file and another on the board.
     let text = ws
         .read(ISSUE_FILE)
         .replace("status: In Progress", "status: Done");
@@ -12040,7 +11509,6 @@ fn an_explicit_status_edit_wins_over_a_board_move() {
     let to_dir = ws.path().join("boards/Platform Board/To Do");
     std::fs::rename(&from, to_dir.join("PROJ-0142. Fix login flow.md")).unwrap();
 
-    // The file is the more explicit statement of intent, so it wins.
     let dry = ws.json(&["push", "--dry-run"]);
     let op = dry["results"][0]["ops"]
         .as_array()
@@ -12057,9 +11525,6 @@ fn a_card_dropped_somewhere_that_is_not_a_column_says_so() {
     ws.init();
     ws.json(&["pull"]);
 
-    // "In Review" is a workflow status but not a column on this board, so a
-    // link left there means nothing — and saying nothing would leave the user
-    // believing they had moved the card.
     let from = ws
         .path()
         .join("boards/Platform Board/In Progress/PROJ-0142. Fix login flow.md");
@@ -12075,10 +11540,6 @@ fn a_card_dropped_somewhere_that_is_not_a_column_says_so() {
     assert!(warning.contains("PROJ-142"), "{status}");
     assert!(warning.contains("not a column"), "{warning}");
 }
-
-// ---------------------------------------------------------------------------
-// usability contracts
-// ---------------------------------------------------------------------------
 
 /// Issues are files, so a path has to work wherever a key does — that is what
 /// makes shell completion, `xargs` and editor integration possible.
@@ -12120,7 +11581,6 @@ fn pull_with_issues_named_writes_only_those() {
             issue["fields"]["summary"] = "Renamed on the server".into();
         });
     }
-    // Both are behind now; only one is asked for.
     ws.json(&["fetch"]);
 
     let report = ws.json(&["pull", "PROJ-143"]);
@@ -12133,7 +11593,6 @@ fn pull_with_issues_named_writes_only_those() {
     assert_eq!(updated, ["PROJ-143"], "{report}");
     assert_eq!(ws.read(ISSUE_FILE), other, "PROJ-142 was not asked for");
 
-    // And the plain pull still brings it in.
     let report = ws.json(&["pull"]);
     assert_eq!(report["updated"][0]["key"], "PROJ-142", "{report}");
 }
@@ -12179,7 +11638,6 @@ fn pull_dry_run_writes_nothing() {
         "a dry run must not write files"
     );
 
-    // And the real pull still does the work afterwards.
     ws.json(&["pull"]);
     assert!(ws.path().join(ISSUE_FILE).exists());
 }
@@ -12202,8 +11660,7 @@ fn status_all_lists_unchanged_issues() {
 
 /// Config has to work before `init`, or the documented way to choose a
 /// credential store for a machine cannot be followed.
-// Windows finds the user config directory through the shell, not the
-// environment, so a test cannot give it one of its own.
+// Windows finds the config directory through the shell, not the environment (SPEC-0014).
 #[cfg(not(windows))]
 #[test]
 fn config_works_before_a_workspace_exists() {
@@ -12244,8 +11701,6 @@ fn config_set_rejects_a_value_the_setting_cannot_take() {
     assert_eq!(err["kind"], "usage");
     assert_eq!(err["details"]["key"], "attachments.max_upload");
 
-    // A mistyped key is caught by clap itself now that the key list is a value
-    // parser, which also means it is offered by shell completion.
     let out = ws.cmd(&["config", "get", "server.urls"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -12259,8 +11714,7 @@ fn a_closed_pipe_is_not_an_error() {
     ws.init();
     ws.json(&["pull"]);
 
-    // `sh -c '… | head -1'` is the real shape of the problem: head exits after
-    // one line and the writer gets EPIPE on the next println.
+    // `head` exits after one line, so the next write gets EPIPE (SPEC-0014).
     let shell = format!(
         "'{}' status --all --no-input | head -1",
         assert_cmd::cargo::cargo_bin("jired").display()
@@ -12308,8 +11762,6 @@ fn a_lossy_block_does_not_discard_the_rest_of_the_push() {
     ws.init();
     ws.json(&["pull"]);
 
-    // PROJ-142 has a read-only region; edit it, and edit a *different* issue in
-    // a way that pushes cleanly.
     let text = ws.read(ISSUE_FILE).replace(
         "Do not deploy before the cert rotation.",
         "Do not deploy before the cert rotation. EDITED.",
@@ -12349,8 +11801,6 @@ fn diff_leaves_out_sprint_history_it_could_never_push() {
     ws.init();
     ws.json(&["pull"]);
 
-    // A file that names only the sprint the issue is in now — what every file
-    // written before jired kept the whole list looks like.
     let text = ws
         .read(ISSUE_FILE)
         .replace("sprint:\n- Sprint 41\n- Sprint 42", "sprint: Sprint 42");
@@ -12365,8 +11815,6 @@ fn diff_leaves_out_sprint_history_it_could_never_push() {
         "diff must not report what push cannot send: {diff}"
     );
 
-    // With a real change on the same issue the row is kept, marked, and left
-    // out of the counts.
     ws.write(
         ISSUE_FILE,
         &text.replace("summary: Fix login flow", "summary: Fix the login flow"),
@@ -12382,7 +11830,6 @@ fn diff_leaves_out_sprint_history_it_could_never_push() {
     assert_eq!(summary["sendable"], true);
     assert_eq!(diff["stat"]["fields"], 1, "only the sendable field counts");
 
-    // And what push plans matches, field for field.
     let dry = ws.json(&["push", "--dry-run"]);
     let ops = dry["results"][0]["ops"].as_array().unwrap();
     assert_eq!(ops.len(), 1);
@@ -12399,8 +11846,6 @@ fn a_push_that_moves_an_issue_rebuilds_the_folder_it_moved_into() {
     ws.init();
     ws.json(&["pull"]);
 
-    // A sprint nobody has started yet: Jira calls it future, and that is where
-    // the next sprint's planning happens.
     let created = ws.json(&["sprint", "create", "--board", "12", "Sprint 44"]);
     assert_eq!(created["sprint"]["state"], "future");
 
@@ -12456,8 +11901,7 @@ fn a_push_that_moves_nothing_leaves_the_folders_alone() {
 #[test]
 fn a_child_summary_ending_in_a_space_is_not_a_change() {
     let ws = Ws::new();
-    // Both sides, as Jira holds it: the sub-task's own summary is what its
-    // parent's list is kept in step with.
+    // Both sides: the parent's list is kept in step with the sub-task's summary (ADR-0046).
     ws.mutate_remote("PROJ-142", |issue| {
         issue["fields"]["subtasks"][0]["fields"]["summary"] =
             "Реализовать иерархию ".to_string().into();
@@ -12468,7 +11912,6 @@ fn a_child_summary_ending_in_a_space_is_not_a_change() {
     ws.init();
     ws.json(&["pull"]);
 
-    // What the three of them say has to be the same thing.
     assert!(
         ws.json(&["status"])["dirty"].as_array().unwrap().is_empty(),
         "nothing was edited"
@@ -12482,7 +11925,6 @@ fn a_child_summary_ending_in_a_space_is_not_a_change() {
     let push = ws.json(&["push", "--dry-run"]);
     assert!(push["results"].as_array().unwrap().is_empty(), "{push}");
 
-    // The title is there, trimmed, and a second pull does not move it.
     let text = ws.read(ISSUE_FILE);
     assert!(
         text.contains("- [ ] PROJ-143 Реализовать иерархию\n"),
@@ -12547,7 +11989,6 @@ fn sprints_asks_which_board_when_the_boards_disagree() {
         "{err}"
     );
 
-    // Naming one answers it.
     let out = ws.json(&["sprints", "--board", "11"]);
     assert_eq!(out["sprints"][0]["name"], "Ops Sprint 7");
 }
@@ -12569,7 +12010,6 @@ fn boards_says_which_project_each_board_belongs_to() {
         "board-11-config.json",
         serde_json::json!({"location": {"type": "project", "key": "DC", "name": "Data Centre"}}),
     );
-    // A board that will not say stays null rather than failing the listing.
     ws.init();
 
     let out = ws.json(&["boards"]);
@@ -12593,8 +12033,6 @@ fn a_data_center_board_is_placed_from_its_project_listing() {
             {"id": "13", "name": "TSK", "type": "kanban"},
         ]),
     );
-    // What Data Center actually returns for a board configuration: the filter
-    // and the columns, and no `location` anywhere in it.
     for id in ["11", "12", "13"] {
         ws.write_fixture(
             &format!("board-{id}-config.json"),
@@ -12612,8 +12050,7 @@ fn a_data_center_board_is_placed_from_its_project_listing() {
             serde_json::json!({"values": [{"id": "10000", "key": "DC", "name": "Data Centre"}]}),
         );
     }
-    // A filter spanning two projects has no single answer, and naming the first
-    // would be a guess a script would then act on.
+    // Two projects have no single answer; naming the first would be a guess (ADR-0050).
     ws.write_fixture(
         "board-13-projects.json",
         serde_json::json!({"values": [{"key": "DC"}, {"key": "OPS"}]}),
@@ -12625,7 +12062,6 @@ fn a_data_center_board_is_placed_from_its_project_listing() {
     assert_eq!(out["boards"][1]["project_key"], "DC");
     assert!(out["boards"][2]["project_key"].is_null(), "{out}");
 
-    // And on screen it is a column, which is what tells `TSK` from `TSK board`.
     let text = String::from_utf8(ws.cmd(&["boards"]).output().unwrap().stdout).unwrap();
     assert!(text.contains("DC"), "no project column in:\n{text}");
 }
@@ -12648,8 +12084,6 @@ fn a_sprint_just_created_can_be_pushed_into_without_a_fetch() {
         .replace("sprint: Sprint 42", "sprint: Sprint 44");
     ws.write(ISSUE_FILE, &text);
 
-    // The name resolves to the id the create returned, with nothing fetched in
-    // between — the plan proves it before anything is sent.
     let dry = ws.json(&["push", "--dry-run"]);
     let op = &dry["results"][0]["ops"][0];
     assert_eq!(op["kind"], "move_sprint");
@@ -12685,9 +12119,6 @@ fn fetch_spec_writes_one_file_per_described_rest_module() {
         .collect();
     assert_eq!(names, ["api-2", "agile-1.0"]);
 
-    // The board and sprint commands live on the Agile API, which Atlassian
-    // publishes no reference for at all: fetching only the platform WADL would
-    // leave exactly the half that is hardest to look up.
     let agile = &report["specs"][1];
     assert_eq!(agile["path"], "/rest/agile/1.0/application.wadl");
 
@@ -12696,19 +12127,15 @@ fn fetch_spec_writes_one_file_per_described_rest_module() {
         panic!("{} was not written: {e}", file.display());
     });
     assert!(text.starts_with("<?xml"), "not a WADL:\n{text}");
-    // Named by the method rather than by its path: Jersey 2 puts the module in
-    // the `base` URL and nests the resources under it, so the flat
-    // `path="api/2/search"` an older Jira wrote does not occur here.
+    // Jersey 2 nests resources under `base`, so no `path="api/2/search"` here (SPEC-0013).
     assert!(text.contains(r#"id="searchUsingSearchRequest""#), "{text}");
-    // Compared as files, not spellings: macOS's temp directory is reached
-    // through a symlink, `/var` to `/private/var`.
+    // macOS reaches its temp directory through a symlink, so compare files (SPEC-0014).
     assert_eq!(
         std::fs::canonicalize(report["specs"][0]["file"].as_str().unwrap()).unwrap(),
         std::fs::canonicalize(&file).unwrap()
     );
     assert_eq!(report["specs"][0]["bytes"], text.len());
 
-    // A module this Jira does not describe is reported, not invented.
     assert_eq!(report["skipped"][0]["module"], "auth-1");
     assert!(!out
         .join("jira.corp.example-datacenter-10.7.4-auth-1.wadl")
@@ -12731,13 +12158,8 @@ fn fetch_spec_on_cloud_points_at_the_published_openapi() {
             .contains("developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json"),
         "{err}"
     );
-    // Nothing was created for a fetch that could not happen.
     assert!(!ws.path().join("specs").exists());
 }
-
-// ---------------------------------------------------------------------------
-// Watching
-// ---------------------------------------------------------------------------
 
 /// `--all` is the screen with every box ticked, for a terminal that has none.
 /// It sends one request per issue not already watched, and none for the rest —
@@ -12769,8 +12191,6 @@ fn watch_all_watches_every_issue_in_the_workspace_once() {
     assert_eq!(issues.len() as u64, watched);
     assert!(issues.iter().all(|i| i["status"] == "watching"), "{report}");
 
-    // The account the credential belongs to is what goes in the body, and the
-    // request is the dedicated watcher route rather than a field edit.
     let calls: Vec<Value> = std::fs::read_to_string(&journal)
         .unwrap()
         .lines()
@@ -12783,7 +12203,6 @@ fn watch_all_watches_every_issue_in_the_workspace_once() {
     assert_eq!(added.len() as u64, watched);
     assert_eq!(added[0]["body"], "5b10a2ilya");
 
-    // Run again: the server already says yes, so nothing is sent at all.
     let journal2 = ws.path().join("calls2.jsonl");
     let out = ws
         .cmd(&["watch", "--all", "--json"])
@@ -12843,7 +12262,6 @@ fn silent_says_nothing_unless_the_command_fails() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    // The warning `--quiet` still prints, which is the gap `--silent` fills.
     let loud = ws.cmd(&["pull", "--quiet", "--insecure"]).output().unwrap();
     assert!(
         String::from_utf8_lossy(&loud.stderr).contains("TLS certificate verification is disabled"),
@@ -12859,7 +12277,6 @@ fn silent_says_nothing_unless_the_command_fails() {
         String::from_utf8_lossy(&quiet.stderr)
     );
 
-    // A failure is not noise. The message and the exit code both survive.
     let broken = ws
         .cmd(&["pull", "--silent"])
         .arg("--dir")
@@ -12900,10 +12317,6 @@ fn silent_keeps_the_json_document_and_the_warnings_in_it() {
         "{report}"
     );
 }
-
-// ---------------------------------------------------------------------------
-// release
-// ---------------------------------------------------------------------------
 
 /// The versions the "server" holds now, read off its own file, so a test can
 /// see what a command really changed rather than what it reported.
@@ -12947,15 +12360,13 @@ fn a_version_can_be_created_listed_renamed_released_and_archived() {
         assert_eq!(created["schema"], "jired/release-create/1");
         assert_eq!(created["request"]["method"], "POST");
         assert_eq!(created["request"]["path"], format!("{prefix}/version"));
-        // `projectId`, which both deployments take; Cloud documents the key
-        // spelling as deprecated.
+        // Cloud documents the project key spelling as deprecated (SPEC-0013).
         assert_eq!(created["request"]["body"]["projectId"], project_id);
         assert_eq!(created["request"]["body"]["startDate"], "2026-10-15");
         assert_eq!(created["request"]["body"]["releaseDate"], "2026-10-29");
         assert_eq!(created["version"]["released"], false);
         let id = created["version"]["id"].as_str().unwrap().to_string();
 
-        // Listed straight away, unreleased, with its dates as days.
         let listed = ws.json(&["releases"]);
         assert_eq!(listed["schema"], "jired/releases/1");
         let ours = listed["versions"]
@@ -12968,12 +12379,10 @@ fn a_version_can_be_created_listed_renamed_released_and_archived() {
         assert_eq!(ours["name"], "0.5.0");
         assert_eq!(ours["start_date"], "2026-10-15");
 
-        // By name or by id, the same version.
         let renamed = ws.json(&["release", "edit", "0.5.0", "--name", "0.5.1"]);
         assert_eq!(renamed["schema"], "jired/release-update/1");
         assert_eq!(renamed["request"]["method"], "PUT");
         assert_eq!(renamed["request"]["path"], format!("{prefix}/version/{id}"));
-        // The endpoint merges, so only the change goes out.
         assert_eq!(
             renamed["request"]["body"],
             serde_json::json!({ "name": "0.5.1" })
@@ -13000,7 +12409,6 @@ fn a_version_can_be_created_listed_renamed_released_and_archived() {
         assert_eq!(ours["archived"], true);
         assert_eq!(ours["releaseDate"], "2026-10-28");
 
-        // A released, archived version is history: hidden unless asked for.
         let shown = ws.cmd(&["releases"]).output().unwrap();
         assert!(!String::from_utf8_lossy(&shown.stdout).contains("0.5.1"));
         let all = ws.cmd(&["releases", "--all"]).output().unwrap();
@@ -13052,7 +12460,6 @@ fn a_version_jira_would_refuse_is_refused_here_and_a_dry_run_sends_nothing() {
         err["hint"].as_str().unwrap().contains("2.4.0 (10403)"),
         "{err}"
     );
-    // No flags is a mistake about the command, not about the version.
     ws.json_err(&["release", "edit", "2.4.0"], 7);
 
     let before = remote_versions(&ws);
@@ -13112,7 +12519,6 @@ fn a_version_can_be_created_and_put_on_issues_in_one_go() {
     ]);
     assert_eq!(out["issues"].as_array().unwrap().len(), 2);
     assert_eq!(out["push"]["results"][0]["ok"], true, "{out}");
-    // Added, not substituted: the version the issue was already in stays.
     let text = ws.read(ISSUE_FILE);
     assert!(
         text.contains("- 2.4.0") && text.contains("- 0.5.0"),
@@ -13160,8 +12566,6 @@ fn an_unknown_version_is_refused_at_plan_time() {
         assert_eq!(out.status.code(), Some(2));
         assert!(!journal.exists(), "nothing may be sent for a refused issue");
 
-        // A case difference is not a different version: the server matches
-        // without regard to case, so neither does the check.
         let known = match deployment {
             Deployment::Cloud => "2.5.0",
             Deployment::DataCenter => "2026.09",
@@ -13178,7 +12582,6 @@ fn an_unknown_version_is_refused_at_plan_time() {
         assert_eq!(dry["results"][0]["ok"], true, "{dry}");
     }
 
-    // A new issue is checked before its create call, not after.
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
@@ -13222,7 +12625,6 @@ fn shipping_a_version_names_what_is_unfinished_and_can_move_it_on() {
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
-    // Two issues in 2.4.0, one of which is finished.
     ws.json(&[
         "set",
         "--field",
@@ -13248,7 +12650,7 @@ fn shipping_a_version_names_what_is_unfinished_and_can_move_it_on() {
         ["PROJ-142"],
         "the Done one is finished and stays"
     );
-    // Its planned date is already set, so releasing does not resend it.
+    // The planned date is already set, so releasing does not resend it (ADR-0050).
     assert_eq!(
         seen["request"]["body"],
         serde_json::json!({ "released": true })
@@ -13305,7 +12707,6 @@ fn several_keys_in_one_argument_are_refused_rather_than_cut_to_the_first() {
     );
     ws.json_err(&["diff", "PROJ-142 PROJ-150"], 2);
 
-    // A file name with a summary is still one issue.
     let ok = ws.json(&["push", "--dry-run", ISSUE_FILE]);
     assert_eq!(ok["results"][0]["key"], "PROJ-142");
 }
@@ -13341,14 +12742,9 @@ fn a_named_issue_the_workspace_does_not_have_fails_the_push() {
         .unwrap()
         .contains("not in this workspace"));
 
-    // Named alone, it must not widen into "every issue".
     let out = ws.json_code(&["push", "--dry-run", "PROJ-9999"], 2);
     assert_eq!(out["results"].as_array().unwrap().len(), 1, "{out}");
 }
-
-// ---------------------------------------------------------------------------
-// headings and line endings inside rich text
-// ---------------------------------------------------------------------------
 
 /// Staging a frontmatter field must leave the body alone. A description whose
 /// own headings are `h2.` renders them as `## `, which the file reader took for
@@ -13425,8 +12821,6 @@ fn a_description_an_earlier_rewrite_cut_short_is_not_pushed() {
     let file = ws.issue_file();
     let clean = ws.read(file);
 
-    // What the old reader wrote back: the description emptied, and its
-    // sections moved to the end of the file.
     let (head, rest) = clean.split_once("## Description\n\n").unwrap();
     let (description, rest) = rest.split_once("## Checklist").unwrap();
     let damaged = format!("{head}## Description\n\n## Checklist{rest}\n{description}")
@@ -13450,10 +12844,6 @@ fn a_description_an_earlier_rewrite_cut_short_is_not_pushed() {
     ws.json(&["reset", "DC-77", "--yes"]);
     assert_eq!(ws.read(file), clean);
 }
-
-// ---------------------------------------------------------------------------
-// filter
-// ---------------------------------------------------------------------------
 
 /// The filters the "server" holds now, off its own file.
 fn remote_filters(ws: &Ws) -> Vec<Value> {
@@ -13524,8 +12914,6 @@ fn a_filter_can_be_saved_run_edited_shared_and_deleted() {
             last["body"],
             serde_json::json!({ "type": "project", "projectId": project_id })
         );
-        // Starred unless told otherwise — in the body on Data Center, with a
-        // call of its own on Cloud.
         match deployment {
             Deployment::DataCenter => assert_eq!(requests[0]["body"]["favourite"], true),
             Deployment::Cloud => {
@@ -13553,18 +12941,15 @@ fn a_filter_can_be_saved_run_edited_shared_and_deleted() {
             &format!("POST {prefix}/filter/{id}/permission")
         );
 
-        // A filter is its JQL: running it is running the query.
         let ran = ws.json(&["filter", "run", &id, "--limit", "100"]);
         let searched = ws.json(&["search", "--jql", &jql, "--limit", "100"]);
         assert_eq!(ran["schema"], "jired/search/1");
         assert_eq!(ran["issues"], searched["issues"], "{deployment:?}");
         assert!(!ran["issues"].as_array().unwrap().is_empty());
-        // By name too: it is starred, so even Data Center can find it.
         let by_name = ws.json(&["filter", "show", name]);
         assert_eq!(by_name["schema"], "jired/filter/1");
         assert_eq!(by_name["filter"]["id"], id.as_str());
 
-        // Only what was asked for is changed, and the name always goes with it.
         let edited = ws.json(&["filter", "edit", &id, "--description", "for the release"]);
         assert_eq!(edited["schema"], "jired/filter-update/1");
         assert_eq!(
@@ -13592,7 +12977,6 @@ fn a_filter_can_be_saved_run_edited_shared_and_deleted() {
         assert_eq!(specs, ["authenticated"], "{reshared}");
         assert_eq!(reshared["requests"][0]["method"], "DELETE");
 
-        // Deleting asks, and a run that cannot ask is told to say --yes.
         ws.json_err(&["filter", "delete", &id], 7);
         assert!(remote_filters(&ws).iter().any(|f| f["id"] == id.as_str()));
         let dry = ws.json(&["filter", "delete", &id, "-n"]);
@@ -13630,10 +13014,8 @@ fn a_filter_whose_jql_jira_refuses_is_exit_2_and_nothing_is_written() {
         assert!(!journal.exists(), "something was sent");
         assert_eq!(remote_filters(&ws), before);
 
-        // An edit checks the new query the same way.
         let err = ws.json_err(&["filter", "edit", "10500", "--jql", bad], 2);
         assert!(err["message"].as_str().unwrap().contains("refused the JQL"));
-        // And a dry run, which checks too, is refused just the same.
         ws.json_err(&["filter", "create", "Broken", "--jql", bad, "-n"], 2);
     }
 }
@@ -13650,22 +13032,18 @@ fn a_filter_name_that_could_be_two_filters_is_refused_with_their_ids() {
     assert_eq!(err["details"]["ids"], serde_json::json!(["10501", "10502"]));
     assert!(err["hint"].as_str().unwrap().contains("id:10502"), "{err}");
 
-    // 10501 is "Open bugs"'s id and the name of another filter.
     let err = ws.json_err(&["filter", "show", "10501"], 2);
     assert_eq!(err["details"]["ids"], serde_json::json!(["10501", "10503"]));
     let one = ws.json(&["filter", "show", "id:10501"]);
     assert_eq!(one["filter"]["name"], "Open bugs");
     assert_eq!(one["filter"]["owner"]["id"], "5b10a2ilya");
 
-    // Someone else's filter can be read and not deleted.
     let theirs = ws.json(&["filter", "show", "id:10502"]);
     assert_eq!(theirs["filter"]["share_permissions"][0]["spec"], "global");
     let err = ws.json_err(&["filter", "delete", "id:10502", "--yes"], 3);
     assert!(err["message"].as_str().unwrap().contains("Ann B"), "{err}");
     assert_eq!(remote_filters(&ws).len(), 4);
 
-    // A second filter of the same name is one Jira refuses; refused here, with
-    // the one in the way named.
     let err = ws.json_err(
         &[
             "filter",
@@ -13695,16 +13073,13 @@ fn data_center_finds_filters_by_name_only_among_the_favourites() {
         .iter()
         .map(|f| f["id"].as_str().unwrap())
         .collect();
-    // 10501 is ours and not starred.
     assert!(!ids.contains(&"10501"), "{listed}");
     let mine = ws.json(&["filters", "--mine"]);
     assert_eq!(mine["filters"].as_array().unwrap().len(), 1);
     assert_eq!(mine["filters"][0]["id"], "10500");
 
-    // So "Open bugs" is the one starred filter of that name, Ann's.
     let found = ws.json(&["filter", "show", "Open bugs"]);
     assert_eq!(found["filter"]["id"], "10502");
-    // An unstarred filter is found by its id.
     let by_id = ws.json(&["filter", "show", "id:10501"]);
     assert_eq!(by_id["filter"]["favourite"], false);
     let err = ws.json_err(&["filter", "show", "Nobody's"], 2);
@@ -13713,7 +13088,6 @@ fn data_center_finds_filters_by_name_only_among_the_favourites() {
         "{err}"
     );
 
-    // Starring it is a field of the filter on Data Center.
     let starred = ws.json(&["filter", "edit", "id:10501", "--favourite"]);
     assert_eq!(
         starred["requests"],
@@ -13746,17 +13120,11 @@ fn cloud_lists_owned_and_starred_filters_and_stars_with_its_own_call() {
     assert_eq!(writes(&calls), ["PUT /rest/api/3/filter/10501/favourite"]);
     assert_eq!(doc["filter"]["favourite"], true);
 
-    // Nothing to change is said, and nothing is sent.
     let (doc, calls) = journaled(&ws, &["filter", "edit", "id:10501", "--favourite"]);
     assert!(calls.is_empty(), "{calls:?}");
     assert_eq!(doc["requests"], serde_json::json!([]));
-    // No flags at all is a mistake about the command.
     ws.json_err(&["filter", "edit", "id:10501"], 7);
 }
-
-// ---------------------------------------------------------------------------
-// permission scheme
-// ---------------------------------------------------------------------------
 
 const SCHEME_FILE: &str = "permission-scheme.toml";
 
@@ -14110,7 +13478,7 @@ fn status_lists_the_schemes_local_edits() {
         text.contains("permission-scheme.toml has local edits:"),
         "{text}"
     );
-    // Padded to the longest permission listed, MANAGE_SPRINTS_PERMISSION.
+    // 25 is MANAGE_SPRINTS_PERMISSION, the longest permission listed (ADR-0048).
     assert!(
         text.contains(&format!("  - {:<25}  reporter\n", "EDIT_ISSUES")),
         "{text}"
@@ -14219,7 +13587,6 @@ fn push_dry_run_shows_the_grant_calls_and_sends_nothing() {
         ops[0]["request"]["path"],
         "/rest/api/2/permissionscheme/10000/permission"
     );
-    // The role goes out as its id, which is what a grant stores.
     assert_eq!(
         ops[0]["request"]["body"],
         serde_json::json!({"holder": {"type": "projectRole", "parameter": "10000"},
@@ -14258,7 +13625,6 @@ fn push_grants_then_revokes_and_leaves_the_scheme_clean() {
     let text = ws.read(SCHEME_FILE);
     assert!(text.contains("    \"projectRole:Users\",\n"), "{text}");
     assert!(!text.contains("\"reporter\""), "{text}");
-    // Nothing left to send.
     let (again, calls) = journaled(&ws, &["push"]);
     assert!(again.get("permission_scheme").is_none(), "{again:#}");
     assert!(scheme_calls(&calls).is_empty());
@@ -14378,7 +13744,6 @@ fn a_scheme_the_server_changed_is_refused_as_stale() {
     let (report, calls) = journaled(&ws, &["push", "--force"]);
     assert_eq!(report["permission_scheme"]["ok"], true, "{report:#}");
     assert_eq!(scheme_calls(&calls).len(), 2, "{calls:?}");
-    // The server's own change is in the file as well as the ones sent.
     let text = ws.read(SCHEME_FILE);
     assert!(text.contains("\"group:qa\""), "{text}");
     assert!(text.contains("\"projectRole:Users\""), "{text}");
@@ -14502,10 +13867,6 @@ fn a_cloud_group_grant_carries_its_id() {
     let report = ws.json(&["push"]);
     assert_eq!(report["permission_scheme"]["ok"], true, "{report:#}");
 }
-
-// ---------------------------------------------------------------------------
-// The directory: users and groups [M11]
-// ---------------------------------------------------------------------------
 
 /// The users and groups the shared fixtures do not record, for a test that
 /// wants them: without them the "server" refuses to show its directory, as a
@@ -15142,10 +14503,6 @@ fn jired_will_not_delete_a_group_its_own_account_is_in() {
     assert_eq!(doc["done"], true);
 }
 
-// ---------------------------------------------------------------------------
-// Project roles and admin/roles.toml [M12]
-// ---------------------------------------------------------------------------
-
 /// The roles and their members the shared fixtures do not record. Apply it
 /// after `with_permission_scheme` when a test wants both: each copies a
 /// `roles.json`, and this one's four roles are the ones that must stay.
@@ -15739,7 +15096,6 @@ fn roles_the_server_changed_are_refused_as_stale() {
     let (report, calls) = journaled(&ws, &["push", "--force"]);
     assert_eq!(report["project_roles"]["ok"], true, "{report:#}");
     assert_eq!(role_calls(&calls).len(), 2, "{calls:?}");
-    // The server's own change is in the file as well as the ones sent.
     let text = ws.read(ROLES_FILE);
     assert!(text.contains("Users = [\n    \"group:qa\",\n]"), "{text}");
     assert!(ws.json(&["status"]).get("project_roles").is_none());
@@ -15869,10 +15225,6 @@ fn a_cloud_group_member_carries_its_id() {
     let report = ws.json(&["push"]);
     assert_eq!(report["project_roles"]["ok"], true, "{report:#}");
 }
-
-// ---------------------------------------------------------------------------
-// Permission schemes as objects [M13]
-// ---------------------------------------------------------------------------
 
 /// The scheme fixtures plus a list of every scheme. Not the scheme tests'
 /// directory: those must not start seeing a list.
@@ -16243,10 +15595,6 @@ fn a_delete_the_server_refuses_is_passed_on() {
     assert_eq!(scheme_names(&ws).len(), 3);
 }
 
-// ---------------------------------------------------------------------------
-// What the account may administer [M10.7]
-// ---------------------------------------------------------------------------
-
 fn administration_check(doc: &Value) -> Value {
     doc["checks"]
         .as_array()
@@ -16309,10 +15657,6 @@ fn an_administrator_is_told_what_the_credential_reaches() {
         "{text}"
     );
 }
-
-// ---------------------------------------------------------------------------
-// Screens as files [M14]
-// ---------------------------------------------------------------------------
 
 const SCREEN_SCHEME_FILE: &str = "admin/screens/scheme.toml";
 const DEFAULT_SCREEN_FILE: &str = "admin/screens/10100 DC Default Issue Screen.toml";
@@ -17028,8 +16372,6 @@ fn another_commands_push_never_sends_a_screen() {
     assert!(screen_calls(&calls).is_empty(), "{calls:?}");
 }
 
-// ---- issue-types, statuses, priorities, resolutions, link-types -----------
-
 /// The `name` of each item of `doc[key]`, in order.
 fn names_in(doc: &Value, key: &str) -> Vec<String> {
     doc[key]
@@ -17059,7 +16401,7 @@ fn issue_types_lists_every_type_by_name() {
     let subtask = &doc["issue_types"][4];
     assert_eq!(subtask["id"], "5");
     assert_eq!(subtask["subtask"], true);
-    // Data Center has no hierarchy number to give.
+    // Data Center has no hierarchy number to give (SPEC-0013).
     assert_eq!(subtask["hierarchy_level"], Value::Null);
     validate_against("issue-types", &doc);
 }
@@ -17079,11 +16421,9 @@ fn issue_types_narrow_by_kind_and_text() {
     assert_eq!(doc["issue_types"][0]["hierarchy_level"], 1);
     assert_eq!(doc["query"], "EP");
 
-    // A team-managed project's own type says which project it is.
     let doc = ws.json(&["issue-types", "spike"]);
     assert_eq!(doc["issue_types"][0]["scope_project"], "10001");
 
-    // By id, too.
     let doc = ws.json(&["issue-types", "10004"]);
     assert_eq!(names_in(&doc, "issue_types"), ["Bug"]);
 
@@ -17133,7 +16473,7 @@ fn statuses_carry_the_category_list_takes() {
             .find(|s| s["name"] == "In Progress")
             .unwrap_or_else(|| panic!("{doc:#}"));
         assert_eq!(in_progress["id"], "3");
-        // Cloud's search spells it IN_PROGRESS; both read as the key.
+        // Cloud's search spells it IN_PROGRESS; both read as the key (SPEC-0013).
         assert_eq!(in_progress["category"], "indeterminate", "{deployment:?}");
         assert_eq!(doc["by_issue_type"], Value::Null);
         validate_against("statuses", &doc);
@@ -17163,8 +16503,6 @@ fn statuses_for_a_project_say_which_type_uses_each() {
     assert_eq!(doc["by_issue_type"]["Sub-task"], json!(["1", "3", "10001"]));
     validate_against("statuses", &doc);
 
-    // Narrowed, the map keeps only what is listed, and a type that uses none
-    // of it is left out.
     let doc = ws.json(&["statuses", "--for-project", "DC", "review"]);
     assert_eq!(names_in(&doc, "statuses"), ["In Review"]);
     assert_eq!(doc["by_issue_type"], json!({"Task": ["10100"]}));
@@ -17235,8 +16573,6 @@ fn link_types_list_both_directions_and_match_either() {
     assert_eq!(doc["link_types"], json!([]));
 }
 
-// ---- instance commands from the directory that holds the workspaces --------
-
 /// A directory with a workspace per project in it, none of its own: `ws`'s
 /// directory, with one initialized under it for each `(name, url, storage)`.
 fn holding(ws: &Ws, workspaces: &[(&str, &str, &str)]) {
@@ -17276,12 +16612,10 @@ fn instance_commands_run_from_the_directory_that_holds_the_workspaces() {
     let doc = ws.json(&["issue-types"]);
     assert!(names_in(&doc, "issue_types").contains(&"Bug".to_string()));
     ws.json(&["projects"]);
-    // No cache to read out here: `fields` asks the server.
     let doc = ws.json(&["fields", "--custom"]);
     assert!(doc["count"].as_u64().unwrap() > 0, "{doc:#}");
     validate_against("fields", &doc);
 
-    // `--dir` names the holding directory as well as the cwd does.
     let elsewhere = TempDir::new().unwrap();
     let holder = ws.path().to_str().unwrap();
     let out = ws
@@ -17329,7 +16663,6 @@ fn a_credential_kept_in_one_workspace_is_not_lent() {
         "{err}"
     );
 
-    // One that can lend beside it is enough.
     holding(&ws, &[("BETA", CORP, "user_config")]);
     ws.json(&["issue-types"]);
 }
@@ -17347,7 +16680,6 @@ fn a_write_still_needs_a_workspace() {
             .ends_with("holds 1 jired workspace but is not one itself"),
         "{err}"
     );
-    // The whole subcommand path, and no `--all-workspaces` it does not take.
     assert_eq!(
         err["hint"], "pick one with `jired role create --dir KEY` (ALPHA)",
         "{err}"
@@ -17389,14 +16721,12 @@ fn a_workspace_command_in_the_holding_directory_says_which_to_run_it_in() {
         "{err}"
     );
 
-    // `push` has no `--all-workspaces` to offer.
     let err = ws.json_err(&["push"], 2);
     assert_eq!(
         err["hint"], "pick one with `jired push --dir KEY` (ALPHA, BETA, DELTA, ...)",
         "{err}"
     );
 
-    // `doctor` finds its workspace another way, and fails the same.
     let err = ws.json_err(&["doctor"], 2);
     assert!(
         err["hint"]
@@ -17416,7 +16746,6 @@ fn a_workspace_command_in_the_holding_directory_says_which_to_run_it_in() {
     );
     assert!(!stderr.contains("jired init"), "{stderr}");
 
-    // With nothing under it, a directory is told about `jired init` as ever.
     let empty = ws.path().join("elsewhere");
     std::fs::create_dir_all(&empty).unwrap();
     let out = ws
@@ -17440,8 +16769,6 @@ fn nowhere_near_a_workspace_says_where_it_looked() {
         "{err}"
     );
 }
-
-// ---- --all-workspaces ------------------------------------------------------
 
 #[test]
 fn status_runs_in_every_workspace_and_reports_each() {
@@ -17632,7 +16959,7 @@ fn fetch_all_workspaces_touches_no_file() {
 #[test]
 fn doctor_all_workspaces_runs_each_doctor() {
     let ws = Ws::of(Deployment::DataCenter);
-    // Pulled, or the check across them flags a workspace never fetched.
+    // Unpulled, the check across them would flag them as never fetched (ADR-0049).
     pulled_holding(
         &ws,
         &[
@@ -17683,8 +17010,6 @@ fn init_agents_all_workspaces_refreshes_each_workspace() {
     );
 }
 
-// ---- agent docs in the directory that holds the workspaces ------------------
-
 #[test]
 fn init_agents_in_the_holding_directory_writes_the_root_files() {
     let ws = Ws::of(Deployment::DataCenter);
@@ -17719,7 +17044,6 @@ fn init_agents_in_the_holding_directory_writes_the_root_files() {
     assert!(ws
         .read(".claude/settings.json")
         .contains("Bash(jired status:*)"),);
-    // Not a workspace's block, so nothing reads it as a stale one.
     assert!(!ws.path().join(".jired").exists());
 }
 
@@ -17780,8 +17104,6 @@ fn init_leaves_a_root_claude_md_jired_did_not_write() {
         "{doc:#}"
     );
 }
-
-// ---- doctor across workspaces -----------------------------------------------
 
 /// A holding directory whose workspaces are each pulled, so that a check
 /// other than the one under test has nothing to say.

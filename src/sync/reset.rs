@@ -158,9 +158,6 @@ pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
     let files = engine.projector.scan()?;
     let rows = engine.state.issues()?;
 
-    // A key nobody here has is a typo, and resetting "everything except the
-    // issue you meant" is exactly the outcome worth an error rather than a
-    // shrug.
     for key in &wanted {
         if !rows.iter().any(|r| &r.key == key) && !files.contains_key(key) {
             return Err(
@@ -216,9 +213,7 @@ pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
             continue;
         };
 
-        // The bytes on disk against the bytes the last sync left there: the
-        // same test `push` uses to decide an issue is worth sending, so the two
-        // commands cannot disagree about which files hold work.
+        // The test `push` uses, so both agree on which files hold work (ADR-0077).
         let dirty = engine
             .projector
             .hash_of(&file.relative)
@@ -251,10 +246,7 @@ pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
             &base.raw,
         )?;
 
-        // Naming what goes needs the working copy parsed, which is precisely
-        // what a file somebody broke will not do. That is not a reason to
-        // refuse — it is the case reset exists for — so the listing loses its
-        // detail and the file is rewritten anyway.
+        // A file that does not parse is what reset is for, so go on (ADR-0074).
         let dropped = match engine.projector.read(&file.relative) {
             Ok(working) => dropped_fields(&rendered.doc, &working),
             Err(_) => {
@@ -281,8 +273,6 @@ pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
         });
     }
 
-    // A card dragged between board columns is a change no `.md` file records,
-    // so only the folder tree can reveal it, and only a regroup can undo it.
     let (moves, move_warnings) = group::detect_moves(&engine, engine.projector.root())?;
     report.warnings.extend(move_warnings);
     for m in moves {
@@ -314,9 +304,6 @@ pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
         }
     }
 
-    // An issue somebody named that turns out to be clean is worth a line: the
-    // alternative is a command that says nothing and leaves them wondering
-    // whether it looked.
     for key in &wanted {
         let touched = keys.contains(key) || report.kept.iter().any(|k| &k.key == key);
         if !touched {
@@ -355,17 +342,11 @@ pub fn apply(ctx: &mut Context, plan: Plan) -> Result<ResetReport> {
         engine.state.forget_new_issue_project(key)?;
     }
 
-    // A recorded conflict describes a disagreement between a local edit and the
-    // server's copy. The local edit is gone, so the disagreement is too. The
-    // same goes for an interrupted push's journal: it lists work planned from a
-    // file that no longer says any of it.
     for key in &keys {
         engine.state.clear_conflicts(key)?;
         engine.state.clear_ops(key)?;
     }
 
-    // Grouping folders are views over what was just written, so they are
-    // rebuilt last — and only when the working copy actually moved.
     if regroup {
         let options = group::GroupOptions::from_context(ctx)?;
         match group::regroup(&engine, engine.projector.root(), &options) {
@@ -410,10 +391,6 @@ fn render_base(
 /// Write base's rendering over a file, returning where the file is now.
 fn restore(engine: &Engine, r: Restore) -> Result<String> {
     let mut doc = r.doc;
-    // The hash in the frontmatter has to describe the file that contains
-    // it, so it goes in two passes: render, hash, rewrite. The same order
-    // `pull` uses — anything else and the restored file would not be
-    // byte-identical to the one a pull writes.
     crate::sync::render::seal(&mut doc)?;
 
     let outcome = engine.projector.write(&doc, Some(&r.file))?;
@@ -423,10 +400,7 @@ fn restore(engine: &Engine, r: Restore) -> Result<String> {
     for (container, blocks) in &r.body_raw {
         engine.state.replace_raw_blocks(&r.key, container, blocks)?;
     }
-    // Base itself does not move — that is the whole point of the command —
-    // but an edited summary renamed the file, and the recorded hash has to
-    // describe what is on disk now or `status` would go on calling the
-    // issue dirty against a file that is already back.
+    // Base stays, but the path and hash must match the file now on disk (ADR-0077).
     engine.state.set_file_path(&r.key, &outcome.relative)?;
     engine
         .state
@@ -490,9 +464,7 @@ fn dropped_fields(base: &IssueDoc, working: &IssueDoc) -> Vec<String> {
     if base.children != working.children {
         fields.push("children".into());
     }
-    // Bodies and ids only: a comment's rendered heading carries an author and a
-    // timestamp that base and a parsed file can spell differently without
-    // anybody having typed a thing.
+    // Headings can spell author and time differently with no edit made (ADR-0077).
     let comments_moved = base.comments.len() != working.comments.len()
         || base
             .comments
@@ -502,8 +474,6 @@ fn dropped_fields(base: &IssueDoc, working: &IssueDoc) -> Vec<String> {
     if comments_moved {
         fields.push("comments".into());
     }
-    // Staged time and edits to time already booked are both unpushed work, and
-    // a `### [new]` worklog is the only record that anybody did those hours.
     if working.new_worklogs().count() > 0 || base.worklogs != working.worklogs {
         fields.push("worklogs".into());
     }

@@ -52,8 +52,6 @@ pub fn run(_g: &GlobalArgs, args: &VersionArgs, out: Out) -> Result<ExitCode> {
             "built": env!("JIRED_BUILD_TIME"),
             "rustc": env!("JIRED_RUSTC"),
             "target": env!("JIRED_TARGET"),
-            // Only when asked for: 19 KB of prose in every `--json` document
-            // would be paid for by every agent that never reads it.
             "changelog": args.changelog.then_some(changelog),
         }),
     );
@@ -87,8 +85,6 @@ fn newer_than(changelog: &str, since: &[u64]) -> String {
                 .and_then(|v| parse_version(v).ok())
                 .is_some_and(|v| v.as_slice() > since);
         } else if line.starts_with("## ") {
-            // `## Unreleased`: not a release, so not something a version
-            // range can be said to include.
             keep = false;
         }
         if keep {

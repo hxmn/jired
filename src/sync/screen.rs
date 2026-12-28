@@ -128,8 +128,6 @@ mod tests {
             ]
         );
 
-        // A custom field is an id nobody reads, so the message has to carry the
-        // name the person sees in Jira.
         let e = refusal("DC-77", Screen::Edit, &refused);
         assert!(e.message.contains("Priority, Change Window"), "{e}");
         assert!(e.message.contains("edit screen"), "{e}");

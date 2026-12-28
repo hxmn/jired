@@ -58,8 +58,7 @@ impl Rest {
                 let v = self
                     .get(&routes::BOARD_CONFIGURATION, &[("boardId", board_id)], &[])
                     .await?;
-                // Cloud spells it `projectKey` in the board listing and `key`
-                // in the configuration.
+                // Cloud says `projectKey` in the listing, `key` in the configuration (SPEC-0004).
                 Ok(v.get("location")
                     .and_then(|l| {
                         l.get("projectKey")
@@ -77,9 +76,7 @@ impl Rest {
                         &[("maxResults", "50")],
                     )
                     .await?;
-                // A board is a filter, and a filter can span projects: one is
-                // an answer, several is genuinely not one, and naming the first
-                // would be a guess a script would then act on.
+                // A board can span projects; naming the first would be a guess (ADR-0036).
                 Ok(single_project(&v))
             }
         }
@@ -170,9 +167,6 @@ impl Rest {
         match set {
             FieldSet::Summary => "key,summary,status,assignee,updated,issuetype".to_string(),
             FieldSet::Full => "*all".to_string(),
-            // The sprint, the epic link and the story points are custom fields
-            // whose ids differ per instance, so they come from the field map;
-            // one this instance does not have is simply not asked for.
             FieldSet::Listing => {
                 let mut fields: Vec<&str> = vec![
                     "key",
@@ -341,8 +335,7 @@ impl Server for Rest {
 
     async fn server_info(&self) -> Result<ServerInfo> {
         let v = self.get(&routes::SERVER_INFO, &[], &[]).await?;
-        // `deploymentType` is the server's own word for what it is; trust it
-        // over any URL heuristic.
+        // The server's own word, trusted over any URL heuristic (SPEC-0004).
         let deployment = v
             .get("deploymentType")
             .and_then(Value::as_str)
@@ -547,8 +540,7 @@ impl Issues for Rest {
                 .split(',')
                 .collect::<Vec<_>>(),
         });
-        // Cloud's search takes `expand` as one string, pages by token, and
-        // has no offset; Data Center's takes a list and an offset.
+        // Cloud: `expand` is a string, no offset. Data Center: a list, an offset (SPEC-0004).
         if cloud {
             if query.expand_changelog {
                 body["expand"] = json!("changelog");
@@ -583,15 +575,12 @@ impl Issues for Rest {
             })
             .transpose()?
             .unwrap_or_default();
-        // A page's issues one after another was a round trip each, at four a
-        // second on Data Center; a few at a time, under the same limiter.
+        // A few at a time: one by one was a round trip per issue (ADR-0034).
         {
             use futures::StreamExt;
             let pending: Vec<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>>> =
                 issues
                     .iter_mut()
-                    // Boxed, so the futures have one type and the borrow of
-                    // each issue is not a closure's to generalise.
                     .map(|issue| Box::pin(self.complete(issue)) as _)
                     .collect();
             futures::stream::iter(pending)
@@ -604,7 +593,7 @@ impl Issues for Rest {
             .get("nextPageToken")
             .and_then(Value::as_str)
             .map(str::to_string)
-            // `isLast` is the word; a token beside it means nothing more.
+            // With `isLast` set, a token beside it means nothing (SPEC-0004).
             .filter(|_| !v.get("isLast").and_then(Value::as_bool).unwrap_or(false));
         let start_at = match v.get("startAt").and_then(Value::as_u64) {
             Some(n) => n as usize,
@@ -815,9 +804,7 @@ impl Issues for Rest {
         if self.deployment == Deployment::DataCenter {
             return crate::api::datacenter::client::move_subtask_parent(self, key, parent).await;
         }
-        // Cloud grew a REST route for this and Data Center never did, so
-        // Cloud's is the ordinary field edit every other field takes; the Move
-        // wizard `datacenter::client` drives instead is the other half of this.
+        // Only Cloud moves a sub-task over REST (SPEC-0005).
         self.update_fields(key, json!({ "parent": { "key": parent } }), true)
             .await
     }
@@ -914,9 +901,6 @@ impl Issues for Rest {
                 start += n;
             }
         };
-        // A type this project does not offer is `None` rather than an error: a
-        // `create` naming an unknown type fails on the create itself, where the
-        // message is about the type rather than about a lookup nobody asked for.
         let Some(type_id) = type_id else {
             return Ok(None);
         };
@@ -931,9 +915,7 @@ impl Issues for Rest {
                     &[("startAt", &start.to_string()), ("maxResults", "50")],
                 )
                 .await?;
-            // The paged form answers with `values`, a list of fields each
-            // carrying its own `fieldId`; the unpaged shape is the same
-            // `fields` object editmeta uses.
+            // The paged form lists fields under `values`; the unpaged is editmeta's (SPEC-0004).
             let values = v
                 .get("values")
                 .and_then(Value::as_array)
@@ -1133,7 +1115,7 @@ impl Issues for Rest {
                 bytes,
             )
             .await?;
-        // The endpoint answers with a one-element array.
+        // The endpoint answers with a one-element array (SPEC-0004).
         let first = v.as_array().and_then(|a| a.first()).cloned().unwrap_or(v);
         normalize::attachments_from(Some(&json!([first])))
             .into_iter()
@@ -1228,12 +1210,7 @@ impl Agile for Rest {
         if self.deployment == Deployment::DataCenter {
             return crate::api::datacenter::client::board_project(self, board_id).await;
         }
-        // Two endpoints answer this, one per deployment, and neither answers on
-        // both: `location` in the board configuration is a Cloud field that
-        // Data Center omits entirely, so Cloud asks that one first and
-        // `datacenter::client` reverses the order. Both still fall back to the
-        // other, because which endpoint a given Jira version populates is not
-        // something to bet a null on.
+        // `location` is a Cloud field; the listing is the fallback (SPEC-0004).
         if let Some(key) = self
             .board_project_from(board_id, Source::Configuration)
             .await?
@@ -1278,8 +1255,6 @@ impl Agile for Rest {
             .http
             .post_json(&self.url(&routes::CREATE_SPRINT, &[], &[]), input.to_body())
             .await?;
-        // The response is a sprint like any other, so it is read like any
-        // other; only its id is beyond invention if the server omits it.
         sprint_from_json(&v, &input.board_id).ok_or_else(|| {
             JiredError::generic("sprint creation returned nothing recognisable as a sprint")
                 .with_detail("response", v)
@@ -1290,8 +1265,6 @@ impl Agile for Rest {
         let v = self
             .get(&routes::GET_SPRINT, &[("sprintId", id)], &[])
             .await?;
-        // No board to fall back on: this endpoint is asked by sprint id, and
-        // the payload's own `originBoardId` is the only board there is.
         sprint_from_json(&v, "").ok_or_else(|| {
             JiredError::generic(format!(
                 "sprint {id} came back in a shape jired cannot read"
@@ -1334,9 +1307,6 @@ impl Projects for Rest {
         if self.deployment == Deployment::DataCenter {
             return crate::api::datacenter::client::projects(self).await;
         }
-        // Cloud paginates `/project/search`, which Data Center does not
-        // serve at all; there the whole listing is one array, and
-        // `datacenter::client` reads it that way.
         let mut out = Vec::new();
         let mut start = 0usize;
         loop {
@@ -1464,7 +1434,7 @@ impl Filters for Rest {
                 break;
             }
         }
-        // `filterName` matches a part of the name; the question was the whole.
+        // `filterName` matches a part of the name (SPEC-0006).
         if let FilterListing::Named(name) = listing {
             all.retain(|f| f.name.eq_ignore_ascii_case(name.trim()));
         }
@@ -1480,7 +1450,6 @@ impl Filters for Rest {
         let plan = filter::create(self.deployment, input, filter::NEW);
         let v = self.send(&plan[0]).await?;
         let made = filter::filter_from_json(&v).ok_or_else(|| unreadable_filter(&input.name, v))?;
-        // Planned again with the id the server gave: the rest address it.
         let follow_ups = &filter::create(self.deployment, input, &made.id)[1..];
         if follow_ups.is_empty() {
             return Ok(made);
@@ -1495,8 +1464,7 @@ impl Filters for Rest {
         for call in filter::update(self.deployment, current, update) {
             self.send(&call).await?;
         }
-        // Read back rather than taken from the PUT: on Cloud the star is a
-        // second call the PUT's answer predates.
+        // Read back: on Cloud the PUT's answer predates the star (ADR-0037).
         self.filter(&current.id).await
     }
 
@@ -1973,14 +1941,11 @@ impl Catalog for Rest {
     async fn issue_types(&self, project: Option<&str>) -> Result<Vec<IssueType>> {
         let items = match (self.deployment, project) {
             (_, None) => catalog::items(&self.get(&routes::ISSUE_TYPES, &[], &[]).await?),
-            // What the project's create screen offers: the types its scheme
-            // holds and this account may create, which is the question
-            // `create --type` raises.
             (Deployment::DataCenter, Some(p)) => {
                 self.every_value(&routes::CREATE_META_TYPES, &[("projectIdOrKey", p)])
                     .await?
             }
-            // Cloud's route takes the project's id and nothing else.
+            // Cloud's route takes the project's id and nothing else (SPEC-0004).
             (Deployment::Cloud, Some(p)) => {
                 let id = self.project(p).await?.id;
                 let url = crate::api::cloud::PROJECT_ISSUE_TYPES.url(
@@ -2067,8 +2032,6 @@ impl Directory for Rest {
     async fn find_users(&self, text: &str, limit: usize) -> Result<Vec<DirectoryUser>> {
         let max = limit.to_string();
         let url = match self.deployment {
-            // Inactive accounts are asked for as well: an administrator looking
-            // someone up may be about to reactivate them.
             Deployment::DataCenter => self.url(
                 &routes::FIND_USERS,
                 &[],
@@ -2108,7 +2071,7 @@ impl Directory for Rest {
         limit: usize,
     ) -> Result<GroupPage> {
         let (start, max) = (start.to_string(), limit.to_string());
-        // Cloud prefers the id, since its group names need not be unique.
+        // Cloud's group names need not be unique (SPEC-0008).
         let (route, by) = match (self.deployment, group.id.as_deref()) {
             (Deployment::Cloud, Some(id)) => (&crate::api::cloud::GROUP_MEMBERS, ("groupId", id)),
             (Deployment::Cloud, None) => (
@@ -2418,7 +2381,6 @@ mod tests {
             routes::BACKLOG_ISSUES.url(agile, &[], &[]),
             "/rest/agile/1.0/backlog/issue"
         );
-        // And the routes only Cloud has.
         assert_eq!(
             crate::api::cloud::GET_WORKLOGS.url(
                 api,
@@ -2564,7 +2526,6 @@ mod tests {
         });
         let rest = Rest::new(loopback::client(&url, Deployment::Cloud));
         let err = rest.myself().await.unwrap_err();
-        // Still exit 3: the request was refused for want of a credential.
         assert_eq!(err.kind.as_str(), "auth", "{err:?}");
         assert!(err.message.contains(&elsewhere), "{}", err.message);
         assert!(err.hint.clone().unwrap_or_default().contains(&elsewhere));
@@ -2581,7 +2542,6 @@ mod tests {
                 .find_map(|q| q.strip_prefix("startAt="))
                 .and_then(|n| n.parse().ok())
                 .unwrap_or(0);
-            // A server that hands out two at a time, whatever was asked.
             let page: Vec<_> = (start..(start + 2).min(5))
                 .map(|n| json!({"id": n.to_string(), "body": "b"}))
                 .collect();

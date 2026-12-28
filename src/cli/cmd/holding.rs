@@ -70,8 +70,6 @@ pub(crate) fn workspaces_under(root: &Path) -> Vec<Member> {
 /// The holding directory `--all-workspaces` was asked for in, and its
 /// workspaces; or exit 2 saying where the flag works.
 pub(crate) fn require(g: &GlobalArgs) -> Result<(PathBuf, Vec<Member>)> {
-    // A project named on the command line outranks every workspace's own, and
-    // would point all of them at one project.
     if g.project.is_some() {
         return Err(JiredError::usage(
             "`--project` cannot be combined with `--all-workspaces`: each workspace keeps \
@@ -132,8 +130,7 @@ pub(crate) fn not_one_itself(
     if names.len() > 3 {
         listed.push_str(", ...");
     }
-    // `--dir` after the subcommand, as the root agent docs write it, so the
-    // command still matches a `jired push:*` permission pattern.
+    // `--dir` comes last so the hint matches a `jired push:*` permission (ADR-0060).
     let mut hint = format!("pick one with `jired {command} --dir KEY` ({listed})");
     if FAN_OUT.contains(&command.as_str()) {
         hint.push_str(&format!(
@@ -188,9 +185,6 @@ pub(crate) fn run_each(
     members: &[Member],
     run: impl Fn(&GlobalArgs, Out) -> Result<ExitCode>,
 ) -> (Vec<Ran>, ExitCode) {
-    // The variable outranks a workspace's config in the resolver, so it
-    // quietly points every workspace at one project; it cannot be refused,
-    // having other uses, but it can be said.
     if let Ok(env) = std::env::var("JIRED_PROJECT") {
         for m in members {
             if let Some(own) = m.project.as_deref().filter(|p| *p != env) {

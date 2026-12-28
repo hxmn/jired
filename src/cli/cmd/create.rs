@@ -96,18 +96,12 @@ pub fn run(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
 
     let engine = Engine::open(&mut ctx)?;
     let key = new_key(&engine)?;
-    // Resolved before anything is written, to the name the file carries and
-    // push moves by. Written as typed, `--sprint 17` named no sprint, the push
-    // moved the issue nowhere, and it landed in the backlog.
+    // Store the resolved name: push cannot move an issue by a typed id (ADR-0054).
     let sprint = match &args.sprint {
         Some(wanted) => Some(crate::cli::cmd::sprint::resolve_sprint(&ctx, wanted)?.name),
         None => None,
     };
-    // The template is the starting point for both the form and the flags-only
-    // path, so it is read before either decides anything.
     let mut doc = template(&ctx, args)?;
-    // After the template and before the flags: "like that one, but…" is what
-    // `--like` means, and the flags are the "but".
     if let Some(model) = &args.like {
         let key = crate::project::naming::key_from_input(model)?;
         let (from, _) = crate::cli::cmd::lookup::doc(&engine, &key)?;
@@ -126,19 +120,13 @@ pub fn run(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     doc.frontmatter.priority = draft.priority.clone();
     doc.frontmatter.labels = draft.labels.clone();
     doc.description = draft.description.clone();
-    // The fields the form does not show, and the general `--set`. Applied after
-    // the draft so a flag beats what a template said, and through the same
-    // setter `jired set` uses so the two cannot disagree about what a field is
-    // called or how its value is spelled.
     apply_flags(&mut doc.frontmatter, args, sprint.as_deref())?;
 
     let outcome = engine.projector.write(&doc, None)?;
-    // Recording it now is what makes `status` list it and `push` find it.
     engine
         .state
         .record_new_issue(&key, &draft.project, &outcome.relative)?;
 
-    // `--dry-run` alone is a dry run of the push: the plan is what it is for.
     let pushed = if args.push || args.dry_run {
         let push = crate::sync::push::PushOptions {
             issues: vec![key.clone()],
@@ -153,9 +141,7 @@ pub fn run(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     } else {
         None
     };
-    // The draft existed only so the dry run had something to plan from. Left
-    // behind, it was a `NEW-*` issue nobody asked to stage, which the next
-    // plain `push` would have created.
+    // The dry run's draft must go, or the next push creates it (ADR-0053).
     if args.dry_run {
         engine.projector.remove(&outcome.relative)?;
         engine.state.forget_issue(&key)?;
@@ -238,16 +224,11 @@ fn draft(
         );
     }
 
-    // With a summary in hand there is nothing that has to be asked, so nothing
-    // is: a scripted `create` behaves the same whether or not a terminal is
-    // attached. `--interactive` is how someone opts back into the form.
     if interactive && (args.interactive || seed.summary.is_none()) {
         let catalog = Catalog::from_rows(&engine.state.issues()?, seed.project.as_deref());
         if crate::tui::available() {
             return crate::tui::run(&mut CreateScreen::new(key, &catalog, &seed));
         }
-        // No alternate screen here — over a dumb terminal the line prompts are
-        // the whole interface rather than a consolation prize.
         let ui = Ui::new(true, !ctx.out.json && !ctx.out.quiet);
         return ask(&ui, &catalog, seed).map(Some);
     }
@@ -321,7 +302,7 @@ fn some(value: &str) -> Option<String> {
 /// A short random key that cannot collide with a real one.
 ///
 /// Short hex rather than a UUID: it appears in a filename, and it only has to
-/// be unique within one workspace (decision D14).
+/// be unique within one workspace (ADR-0014).
 fn new_key(engine: &Engine) -> Result<String> {
     use rand::RngExt;
     let existing: std::collections::HashSet<String> =
@@ -334,8 +315,6 @@ fn new_key(engine: &Engine) -> Result<String> {
             return Ok(candidate);
         }
     }
-    // Every candidate `NEW-xxxxxx` collided, which after this many tries means
-    // something is wrong with the workspace rather than with luck.
     Err(
         JiredError::generic("cannot allocate a temporary key for the new issue")
             .with_hint("run `jired push` to send the issues already staged, then try again"),
@@ -390,9 +369,6 @@ fn template(ctx: &Context, args: &CreateArgs) -> Result<IssueDoc> {
     let Some(name) = &args.template else {
         return Ok(blank());
     };
-    // A name means one of the workspace's templates; anything that exists as a
-    // path is that file, so a skeleton can live in the repository being worked
-    // on rather than having to be copied into every workspace first.
     let named = ctx.workspace.templates_dir().join(format!("{name}.md"));
     let as_path = std::path::Path::new(name);
     let path = if named.is_file() || !as_path.is_file() {
@@ -418,13 +394,10 @@ fn template(ctx: &Context, args: &CreateArgs) -> Result<IssueDoc> {
 fn with_identity(text: &str) -> String {
     let placeholder = "key: NEW-000000\nid: ''\njired: {}\n";
     let Some(rest) = text.strip_prefix("---\n") else {
-        // No header at all: the whole file is the body.
         return format!("---\n{placeholder}---\n\n{text}");
     };
     let (header, body) = match rest.split_once("\n---") {
         Some((h, b)) => (h, b),
-        // An opening fence and no closing one is not a header; leave it to the
-        // parser to say so, rather than guessing at where it ends.
         None => return text.to_string(),
     };
     let mut missing = String::new();

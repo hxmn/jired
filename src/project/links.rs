@@ -115,9 +115,7 @@ fn symlink(target: &Path, link: &Path) -> Result<()> {
 
 #[cfg(windows)]
 fn symlink(target: &Path, link: &Path) -> Result<()> {
-    // Windows needs to know whether the target is a file or a directory, and
-    // refuses without Developer Mode or elevation — which is exactly why the
-    // caller has a fallback.
+    // Windows needs the target's kind, and refuses without privileges (SPEC-0020).
     std::os::windows::fs::symlink_file(target, link)
         .map_err(|e| JiredError::generic(format!("cannot link {}: {e}", link.display())))
 }
@@ -214,13 +212,11 @@ mod tests {
             );
 
             match kind {
-                // A symlink or hard link reads as the issue itself.
                 LinkKind::Symlink | LinkKind::Hardlink => {
                     assert!(std::fs::read_to_string(&link)
                         .unwrap()
                         .contains("key: PROJ-1"));
                 }
-                // A stub names the issue and points at it.
                 LinkKind::Stub => {
                     let text = std::fs::read_to_string(&link).unwrap();
                     assert!(text.contains("link: '../../PROJ-1. Task.md'"), "{text}");
@@ -235,8 +231,6 @@ mod tests {
     fn auto_falls_back_rather_than_failing() {
         let (dir, issue) = workspace();
         let link = dir.path().join("by-parent/PROJ-9/PROJ-1. Task.md");
-        // On unix this lands on symlink; the point is that it always lands
-        // somewhere and the result is usable.
         let kind = create(&issue, &link, LinkMode::Auto).unwrap();
         assert!(matches!(
             kind,
@@ -261,8 +255,6 @@ mod tests {
         create(&issue, &link, LinkMode::Symlink).unwrap();
         std::fs::remove_file(&issue).unwrap();
 
-        // `exists()` is false for a broken symlink, so a naive check would
-        // leave it behind for good.
         assert!(!link.exists());
         remove(&link).unwrap();
         assert!(std::fs::symlink_metadata(&link).is_err());

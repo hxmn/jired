@@ -62,9 +62,7 @@ pub fn run(g: &GlobalArgs, args: &LogworkArgs, out: Out) -> Result<ExitCode> {
         return Err(JiredError::generic("cancelled — no time was booked"));
     };
 
-    // The last gate, so the flags-only path cannot get past what the form and
-    // the prompts both check: a duration Jira would refuse fails a push after
-    // the field edits beside it have already gone out.
+    // A bad duration fails the push after the field edits went out (ADR-0055).
     let time = booking.time.trim().to_string();
     if crate::doc::parse_duration(&time).is_none() {
         return Err(
@@ -77,8 +75,6 @@ pub fn run(g: &GlobalArgs, args: &LogworkArgs, out: Out) -> Result<ExitCode> {
     let started = booking.started.clone();
     let key = crate::project::naming::key_from_input(&booking.issue)?;
 
-    // A dry run stages to have something to plan from, and puts the file
-    // back afterwards: left in place, the next plain `push` sent it.
     let before = match args.dry_run {
         true => Some(crate::cli::cmd::edit::Snapshot::take(
             &mut ctx,
@@ -90,8 +86,6 @@ pub fn run(g: &GlobalArgs, args: &LogworkArgs, out: Out) -> Result<ExitCode> {
         doc.worklogs.push(WorklogEntry {
             id: WorklogId::New,
             time_spent: time.clone(),
-            // Left blank on purpose: the author is whoever pushes it, and
-            // writing a name here would only invite editing it.
             author: String::new(),
             started: started.clone(),
             body: booking.note.clone(),
@@ -151,9 +145,6 @@ fn seed(args: &LogworkArgs) -> Result<Seed> {
         .started
         .as_ref()
         .map(|text| {
-            // Read in the timezone the rest of the screen is printed in: a
-            // start time with no offset is one the person meant in their own.
-            // One that names its zone is kept in the words it was written in.
             crate::api::model::parse_local_timestamp(text)
                 .map(|t| {
                     if crate::api::model::names_a_zone(text) {
@@ -204,8 +195,6 @@ fn book(ctx: &mut Context, args: &LogworkArgs, seed: Seed) -> Result<Option<Book
             let mut screen = LogworkScreen::new(&project, &issues, now, &seed);
             return crate::tui::run(&mut screen);
         }
-        // No alternate screen here — over a dumb terminal the line prompts are
-        // the whole interface rather than a consolation prize.
         let ui = Ui::new(true, !ctx.out.json && !ctx.out.quiet);
         return ask(&ui, seed).map(Some);
     }
@@ -254,8 +243,6 @@ fn bookable(engine: &Engine, project: &str) -> Result<Vec<KnownIssue>> {
             summary: doc.frontmatter.summary.clone(),
             issue_type: doc.frontmatter.issue_type.clone(),
             status: doc.frontmatter.status.clone(),
-            // The form's issue field shows a key and a summary; the rest of a
-            // `KnownIssue` is the picker's table, which this screen does not draw.
             ..Default::default()
         });
     }
@@ -284,8 +271,6 @@ fn ask(ui: &Ui, seed: Seed) -> Result<Booking> {
             if crate::doc::parse_duration(&answer).is_some() {
                 break answer;
             }
-            // Re-asking beats failing: the value is one word, and whoever typed
-            // it is still sitting there.
             ui.question_line(format!("`{answer}` is not a length of time"));
         },
     };

@@ -32,9 +32,6 @@ CREATE TABLE account (
 CREATE UNIQUE INDEX account_profile ON account(profile);
 "#,
     },
-    // Which backend holds the secret. Rows written before this column existed
-    // are read as "keychain when there is a reference, otherwise this database",
-    // which is exactly what they meant.
     Migration {
         version: 2,
         sql: r#"
@@ -104,8 +101,7 @@ impl SessionStore {
         let conn = open_db(&path)?;
         migrate(&conn, "session.db", MIGRATIONS)?;
 
-        // The file holds credentials; enforce 0600 on every open, not just
-        // creation, so a careless chmod is corrected rather than tolerated.
+        // Checked on every open, so a careless chmod is corrected (ADR-0017).
         match restrict_file_mode(&path) {
             Ok(true) if existed => {
                 tracing::warn!("fixed permissions on {} (now 0600)", path.display());
@@ -293,7 +289,6 @@ mod tests {
 
     #[test]
     fn account_round_trips_with_its_credential() {
-        // Force the plaintext path so the test never touches a real keychain.
         let store = SessionStore::in_memory().unwrap();
         let stored = StoredSecret {
             blob: Some(b"tok".to_vec()),
@@ -345,8 +340,6 @@ mod tests {
     #[test]
     fn upsert_replaces_rather_than_duplicating() {
         let store = SessionStore::in_memory().unwrap();
-        // Keyring may or may not exist in the test environment; either backend
-        // is fine here, we only care that a second init does not add a row.
         let _ = store.upsert_account(new_account("one"));
         let _ = store.upsert_account(new_account("two"));
         let n: i64 = store

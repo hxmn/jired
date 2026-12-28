@@ -1,9 +1,9 @@
-//! Every REST route jired calls, named as the server names it [M6.3, D27].
+//! Every REST route jired calls, named as the server names it [M6.3, ADR-0027].
 //!
 //! Atlassian publishes no OpenAPI document for Data Center, but a Jira
 //! describes itself: Jersey serves a WADL beside each REST module it mounts,
 //! listing every resource, method and query parameter. `jired fetch-spec`
-//! fetches those; `specs/datacenter/10.7.4/` carries a recorded set; and
+//! fetches those; `docs/specs/datacenter/10.7.4/` carries a recorded set; and
 //! `tests/dc_spec_contract.rs` checks this table against it, so a route that
 //! does not exist, a method spelled wrong, or a parameter the server never
 //! declared fails the build rather than a user's push.
@@ -146,8 +146,6 @@ macro_rules! route {
     };
 }
 
-// ---- The platform API ----------------------------------------------------
-
 route!(SERVER_INFO, "getServerInfo", "GET", Api, "serverInfo");
 route!(MYSELF, "getUser", "GET", Api, "myself");
 route!(
@@ -186,12 +184,6 @@ route!(
     "project/{projectIdOrKey}",
 );
 
-// ---- What the built-in fields may hold ------------------------------------
-//
-// `jired issue-types`, `statuses`, `priorities` and `resolutions`. Each has a
-// paged `…/page` sibling on Data Center too, but the instance-wide lists run
-// to tens or hundreds and come back whole from these.
-
 route!(ISSUE_TYPES, "getIssueAllTypes", "GET", Api, "issuetype");
 route!(STATUSES, "getStatuses", "GET", Api, "status");
 route!(
@@ -204,12 +196,6 @@ route!(
 );
 route!(PRIORITIES, "getPriorities", "GET", Api, "priority");
 route!(RESOLUTIONS, "getResolutions", "GET", Api, "resolution");
-
-// ---- Versions ------------------------------------------------------------
-//
-// What `fix_versions:` and `affects_versions:` name. A project's whole list is
-// one unpaged array; `version` beside it pages across projects, which is not a
-// question jired asks.
 
 route!(
     PROJECT_VERSIONS,
@@ -229,13 +215,6 @@ route!(
     Api,
     "version/{id}",
 );
-
-// ---- Saved filters ---------------------------------------------------------
-//
-// A filter is a name, a JQL and the people it is shared with. Data Center
-// serves no way to list the filters an account owns — there is no `filter/my`
-// and no `filter/search` in its description — so `filter/favourite` is the only
-// listing, and the one a name is looked up in.
 
 route!(CREATE_FILTER, "createFilter", "POST", Api, "filter");
 route!(GET_FILTER, "getFilter", "GET", Api, "filter/{id}");
@@ -271,13 +250,6 @@ route!(
     Api,
     "filter/{id}/permission/{permission-id}",
 );
-
-// ---- Permission schemes ----------------------------------------------------
-//
-// Who may do what in a project. The scheme is read through the project, since
-// that is the one a workspace knows; the grants are written through the scheme,
-// since that is what holds them — and a scheme can be shared, so writing one
-// changes every project that uses it.
 
 route!(
     PROJECT_PERMISSION_SCHEME,
@@ -406,12 +378,6 @@ route!(
     "permissionscheme/{schemeId}/permission/{permissionId}",
 );
 
-// ---- Project roles ----------------------------------------------------------
-//
-// A role is instance-wide — Administrators, Developers — and who holds it is
-// per project. Holders are named by username, not by user key: a grant and a
-// role member spell the same person differently on the wire.
-
 route!(
     /// Every role the instance defines, with its description.
     ALL_ROLES,
@@ -467,12 +433,6 @@ route!(
     "user",
     "group",
 );
-
-// ---- Screens ----------------------------------------------------------------
-//
-// A screen's tabs and the fields on them are public REST on both deployments;
-// which screen a project uses for what is not, on a Data Center, and is read
-// from the project settings page instead (`OUTSIDE_THE_SPEC`).
 
 route!(
     SCREEN_TABS,
@@ -553,12 +513,6 @@ route!(
     Api,
     "screens/{screenId}/tabs/{tabId}/fields/{id}/move"
 );
-
-// ---- The directory: users and groups ----------------------------------------
-//
-// What an administrator reads and changes about people and groups. A user is
-// named by username here and by account id on Cloud; a group by its name here
-// and by its id on Cloud, where names can repeat.
 
 route!(
     /// One page of a group's members. Inactive accounts are asked for: an
@@ -915,8 +869,6 @@ route!(
     "actionDescriptorId",
 );
 
-// ---- The Agile API -------------------------------------------------------
-
 route!(
     BOARDS,
     "getAllBoards",
@@ -1140,8 +1092,6 @@ mod tests {
             ),
             "/rest/api/2/issue/DC-77/comment/10500"
         );
-        // Several parameters keep the order they were given, because the tests
-        // that pin these URLs read them as strings.
         assert_eq!(
             BOARD_SPRINTS.url(
                 "/rest/agile/1.0",
@@ -1150,8 +1100,6 @@ mod tests {
             ),
             "/rest/agile/1.0/board/12/sprint?startAt=0&maxResults=50"
         );
-        // A key is whatever an administrator made it, and a JQL is whatever the
-        // user typed; neither may end the path early or start a parameter.
         assert_eq!(
             GET_ISSUE.url("/rest/api/2", &[("issueIdOrKey", "A B/C")], &[]),
             "/rest/api/2/issue/A%20B%2FC"
@@ -1165,7 +1113,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "the server does not declare")]
     fn an_undeclared_query_parameter_is_a_programming_error() {
-        // `getIssue` takes `fields`; `field` is the mistake this catches.
         GET_ISSUE.url(
             "/rest/api/2",
             &[("issueIdOrKey", "DC-77")],
@@ -1287,8 +1234,6 @@ mod tests {
         }
         assert_eq!(ALL.len(), 99, "a route was added without a test naming it");
 
-        // `getIssue` is a method id in both modules, so nothing may key on the
-        // id alone — the contract test keys on (method, path).
         assert_eq!(
             ALL.iter().filter(|r| r.module == Module::Agile).count(),
             9,

@@ -63,8 +63,6 @@ pub fn run(g: &GlobalArgs, cmd: &LabelCmd, out: Out) -> Result<ExitCode> {
         LabelCmd::Set(a) => (Verb::Set, a),
     };
 
-    // Jira labels cannot contain spaces; a value with one is a list somebody
-    // separated the wrong way, and sending it would create a label nobody meant.
     let wanted: Vec<String> = args
         .label
         .split(',')
@@ -164,7 +162,6 @@ mod tests {
         let mut labels = list(&["auth"]);
         assert!(apply(&mut labels, Verb::Add, &list(&["regular"])));
         assert_eq!(labels, ["auth", "regular"]);
-        // Already there: not a change, so nothing is staged for it.
         assert!(!apply(&mut labels, Verb::Add, &list(&["regular"])));
         assert_eq!(labels, ["auth", "regular"]);
     }
@@ -183,8 +180,6 @@ mod tests {
         assert!(apply(&mut labels, Verb::Set, &list(&["b", "a"])));
         assert_eq!(labels, ["b", "a"]);
         assert!(!apply(&mut labels, Verb::Set, &list(&["b", "a"])));
-        // Clearing is `set` with nothing, which the CLI refuses; the list
-        // itself has no opinion.
         assert!(apply(&mut labels, Verb::Set, &[]));
         assert!(labels.is_empty());
     }

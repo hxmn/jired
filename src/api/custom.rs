@@ -26,7 +26,7 @@ pub fn simplify(v: &Value) -> Value {
     match v {
         Value::Array(items) => {
             let simplified: Vec<Value> = items.iter().map(simplify).collect();
-            // A mixed array could not be expanded again without guessing.
+            // A mixed array could not be expanded again without guessing (SPEC-0008).
             if simplified.iter().all(is_scalar) {
                 Value::Array(simplified)
             } else {
@@ -37,7 +37,7 @@ pub fn simplify(v: &Value) -> Value {
             if let Some(mention) = user_mention(v) {
                 return Value::String(mention);
             }
-            // A cascading select's child is half the value; flattening loses it.
+            // A cascading select's child is half the value (SPEC-0008).
             if map.contains_key("child") {
                 return v.clone();
             }
@@ -65,19 +65,15 @@ pub fn expand(
     meta: Option<&FieldMeta>,
     deployment: Deployment,
 ) -> Value {
-    // Someone who kept the full Jira shape gets it sent back untouched.
     if is_wire_shape(edited) {
         return edited.clone();
     }
     if is_empty(edited) {
-        // Jira clears a field by being sent null, whatever its type.
+        // Jira clears a field of any type by null (SPEC-0008).
         return Value::Null;
     }
 
-    // Cloud's paragraph field takes a document, and a plain string sent to it
-    // is a 400 asking for "an Atlassian Document". Written as text, it is
-    // converted the way a description is. Data Center's takes the string —
-    // wiki markup already, which a Markdown pass would only mangle.
+    // Cloud's paragraph field refuses a string; Data Center's takes wiki text (SPEC-0008).
     if let (Value::String(text), crate::api::Markup::Adf) = (edited, deployment.markup()) {
         if is_rich_text(previous, meta) {
             return crate::convert::from_markdown(text, crate::api::Markup::Adf, &[])
@@ -99,8 +95,6 @@ pub fn expand(
                 .map(|i| wrap(i, target.element, deployment))
                 .collect(),
         ),
-        // One value written where the field takes several is an obvious
-        // intention, not an error worth failing the push over.
         (true, one) => json!([wrap(one, target.element, deployment)]),
         (false, Value::Array(items)) => match items.first() {
             Some(first) => wrap(first, target.element, deployment),
@@ -272,7 +266,6 @@ mod tests {
             simplify(&json!({"accountId": "5b10a2", "displayName": "Ilya A"})),
             json!("@[Ilya A](5b10a2)")
         );
-        // Data Center users are identified by name rather than accountId.
         assert_eq!(
             simplify(&json!({"name": "ilya", "displayName": "Ilya A"})),
             json!("@[Ilya A](ilya)")
@@ -361,7 +354,6 @@ mod tests {
             ),
             json!({"name": "ilya"})
         );
-        // A number typed as a string still goes out as a number.
         assert_eq!(
             expand(
                 &json!("13"),
@@ -371,7 +363,6 @@ mod tests {
             ),
             json!(13.0)
         );
-        // Plain text needs no wrapper at all.
         assert_eq!(
             expand(
                 &json!("free text"),
@@ -452,7 +443,6 @@ mod tests {
             assert_eq!(back, raw, "{raw} did not survive the round trip");
         }
 
-        // Users lose their display name, which the server fills back in.
         let user = json!({"accountId": "5b10a2", "displayName": "Ilya A"});
         assert_eq!(
             expand(&simplify(&user), Some(&user), None, Deployment::Cloud),

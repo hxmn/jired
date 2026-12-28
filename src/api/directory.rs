@@ -70,14 +70,6 @@ pub fn group_page_from_json(v: &Value) -> GroupPage {
     GroupPage { members, total }
 }
 
-// ---- The calls that change the directory ----------------------------------
-//
-// Planned here, as data, so that `--dry-run` prints the very request a write
-// then sends. Three of the bodies come from Atlassian's reference rather than a
-// recording — `createUser`'s members, `updateUser`'s `active`, and
-// `addUserToGroup`'s `name` — and every command reads back what it wrote, which
-// is what would catch one of them being wrong.
-
 /// What a dry run writes for the account id an invitation has not been given.
 pub const NEW_ACCOUNT: &str = "{accountId}";
 
@@ -91,8 +83,7 @@ pub fn create_user(d: Deployment, user: &NewUser) -> Call {
             "emailAddress": user.email,
             "notification": user.notify,
         }),
-        // Product access is asked for by name: without it the invitation makes
-        // a site member who cannot open Jira.
+        // Without `products` the invited member cannot open Jira (SPEC-0008).
         Deployment::Cloud => json!({
             "emailAddress": user.email,
             "products": ["jira-software"],
@@ -390,7 +381,6 @@ mod tests {
             remove_group(Deployment::Cloud, &cqa, Some(&cops)).path,
             "/rest/api/3/group?groupId=g-qa&swapGroupId=g-ops"
         );
-        // Without an id, Cloud is asked by name.
         assert_eq!(
             remove_group(Deployment::Cloud, &qa, None).path,
             "/rest/api/3/group?groupname=qa"

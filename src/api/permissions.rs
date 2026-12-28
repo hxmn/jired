@@ -230,13 +230,6 @@ pub fn delete_grant(d: Deployment, scheme_id: &str, grant_id: &str) -> Call {
     }
 }
 
-// ---- The calls that make, change and assign a scheme ------------------------
-//
-// That a `POST` with `permissions` creates the scheme with those grants, and
-// that a `PUT` without them leaves the grants alone, is Atlassian's reference
-// rather than a recording. The commands read the scheme back after either,
-// which is what would catch it being wrong.
-
 /// The members a create accepts of a grant's holder; the rest of what a read
 /// shows — the role's name, the group, the user — is the server's decoration.
 const HOLDER_MEMBERS: &[&str] = &["type", "parameter", "value"];
@@ -401,7 +394,6 @@ mod tests {
         .unwrap();
         assert_eq!(s.grants[0].holder.spelling(), "user:5b10a2ilya");
         assert_eq!(s.grants[0].holder.label.as_deref(), Some("Ilya A"));
-        // Not expanded: the parameter is what there is to go by.
         assert_eq!(s.grants[1].holder.spelling(), "group:dc-ops");
     }
 
@@ -484,7 +476,6 @@ mod tests {
             cloud.body["holder"],
             json!({"type": "group", "parameter": "qa", "value": "g-3"})
         );
-        // A holder that names nothing says nothing more.
         let bare = add_grant(
             Deployment::DataCenter,
             "1",

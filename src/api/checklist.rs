@@ -61,7 +61,7 @@ pub const PROPERTY: &str = "com.railsware.SmartChecklist.checklist";
 pub fn from_field(value: &Value) -> Vec<ChecklistEntry> {
     match value {
         Value::String(s) => from_str(s),
-        // Data Center wraps the stringified checklist in a single-element array.
+        // Data Center wraps the dumped checklist in a one-element array (SPEC-0007).
         Value::Array(items) => items.iter().flat_map(from_field).collect(),
         Value::Object(_) => from_json(value),
         _ => Vec::new(),
@@ -102,10 +102,7 @@ pub fn parse_text(text: &str) -> Vec<ChecklistEntry> {
             out.push(ChecklistEntry::Header(header.trim().to_string()));
             continue;
         }
-        // A note continues the previous item rather than starting a new one.
-        // Both spellings are read: which one an instance writes is the plugin's
-        // business, and a note taken for an item of its own would be pushed
-        // back as one.
+        // Both note spellings: a note read as an item is pushed back as one (SPEC-0007).
         if let Some(note) = t.strip_prefix(">>").or_else(|| t.strip_prefix('>')) {
             if let Some(ChecklistEntry::Item(last)) = out.last_mut() {
                 append_description(last, note.trim());
@@ -117,8 +114,7 @@ pub fn parse_text(text: &str) -> Vec<ChecklistEntry> {
                 Some((name, title)) => (checked, meaningful_status(name, checked), title),
                 None => (checked, status.map(str::to_string), title.trim()),
             },
-            // A line with no marker is still an item; dropping it would lose
-            // content that a person can plainly see in Jira.
+            // An unmarked line is an item too; dropping it loses what Jira shows (SPEC-0007).
             None => (false, None, t),
         };
         out.push(ChecklistEntry::Item(ChecklistItem {
@@ -244,16 +240,13 @@ fn marker_for(item: &ChecklistItem) -> Option<String> {
     if let Some(marker) = builtin {
         return Some(marker.to_string());
     }
-    // One of the four against the wrong checkbox is not something the plugin
-    // could have written, so it is not something jired guesses at.
+    // A built-in status on the wrong checkbox is refused, not guessed at (SPEC-0007).
     if ["TO DO", "IN PROGRESS", "DONE", "SKIPPED"]
         .iter()
         .any(|s| named(s))
     {
         return None;
     }
-    // A status the instance configured itself. A name the instance does not
-    // have is dropped by the plugin, and push's re-read reports that.
     let name = item.status.as_deref()?.trim();
     if name.is_empty() || name.contains(['[', ']']) {
         return None;
@@ -296,7 +289,6 @@ pub fn normalized(text: &str) -> String {
 }
 
 fn canonical_line(line: &str) -> String {
-    // Every marker is one ASCII character followed by a space.
     let (marker, text) = match split_marker(line) {
         Some(_) => line.split_at(2),
         None => ("", line),
@@ -341,8 +333,7 @@ fn parse_dump(dump: &str) -> Vec<ChecklistEntry> {
             },
         ));
     }
-    // The server lists items in whatever order the database returned them; rank
-    // is what the checklist actually looks like in Jira.
+    // Items arrive in database order; rank is the order Jira shows (SPEC-0007).
     items.sort_by_key(|(rank, _)| *rank);
     items
         .into_iter()
@@ -462,7 +453,6 @@ mod tests {
     fn the_data_center_dump_becomes_items_in_rank_order() {
         let entries = from_field(&json!([DUMP]));
         assert_eq!(entries.len(), 3);
-        // rank 0 first, whatever order the server listed them in.
         assert_eq!(item(&entries[0]).title, "Analyse the request");
         assert_eq!(item(&entries[1]).title, "Refine the ticket");
         assert_eq!(item(&entries[2]).title, "Hand over to @abercrombie.d");
@@ -473,7 +463,6 @@ mod tests {
         let entries = from_field(&json!([DUMP]));
         assert_eq!(item(&entries[0]).status.as_deref(), Some("IN PROGRESS"));
         assert!(!item(&entries[0]).checked);
-        // TO DO on an empty box and DONE on a ticked one are noise.
         assert_eq!(item(&entries[1]).status, None);
         assert_eq!(item(&entries[2]).status, None);
         assert!(item(&entries[2]).checked);
@@ -516,8 +505,6 @@ mod tests {
         }
         assert_eq!(note_marker("+ Analyse\n> Ask first\n"), ">");
         assert_eq!(note_marker("+ Analyse\n>> Ask first\n"), ">>");
-        // Nothing to learn from: the plugin's own spelling, since `>>` is a
-        // nested quote to it.
         assert_eq!(note_marker("+ Analyse\n"), ">");
     }
 
@@ -538,7 +525,6 @@ mod tests {
             to_text(&entries, ">>").unwrap(),
             "# Analysis\n~ Analyse\n>> ask first\n- Refine\n+ Ship\nx Skip me\n"
         );
-        // The note is written in whichever spelling the instance uses.
         assert!(to_text(&entries, ">").unwrap().contains("\n> ask first\n"));
     }
 
@@ -591,8 +577,6 @@ mod tests {
         };
         assert_eq!(to_text(&spelled(false, "TO DO"), NOTE).unwrap(), "- Item\n");
         assert_eq!(to_text(&spelled(true, "done"), NOTE).unwrap(), "+ Item\n");
-        // The right name against the wrong checkbox is not something the plugin
-        // could have written, so it is not something jired guesses at.
         assert!(to_text(&spelled(true, "TO DO"), NOTE).is_err());
     }
 
@@ -628,8 +612,6 @@ mod tests {
             normalized(&text)
         );
 
-        // Brackets later in the text are not a status, and a leading link
-        // stays a link.
         for title in ["Check [this] first", "[docs](https://wiki/x) read"] {
             let item = vec![ChecklistEntry::Item(ChecklistItem {
                 checked: false,

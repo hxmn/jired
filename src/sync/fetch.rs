@@ -81,34 +81,24 @@ pub fn run_with(
     args: &FetchOptions,
 ) -> Result<FetchReport> {
     let started = Utc::now();
-    // Read before anything is asked of the server: a time that means nothing
-    // is a mistake about the command, and found after the field and board
-    // refreshes it would have cost them for nothing.
     let updated_since = args
         .updated_since
         .as_deref()
         .map(|text| updated_since(text, started))
         .transpose()?;
 
-    // Refresh the field definitions first: everything downstream that re-reads
-    // a snapshot resolves custom fields through them.
+    // First: snapshots read later resolve custom fields through these (ADR-0078).
     match crate::api::block_on(client.fields()) {
         Ok(fields) if !fields.is_empty() => engine.state.save_field_meta(&fields)?,
         Ok(_) => {}
         Err(e) => tracing::warn!("cannot refresh field definitions: {}", e.message),
     }
 
-    // The watermark says the whole project was read as of then, so only a
-    // fetch that read the whole project may move it: `pull PROJ-1` moved it
-    // to now, and an edit made to PROJ-7 in between was behind every
-    // incremental pull after that, until `--full`. A sprint or a board is a
-    // narrower scope just as a query is.
+    // Only a whole-project fetch may move it, or later edits are missed (ADR-0078).
     let named = !args.wanted_issues()?.is_empty();
     let scope_is_whole_project =
         !named && args.jql.is_none() && args.sprint.is_none() && args.board.is_none();
 
-    // Boards and sprints drive the grouping folders; caching them here is what
-    // lets `doctor --regroup` rebuild without a network round trip.
     let mut permission_scheme = None;
     let mut project_roles = None;
     let mut project_screens = None;
@@ -116,16 +106,11 @@ pub fn run_with(
         if let Err(e) = cache_agile(engine, client, &project) {
             tracing::debug!("agile metadata unavailable: {}", e.message);
         }
-        // What `fix_versions:` is checked against at push time. Best-effort for
-        // the same reason the boards are: a listing that fails leaves the old
-        // one standing, or none — and with none, push checks nothing rather
-        // than refusing every name.
+        // Best-effort: without a list, push checks no version name (ADR-0074).
         match crate::api::block_on(client.versions(&project)) {
             Ok(versions) => engine.state.replace_versions(&project, &versions)?,
             Err(e) => tracing::warn!("cannot refresh the versions of {project}: {}", e.message),
         }
-        // The project's, so a fetch of a few of its issues has no business
-        // with it, and a pull of a few would not write it.
         if scope_is_whole_project && crate::sync::permissions::enabled(ctx)? {
             permission_scheme = Some(crate::sync::permissions::refresh(engine, client, &project)?);
         }
@@ -138,8 +123,6 @@ pub fn run_with(
             )?);
         }
     }
-    // What `jired link` checks a direction against. Best-effort like the rest:
-    // without a list it checks nothing, and push still refuses at plan time.
     match crate::api::block_on(client.link_types()) {
         Ok(types) if !types.is_empty() => engine.state.save_link_types(&types)?,
         Ok(_) => {}
@@ -147,11 +130,9 @@ pub fn run_with(
     }
 
     let watermark = engine.state.last_fetch_at()?;
-    // Issues asked for by key are read whatever their `updated`: one the
-    // watermark had already passed was otherwise never fetched at all.
+    // Named issues ignore the watermark, which may have passed them (ADR-0078).
     let incremental = !args.full && !named && args.updated_since.is_none() && watermark.is_some();
-    // A fetch of the whole project that stopped part way left the newest
-    // `updated` it stored; going on from there is the rest of that walk.
+    // An interrupted walk goes on from the newest `updated` it stored (ADR-0078).
     let resume = (scope_is_whole_project && !args.full && args.updated_since.is_none())
         .then(|| engine.state.fetch_resume_at())
         .transpose()?
@@ -162,8 +143,7 @@ pub fn run_with(
     };
     let since = from.map(skew_adjusted);
 
-    // A date literal is written in the zone Jira will read it in, which is the
-    // one it renders timestamps in; with nothing stored to say, UTC.
+    // Jira reads a date in the zone it renders timestamps in (SPEC-0019).
     let offset = engine
         .state
         .server_offset()?
@@ -171,8 +151,6 @@ pub fn run_with(
     let jql = build_jql(ctx, args, since.as_ref(), updated_since.as_ref(), offset)?;
     tracing::debug!(%jql, "searching");
 
-    // A first fetch of a few hundred issues is several round trips; without
-    // this it looks like a hang.
     let progress = crate::sync::progress::Progress::spinner(ctx.out, "searching");
     let mut query = SearchQuery {
         jql: jql.clone(),
@@ -187,11 +165,7 @@ pub fn run_with(
     let mut fetched = 0usize;
     let mut changed_keys = Vec::new();
     let mut newest = resume;
-    // Issues named by key are read one by one rather than searched for: the
-    // search index is eventually consistent, so an issue created a moment ago
-    // was not in it yet, and Cloud answers a key it does not have with an
-    // empty page rather than an error — `pull PROJ-92` read nothing and said
-    // it was fine. `GET /issue/{key}` is consistent at once, and says 404.
+    // Search lags, and Cloud hides an unknown key; `GET` does neither (SPEC-0019).
     let mut named_page = match named {
         true => Some(read_named(ctx, client, &args.wanted_issues()?)?),
         false => None,
@@ -212,15 +186,11 @@ pub fn run_with(
         progress.set_message(format!("fetched {fetched} of {} issue(s)", page.total));
         let links = web_links(ctx, engine, client, args, &page.issues)?;
         let resumable = scope_is_whole_project && args.updated_since.is_none();
-        // One commit a page, its issues and how far the walk got together:
-        // interrupted after this, the next fetch asks only for what is newer
-        // than the newest stored.
+        // Issues and progress commit together, so a stopped walk can resume (ADR-0078).
         engine.state.write(|state| {
             for (issue, links) in page.issues.into_iter().zip(links) {
                 newest = Some(newest.map_or(issue.updated, |n| n.max(issue.updated)));
                 let key = issue.key.clone();
-                // Once each: an issue edited during the walk moves to its end,
-                // and is met again there.
                 if store(engine, issue, links)? && !changed_keys.contains(&key) {
                     changed_keys.push(key.clone());
                 }
@@ -250,15 +220,10 @@ pub fn run_with(
     }
     progress.finish();
     changed_keys.sort();
-    // A parent is not part of an incremental fetch when only its sub-tasks
-    // changed, so the list it carries is brought up to date from theirs.
+    // Sub-tasks can change without their parent, so update its list (ADR-0078).
     engine.state.reconcile_subtasks()?;
 
-    // Only a walk of the whole project from the start can tell "gone" from
-    // "outside this query"; one that went on from an earlier stop saw only
-    // what changed since, and so did one `--updated-since` started late —
-    // which never sets `since`, and so marked every issue it did not read
-    // deleted, for `clean` to offer their files.
+    // Only a full walk can tell a deleted issue from one out of scope (ADR-0078).
     let deleted = if scope_is_whole_project && since.is_none() && args.updated_since.is_none() {
         let missing: Vec<String> = engine
             .state
@@ -273,8 +238,7 @@ pub fn run_with(
         0
     };
 
-    // `--updated-since` read only what changed after a time of its own
-    // choosing, which may be later than the watermark.
+    // `--updated-since` may start later than the watermark (ADR-0078).
     if scope_is_whole_project && args.updated_since.is_none() {
         engine.state.set_last_fetch_at(&started)?;
         engine.state.set_fetch_resume_at(None)?;
@@ -318,8 +282,7 @@ fn web_links(
     let mut moved = Vec::with_capacity(issues.len());
     for issue in issues {
         let previous = engine.state.issue(&issue.key)?.and_then(|row| row.remote);
-        // Decided the way `upsert_remote` decides what changed: the stored
-        // second, and the payload's own milliseconds when the seconds tie.
+        // The test `upsert_remote` uses, so both agree on what changed (ADR-0078).
         let stamp = crate::api::model::format_timestamp;
         let exact = crate::store::state::exact_updated;
         moved.push(previous.as_ref().is_none_or(|p| {
@@ -453,8 +416,6 @@ pub fn build_jql(
     } else if let Some(jql) = &args.jql {
         clauses.push(format!("({jql})"));
     } else {
-        // No prompt here: the error below names the flag and the setting, which
-        // is more use to both a person and a script than a bare `key:` prompt.
         let project = ctx
             .resolver
             .resolve_quiet("workspace.project")?
@@ -470,12 +431,9 @@ pub fn build_jql(
         clauses.push(format!("sprint = {}", jql_quote(sprint)));
     }
     if let Some(board) = &args.board {
-        // Boards are addressed through their filter in JQL.
         clauses.push(format!("filter in (\"{board}\")"));
     }
-    // Both are instants, written the one way Jira's parser takes and in the
-    // zone it reads them in. Pasted in as typed, `2026-12-01T00:00:00Z` and
-    // `2h` were JQL Cloud answered with an empty page rather than an error.
+    // Cloud answers a date it cannot read with an empty page, not an error (SPEC-0019).
     if let Some(since) = updated_since.or(since) {
         clauses.push(format!(
             "updated >= {}",
@@ -483,7 +441,7 @@ pub fn build_jql(
         ));
     }
 
-    // Deterministic ordering keeps pagination stable while issues change.
+    // A fixed order keeps pages stable while issues change (ADR-0078).
     Ok(format!("{} ORDER BY updated ASC", clauses.join(" AND ")))
 }
 

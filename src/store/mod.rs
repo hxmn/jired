@@ -1,6 +1,6 @@
 //! SQLite storage [M1.5, M1.7].
 //!
-//! Two databases with deliberately different lifecycles (decision D17):
+//! Two databases with deliberately different lifecycles (ADR-0017):
 //! [`session`] holds identity and credentials and is precious; [`state`] is a
 //! cache plus the push journal, and deleting it must always be recoverable by
 //! re-fetching.
@@ -44,7 +44,6 @@ pub fn migrate(conn: &Connection, name: &str, migrations: &[Migration]) -> Resul
                 .with_detail("database", name)
                 .with_hint(recovery_hint(name))
         })?;
-        // PRAGMA cannot be parameterized.
         tx.pragma_update(None, "user_version", m.version)?;
         tx.commit()?;
         tracing::debug!(database = name, version = m.version, "applied migration");
@@ -57,9 +56,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(crate::error::io_ctx("create", parent))?;
     }
-    // Failing to *open* a file is almost never corruption — it is a permission
-    // or a path — and telling someone their state is corrupt sends them to
-    // delete a database that is fine.
+    // Failing to open is not corruption; saying so gets good data deleted (ADR-0074).
     let conn = Connection::open(path).map_err(|e| {
         JiredError::generic(format!("cannot open {}: {e}", path.display()))
             .with_detail("path", path.display().to_string())
@@ -74,7 +71,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
 /// How to recover a given database.
 ///
 /// The distinction matters more than anything else in the message: `state.db` is
-/// a cache and deleting it is safe (decision D17); `session.db` holds the
+/// a cache and deleting it is safe (ADR-0017); `session.db` holds the
 /// credential and deleting it means authenticating again.
 pub fn recovery_hint(name: &str) -> &'static str {
     if name.contains("state") {

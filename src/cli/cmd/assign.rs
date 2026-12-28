@@ -107,11 +107,7 @@ fn resolve_assignee(ctx: &mut Context, args: &AssignArgs, out: Out) -> Result<Op
 
     let engine = Engine::open(ctx)?;
     let client = engine.client(ctx)?;
-    // Scoped to the issue: the question is who can be assigned *this*, which is
-    // a smaller set than who exists, and offering a name the server will then
-    // refuse is worse than offering none. With several issues the first one
-    // scopes the search — one person is being written everywhere, and an issue
-    // that person cannot hold gets the server's own refusal at push time.
+    // Assignable users only; the first issue scopes the search (ADR-0054).
     let key = crate::project::naming::key_from_input(&args.issues[0])?;
     let matches =
         crate::api::block_on(client.search_users(query, crate::api::UserScope::Issue(&key)))?;
@@ -121,8 +117,6 @@ fn resolve_assignee(ctx: &mut Context, args: &AssignArgs, out: Out) -> Result<Op
             .with_detail("query", query.clone())),
         1 => Ok(format_user(matches.first())),
         _ => {
-            // Picking one silently could assign the wrong person, which is
-            // exactly the sort of mistake nobody reviews.
             let names: Vec<String> = matches
                 .iter()
                 .map(|u| format!("{} ({})", u.display_name, u.id))

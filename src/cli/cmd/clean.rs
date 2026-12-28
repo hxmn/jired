@@ -41,15 +41,12 @@ pub fn run(g: &GlobalArgs, args: &CleanArgs, out: Out) -> Result<ExitCode> {
     let mut orphans = Vec::new();
     for (key, file) in &files {
         let (reason, row) = match known.get(key.as_str()) {
-            // A locally created issue is not an orphan; it is unpushed work.
             _ if key.starts_with("NEW-") => continue,
             None => ("not tracked", None),
             Some(row) if row.deleted_remote => ("gone from the server", Some(*row)),
             Some(_) => continue,
         };
 
-        // "Dirty" here means the file holds edits the server has never seen, so
-        // deleting it would lose them for good.
         let dirty = match row.and_then(|r| r.base.as_ref()) {
             Some(base) => engine
                 .projector
@@ -130,7 +127,6 @@ pub fn run(g: &GlobalArgs, args: &CleanArgs, out: Out) -> Result<ExitCode> {
         &serde_json::json!({"dry_run": false, "removed": removed, "kept": kept}),
     );
 
-    // Leaving work behind is not a failure, but it is not a clean sweep either.
     Ok(if kept.is_empty() {
         ExitCode::Success
     } else {

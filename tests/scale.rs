@@ -55,8 +55,6 @@ fn generate_with(dir: &Path, count: usize, attached: bool) {
                 "labels": ["generated", "scale"],
                 "components": [],
                 "created": "2026-01-01T09:00:00.000+0000",
-                // Spread over days so an incremental fetch has a real watermark
-                // to filter on rather than one indistinguishable instant.
                 "updated": format!(
                     "2026-08-{:02}T{:02}:00:00.000+0000",
                     1 + (i % 17),
@@ -174,8 +172,6 @@ fn a_large_workspace_stays_workable() {
     );
     timings.push(pull);
 
-    // The interesting case: a pull with nothing to do must not rewrite
-    // anything, and must not take materially longer than reading the files.
     let repull = run(dir.path(), &fixtures, "pull (no changes)", &["pull"]);
     assert_eq!(repull.doc["unchanged"], ISSUES);
     assert_eq!(repull.doc["updated"].as_array().unwrap().len(), 0);
@@ -184,13 +180,9 @@ fn a_large_workspace_stays_workable() {
     timings.push(run(dir.path(), &fixtures, "status (clean)", &["status"]));
     timings.push(run(dir.path(), &fixtures, "diff (clean)", &["diff"]));
 
-    // Now dirty a tenth of the workspace and time the scan that has to notice.
     let dirty = ISSUES / 10;
     for i in 1..=dirty {
-        // Built by the same function the projector names files with. Spelling
-        // it out here is how this stopped finding them: the number in a
-        // filename is zero-padded, and a literal `BIG-1.` has not matched a
-        // written file since that convention landed.
+        // Named by `naming`: a literal `BIG-1.` misses zero-padded names (ADR-0070).
         let name = jired::project::naming::file_name(
             &format!("BIG-{i}"),
             &format!("Issue number {i} with a reasonably long summary line"),
@@ -227,8 +219,7 @@ fn a_large_workspace_stays_workable() {
         bytes as f64 / 1024.0 / ISSUES as f64
     );
 
-    // The plan's claim: a dirty scan of a thousand files inside a second. Scale
-    // the budget to the size actually used, with headroom for slow CI.
+    // The plan says one second per thousand files; the rest is headroom (ADR-0070).
     let scan = timings
         .iter()
         .find(|t| t.label == "status (10% dirty)")
@@ -241,7 +232,6 @@ fn a_large_workspace_stays_workable() {
         budget.as_secs_f64()
     );
 
-    // A no-op pull must not cost dramatically more than a status.
     let repull = timings
         .iter()
         .find(|t| t.label == "pull (no changes)")
@@ -276,8 +266,7 @@ fn an_attachless_pull_does_not_grow_with_attachments() {
     let (dir, attached) = pull_of(true);
 
     assert!(
-        // The generated project has no versions, which the pull also warns
-        // about; a download attempt is what this is looking for.
+        // The project has no versions, which the pull also warns about (ADR-0070).
         attached.doc["warnings"]
             .as_array()
             .is_none_or(|w| w.iter().all(|w| !w.to_string().contains("download"))),
@@ -298,8 +287,7 @@ fn an_attachless_pull_does_not_grow_with_attachments() {
         per_issue(&bare),
         per_issue(&attached)
     );
-    // Storing the metadata is the whole of the difference; the headroom is
-    // for a noisy machine, not for a request per issue.
+    // Headroom for a noisy machine, not for a request per issue (ADR-0070).
     assert!(
         attached.elapsed < bare.elapsed * 2,
         "{:?} with attachments against {:?} without",

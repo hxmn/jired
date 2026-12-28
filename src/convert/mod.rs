@@ -92,12 +92,7 @@ pub fn to_markdown_in(rich: &RichText, attachments: Option<&str>) -> Converted {
         RichText::Empty => return Converted::default(),
     };
     Converted {
-        // A file is read back a line at a time, and `\r\n` comes back as `\n`:
-        // a code block pasted from Windows into Jira kept its `\r` on the way
-        // into the snapshot's rendering and lost it on the way out of the file,
-        // so a comment nobody had touched compared as edited and was planned as
-        // one. Line endings are not content worth an edit to someone else's
-        // comment; they are written the one way the file can keep.
+        // The file cannot keep `\r\n`; left in, untouched comments planned as edits (ADR-0040).
         markdown: markdown::render_with(&doc, &store, attachments).replace("\r\n", "\n"),
         raw: store.into_blocks(),
     }
@@ -152,7 +147,7 @@ pub fn edited_regions(md: &str, raw: &[RawBlock]) -> Vec<String> {
     let lf = |s: &str| s.replace("\r\n", "\n");
     raw.iter()
         .filter(|b| match markdown::region_body(md, &b.id) {
-            // A deleted region counts as an edit: pushing would drop content.
+            // A deleted region is an edit too: pushing would drop its content (ADR-0039).
             None => true,
             Some(body) => {
                 markdown::dedent_region(lf(&body).trim_end())
@@ -173,7 +168,6 @@ mod tests {
     fn a_guarded_panic_comes_back_as_its_message_and_place() {
         let caught = guarded(|| -> usize { "Ф"[1..].len() }).unwrap_err();
         assert!(caught.contains("is not a char boundary"), "{caught}");
-        // Windows names the file with backslashes.
         assert!(
             caught.replace('\\', "/").contains("src/convert/mod.rs:"),
             "{caught}"
@@ -200,7 +194,6 @@ mod tests {
         let back = from_markdown(&converted.markdown, Markup::Adf, &converted.raw);
         assert_eq!(back, RichText::Adf(adf));
 
-        // Wiki: a region inside a cell stays in its cell.
         let wiki = "|{color:red}hot{color}|b|";
         let converted = to_markdown(&RichText::Wiki(wiki.into()));
         assert!(edited_regions(&converted.markdown, &converted.raw).is_empty());
@@ -277,8 +270,6 @@ mod tests {
             "nothing was edited:\n{md}"
         );
 
-        // The prefix is stripped, not ignored: an edit inside the quote is
-        // still an edit.
         let touched = md.replace("mind the gap", "mind the step");
         assert_eq!(
             edited_regions(&touched, store.blocks()),
@@ -329,8 +320,6 @@ mod tests {
             "nothing was edited:\n{md}"
         );
 
-        // The region's own indentation survives the stripping, so a change to
-        // it is still a change.
         let touched = md.replace("indented by the region itself", "moved by hand");
         assert_eq!(
             edited_regions(&touched, store.blocks()),

@@ -34,12 +34,10 @@ impl Form {
     /// box, the dashboard's gadgets — so the wizard is found by what it posts
     /// to rather than by being first.
     pub(crate) fn find(html: &str, wanted: &str) -> Option<Self> {
-        // Lowercased once and indexed in step with the original: tag and
-        // attribute names are matched case-insensitively, values are not.
+        // ASCII-only, so offsets stay in step with the original (SPEC-0005).
         let lower = html.to_ascii_lowercase();
         let mut at = 0;
         while let Some(start) = lower[at..].find("<form").map(|i| i + at) {
-            // An unterminated tag is the end of anything readable on the page.
             let tag_end = lower[start..].find('>').map(|i| i + start)?;
             at = tag_end;
             let action = attr(&html[start..tag_end], "action").unwrap_or_default();
@@ -106,8 +104,7 @@ pub(crate) fn controls(body: &str) -> Vec<(String, String)> {
                 submitted = true;
                 out.push((name, value));
             }
-            // An unticked checkbox is not submitted by a browser either, and
-            // sending one would turn a default off into a default on.
+            // Browsers leave an unticked box out; sending it would turn it on (SPEC-0005).
             "checkbox" | "radio" if attr(tag, "checked").is_none() => {}
             _ => out.push((name, value)),
         }
@@ -132,8 +129,6 @@ pub(crate) fn attr(tag: &str, name: &str) -> Option<String> {
         if !before_ok {
             continue;
         }
-        // A bare attribute — `checked`, `disabled` — has no value and is
-        // reported as an empty one, which is what makes it findable at all.
         let Some(after) = after.strip_prefix('=') else {
             return Some(String::new());
         };
@@ -179,7 +174,6 @@ pub(crate) fn complaint(html: &str) -> Option<String> {
     let mut from = 0;
     while let Some(at) = lower[from..].find("error").map(|i| i + from) {
         from = at + "error".len();
-        // Inside a class attribute, which is where Jira marks its messages.
         let Some(open) = html[..at].rfind('<') else {
             continue;
         };
@@ -208,7 +202,6 @@ pub(crate) fn strip_tags(html: &str) -> String {
             _ if depth == 0 => text.push(c),
             _ => {}
         }
-        // Enough for a message; a whole page of markup is not one.
         if text.len() > 400 {
             break;
         }
@@ -268,13 +261,9 @@ mod tests {
         assert_eq!(
             form.fields,
             vec![
-                // The token arrives unescaped, which is the only form the
-                // server's own XSRF check will match.
                 ("atl_token".into(), "BXTU-9RCF-BJLC-QQ7M|3f2&b|lout".into()),
                 ("id".into(), "10412".into()),
                 ("parentIssue".into(), "DC-77".into()),
-                // An unticked box is not submitted, and Cancel is not the
-                // button being pressed.
                 ("Next".into(), "Next >>".into()),
             ]
         );
@@ -297,7 +286,6 @@ mod tests {
         );
         assert!(sent.iter().any(|(n, _)| n == "atl_token"), "{sent:?}");
 
-        // The confirm step is submitted exactly as it arrived.
         assert_eq!(form.submission(None), form.fields);
     }
 
@@ -326,7 +314,6 @@ mod tests {
             Form::find("<html><body>DC-79</body></html>", "MoveSubTask"),
             None
         );
-        // The browse page a finished move lands on carries forms of its own.
         let browse = r#"<form action="/secure/CommentAssignIssue!default.jspa"></form>"#;
         assert_eq!(Form::find(browse, "MoveSubTask"), None);
     }

@@ -104,13 +104,7 @@ fn render_unguarded(issue: &RemoteIssue, ctx: &RenderContext<'_>) -> Result<Rend
         .map(|s| ChildItem {
             checked: s.done,
             key: Some(s.key.clone()),
-            // Trimmed, because `## Children` is a line-based section and
-            // reading one back cannot recover the space at its end: a subtask
-            // whose summary ends in one would otherwise leave base holding a
-            // title the file can never parse back to, and `diff` would report
-            // the issue as modified for ever while `status` called it clean and
-            // `push` had nothing to send. The checklist already does this to
-            // every title it builds, for the same reason.
+            // A trailing space cannot be read back, so `diff` would never be clean (ADR-0077).
             title: s.summary.trim().to_string(),
         })
         .collect();
@@ -210,8 +204,6 @@ fn build_frontmatter(issue: &RemoteIssue, ctx: &RenderContext<'_>, lossy: bool) 
         ),
         due_date: f.due_date.clone(),
         story_points: f.story_points,
-        // The file shows the editable form; `api::custom` puts the Jira
-        // wrapper back when a change is pushed.
         custom: f
             .custom
             .iter()
@@ -221,8 +213,6 @@ fn build_frontmatter(issue: &RemoteIssue, ctx: &RenderContext<'_>, lossy: bool) 
         jired: SyncMeta {
             base_updated: crate::api::model::format_timestamp(&issue.updated),
             base_version: None,
-            // Filled in by the caller once the file text exists; a hash of the
-            // file cannot be computed before the file is rendered.
             content_hash: String::new(),
             lossy,
         },
@@ -336,8 +326,6 @@ mod tests {
                 updated: parse_timestamp("2026-08-15T10:32:00Z"),
                 body: RichText::Wiki("Repro confirmed.".into()),
             }],
-            // Deliberately out of order: the section is a log, so rendering has
-            // to put them back in the order the work happened.
             worklogs: vec![
                 RemoteWorklog {
                     id: "10501".into(),

@@ -162,13 +162,6 @@ pub fn cloud_wiring(
         .collect()
 }
 
-// ---- The calls that change a screen ---------------------------------------
-//
-// The same on both deployments. That `moveField` takes a bare field id in
-// `after`, and that `moveTab` counts from 0, is Atlassian's reference rather
-// than a recording; a push reads the screen back, which is what would catch
-// either being wrong.
-
 /// Where a field goes on its tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldPlace {

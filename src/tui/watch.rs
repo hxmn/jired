@@ -184,8 +184,6 @@ impl Screen for WatchScreen {
         );
         y += 1;
 
-        // What `⏎` would send, said before it is sent rather than after: the
-        // whole reason the ticks are a plan and not a series of writes.
         if y < area.y + area.height {
             let changes = self.changes();
             let line = if changes.is_empty() {
@@ -231,8 +229,6 @@ impl Screen for WatchScreen {
         }
 
         self.scroll_to_fit(list.height as usize);
-        // The summary takes what the fixed columns leave, never less than a
-        // word: a narrow terminal should still say which issue a row is.
         let key_width = self
             .rows
             .iter()
@@ -254,8 +250,6 @@ impl Screen for WatchScreen {
                 Style::default()
             };
             let ticked = self.ticked[index];
-            // A box that changed is worth seeing as a change, not just as a
-            // state: it is what `⏎` is about to act on.
             let box_style = match (selected, ticked == row.watching) {
                 (true, _) => style,
                 (false, true) => theme::value(),
@@ -355,8 +349,6 @@ mod tests {
         press(&mut screen, KeyCode::Char(' '));
         assert_eq!(screen.changes().unwatch, ["PROJ-142"]);
 
-        // Back where it started, so there is nothing to send — a plan, not a
-        // record of which keys were pressed.
         press(&mut screen, KeyCode::Char(' '));
         press(&mut screen, KeyCode::Down);
         press(&mut screen, KeyCode::Char(' '));

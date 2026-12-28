@@ -65,22 +65,14 @@ pub fn run(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let engine = Engine::open(&mut ctx)?;
     let wanted = match &args.issue {
         Some(issue) => issue.clone(),
-        // Nothing named: let them find it. Typing a key from memory is the
-        // thing this command was hardest to use without.
         None => crate::cli::cmd::pick::choose(&mut ctx, "Edit which issue?", Listing::WithFiles)?,
     };
     let (key, file) = locate(&engine, &wanted)?;
     crate::cli::cmd::pick::mark_viewed(&engine.state, &key);
-    // Before the form or the editor sees it, as for every other command that
-    // edits a file: see `refresh`.
     let file = crate::sync::reset::refresh(&engine, &key, &file)?;
     let doc = engine.projector.read(&file)?;
     let before = Edits::of(&doc);
 
-    // Three rungs, in the order the terminal can support them: the form, the
-    // user's own editor on the file, and — with neither — exit 7. There is no
-    // flags-only path here on purpose: `edit` exists to be interactive, and a
-    // script has `comment`, `transition`, `assign` and the file itself.
     let (relative, after) = if crate::tui::available() {
         let catalog = Catalog::from_rows(
             &engine.state.issues()?,
@@ -105,8 +97,6 @@ pub fn run(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
             }
         }
     } else if ctx.resolver.interactive() {
-        // A terminal that cannot do full-screen still has an editor on it, and
-        // the file *is* the issue — nothing is lost by handing it over.
         external_editor(&engine, &file, out)?;
         let doc = engine.projector.read(&file)?;
         (file.clone(), Edits::of(&doc))
@@ -179,8 +169,6 @@ fn external_editor(engine: &Engine, file: &str, out: Out) -> Result<()> {
     let path = engine.projector.path_of(file);
     out.say(format!("opening {file} in {editor}"));
 
-    // The editor owns the terminal until it exits; splitting the command lets
-    // `EDITOR="code -w"` work as well as a bare name.
     let mut parts = editor.split_whitespace();
     let program = parts.next().unwrap_or("vi");
     let status = std::process::Command::new(program)
@@ -196,8 +184,6 @@ fn external_editor(engine: &Engine, file: &str, out: Out) -> Result<()> {
             "{editor} exited with {status}"
         )));
     }
-    // Parsing it now turns a stray edit into a message here rather than a
-    // confusing failure in the next command.
     engine.projector.read(file)?;
     Ok(())
 }
@@ -240,17 +226,11 @@ pub fn edit_issue(
             .with_hint("run `jired pull` first, or check the key")
     })?;
 
-    // Every staging command comes through here, so this is the one place that
-    // has to know that going to an issue counts as having looked at it.
     crate::cli::cmd::pick::mark_viewed(&engine.state, &found.key);
 
-    // An older jired's rendering of the issue would otherwise be staged along
-    // with the edit: see `refresh`.
     let relative = crate::sync::reset::refresh(&engine, &found.key, &found.relative)?;
     let mut doc = engine.projector.read(&relative)?;
     mutate(&mut doc)?;
-    // Pass the current path as `previous` so a summary change renames rather
-    // than leaving two files behind.
     let outcome = engine.projector.write(&doc, Some(&relative))?;
     Ok(outcome.relative)
 }
@@ -304,11 +284,7 @@ impl Snapshot {
         for key in keys {
             let key = crate::project::naming::key_from_input(key)?;
             if let Some(found) = engine.projector.locate(&key)? {
-                // The staging that follows renders a clean file anew and
-                // records that as base's file. Kept as the older rendering,
-                // the file put back would no longer be the one base names,
-                // and the dry run would leave the issue dirty with edits
-                // nobody made. Refreshed here, it is still clean either way.
+                // Refresh first, or restoring an older rendering leaves the issue dirty (ADR-0053).
                 let relative = crate::sync::reset::refresh(&engine, &key, &found.relative)?;
                 let text = engine.projector.read_raw(&relative)?;
                 files.push((key, relative, text));
@@ -393,8 +369,6 @@ pub fn edit_in_editor(what: &str, initial: &str) -> Result<String> {
     );
     std::fs::write(&path, template).map_err(crate::error::io_ctx("write", &path))?;
 
-    // The editor owns the terminal while it runs; anything jired printed to
-    // stdout stays put because the editor draws on the tty directly.
     let status = std::process::Command::new("sh")
         .arg("-c")
         .arg(format!("{editor} \"$1\"",))

@@ -60,13 +60,11 @@ impl Column {
     fn width(self) -> u16 {
         match self {
             Column::Key => 11,
-            // Whatever the row has left; never below MIN_SUMMARY.
             Column::Summary => 0,
             Column::Status => 13,
             Column::Priority => 7,
             Column::Assignee | Column::Reporter => 14,
-            // Wide enough for the heading and its sort arrow — `Updated↓` is
-            // eight cells — which is more than `short` ever needs for a value.
+            // Fits the heading and its sort arrow, `Updated↓` (ADR-0068).
             Column::Updated | Column::Created | Column::Viewed => 8,
         }
     }
@@ -182,8 +180,6 @@ impl PickScreen {
         now: DateTime<Utc>,
     ) -> Self {
         let mut screen = Self {
-            // Not clearable: this list exists to answer "which issue", and
-            // "none" is what Esc says.
             picker: Picker::new(title, Vec::new(), false),
             issues: issues.to_vec(),
             sort,
@@ -228,8 +224,6 @@ impl PickScreen {
         let items = shown
             .into_iter()
             .map(|issue| {
-                // The key and the summary are what the filter reads; the cells
-                // are what the table draws.
                 Item::new(&issue.key)
                     .with_detail(issue.summary.clone())
                     .with_cells(COLUMNS.iter().map(|c| c.cell(issue, now)).collect())
@@ -243,9 +237,7 @@ impl PickScreen {
             .with_detail("every issue in this list")
             .with_cells(vec!["any status".to_string()])];
 
-        // Only the categories something actually carries. Offering a bucket
-        // that would empty the list is a promise the snapshots cannot keep —
-        // older ones, and locally created issues, have no category at all.
+        // Some issues have no category, so offer only those that would match (ADR-0068).
         for (key, name) in CATEGORIES {
             if self
                 .issues
@@ -267,7 +259,6 @@ impl PickScreen {
             }
         }
         let mut statuses: Vec<(&str, usize)> = counts.into_iter().collect();
-        // Commonest first, ties alphabetical, so the list is stable between runs.
         statuses.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
         for (status, count) in statuses {
             items.push(
@@ -289,9 +280,7 @@ impl PickScreen {
             Outcome::Cancel | Outcome::Chose(None) | Outcome::ChoseMany(_) => self.chooser = None,
             Outcome::Chose(Some(value)) => {
                 self.chooser = None;
-                // A filter typed into the chooser and confirmed without a match
-                // arrives here verbatim; an unreadable one leaves the scope be
-                // rather than emptying the list on a typo.
+                // A typo must not empty the list, so an unreadable scope is ignored (ADR-0068).
                 if let Some(scope) = Scope::parse(&value) {
                     self.scope = scope;
                     self.rebuild();
@@ -321,13 +310,9 @@ fn compare(a: &KnownIssue, b: &KnownIssue, sort: Sort) -> std::cmp::Ordering {
     let by_value = match sort.column {
         Column::Key => natural_key(&a.key).cmp(&natural_key(&b.key)),
         Column::Summary => a.summary.to_lowercase().cmp(&b.summary.to_lowercase()),
-        // Statuses read in workflow order rather than alphabetically: "Done"
-        // before "In Progress" is an alphabet, not a workflow.
         Column::Status => category_rank(&a.status_category)
             .cmp(&category_rank(&b.status_category))
             .then_with(|| a.status.to_lowercase().cmp(&b.status.to_lowercase())),
-        // Ascending priority means most urgent first, which is what someone
-        // asking to sort by priority wants to see at the top.
         Column::Priority => priority_rank(&a.priority)
             .cmp(&priority_rank(&b.priority))
             .then_with(|| a.priority.to_lowercase().cmp(&b.priority.to_lowercase())),
@@ -342,15 +327,12 @@ fn compare(a: &KnownIssue, b: &KnownIssue, sort: Sort) -> std::cmp::Ordering {
     } else {
         by_value
     };
-    missing(a)
-        .cmp(&missing(b))
-        .then(by_value)
-        // Two rows equal on the column still need one order rather than
-        // whichever the sort happened to leave them in.
-        .then_with(|| match natural_key(&a.key).cmp(&natural_key(&b.key)) {
+    missing(a).cmp(&missing(b)).then(by_value).then_with(|| {
+        match natural_key(&a.key).cmp(&natural_key(&b.key)) {
             Ordering::Equal => a.key.cmp(&b.key),
             other => other,
-        })
+        }
+    })
 }
 
 /// `PROJ-9` before `PROJ-10`: an issue key is a name and a number, and sorting
@@ -377,7 +359,6 @@ fn layout(width: u16, sort: Sort, key_width: u16) -> Vec<(Column, u16)> {
             c.width()
         }
     };
-    // One space between columns.
     let needed = |shown: &[Column]| -> u16 {
         shown.iter().map(|c| fixed(*c)).sum::<u16>()
             + MIN_SUMMARY
@@ -395,8 +376,6 @@ fn layout(width: u16, sort: Sort, key_width: u16) -> Vec<(Column, u16)> {
 
     let gaps = shown.len().saturating_sub(1) as u16;
     let others: u16 = shown.iter().map(|c| fixed(*c)).sum();
-    // Whatever is left over is the summary's; on a terminal too narrow for even
-    // the essentials it shrinks rather than pushing the key off the edge.
     let summary = width.saturating_sub(others + gaps).max(1);
     shown
         .into_iter()
@@ -420,7 +399,6 @@ pub(crate) fn fit(text: &str, width: usize) -> String {
     if shown.width() <= width {
         return format!("{shown}{}", " ".repeat(width - shown.width()));
     }
-    // Room for the ellipsis that says the value goes on.
     let mut out = String::new();
     let mut used = 0;
     for c in shown.chars() {
@@ -447,15 +425,11 @@ impl Screen for PickScreen {
         if let Some(chooser) = self.chooser.take() {
             return self.handle_chooser(key, chooser);
         }
-        // The table's own keys are all control chords, because every plain
-        // keystroke belongs to the filter box.
+        // Control chords only: every plain key belongs to the filter (ADR-0068).
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
                 KeyCode::Char('s') => {
-                    // A new column arrives pointing the way that column is
-                    // usually read, rather than carrying the last one's
-                    // direction: switching to priority to find the urgent work
-                    // and getting the trivia at the top would be a trap.
+                    // A column starts in its own usual direction, not the last one's (ADR-0068).
                     self.sort.column = self.sort.column.next();
                     self.sort.descending = self.sort.column.descending_by_default();
                     self.rebuild();
@@ -475,10 +449,7 @@ impl Screen for PickScreen {
         }
         match self.picker.handle(key) {
             Outcome::Continue => Flow::Continue,
-            // One issue is being chosen, so the many-value answer cannot arrive.
             Outcome::Cancel | Outcome::Chose(None) | Outcome::ChoseMany(_) => Flow::Cancel,
-            // A filter that matched nothing is taken at face value by the
-            // picker; the caller decides whether such a key exists.
             Outcome::Chose(Some(value)) => Flow::Done(value),
         }
     }
@@ -495,8 +466,6 @@ impl Screen for PickScreen {
             ..area
         };
 
-        // Title on the left, how much of the list survived the filters on the
-        // right: the two halves of "where am I".
         frame.render_widget(
             Paragraph::new(Line::from(vec![
                 Span::raw(" "),
@@ -532,7 +501,6 @@ impl Screen for PickScreen {
             y += 1;
         }
 
-        // The hint owns the last row; the list gets what is between.
         let bottom = area.y + area.height;
         let hint_y = (bottom > y).then(|| bottom - 1);
         let key_width = self
@@ -594,8 +562,6 @@ impl Screen for PickScreen {
                     item.cells.get(at).map(String::as_str).unwrap_or_default(),
                     *width as usize,
                 );
-                // The key and the summary carry the row; the rest is context,
-                // and dimming it is what stops nine columns reading as noise.
                 let plain = if *column == Column::Key || *column == Column::Summary {
                     theme::value()
                 } else {
@@ -632,8 +598,7 @@ fn headings(columns: &[(Column, u16)], sort: Sort) -> Line<'static> {
         } else {
             column.heading().to_string()
         };
-        // A heading is never "empty", so pad it directly rather than through
-        // `fit`, which would write a dash over a column with a blank name.
+        // `fit` would write a dash over a blank heading (ADR-0068).
         let cell = if text.width() > *width as usize {
             fit(&text, *width as usize)
         } else {
@@ -649,8 +614,6 @@ fn headings(columns: &[(Column, u16)], sort: Sort) -> Line<'static> {
 
 fn hint(scope: &Scope) -> Line<'static> {
     let mut spans = Vec::new();
-    // A narrowed list looks like a short one, so the reason it is short goes
-    // first — before the keys, one of which is how to widen it again.
     if *scope != Scope::All {
         spans.push(Span::styled("showing ", theme::dim()));
         spans.push(Span::styled(scope.label(), theme::value()));
@@ -761,7 +724,6 @@ mod tests {
         typed(&mut by_key, "p142");
         assert_eq!(chose(by_key.handle(key(KeyCode::Enter))), "PROJ-142");
 
-        // The summary is searched too, including a non-ASCII one.
         let mut cyrillic = screen();
         typed(&mut cyrillic, "забота");
         assert_eq!(chose(cyrillic.handle(key(KeyCode::Enter))), "NEW-8bf7b6");
@@ -784,7 +746,6 @@ mod tests {
         let mut screen = screen();
         assert_eq!(screen.sort().column, Column::Updated);
 
-        // Key ascending: the natural order of a key, not its alphabet.
         screen.handle(ctrl('s'));
         assert_eq!(screen.sort().column, Column::Created);
         screen.handle(ctrl('s'));
@@ -819,8 +780,6 @@ mod tests {
         });
         assert_eq!(order(&mut screen), ["PROJ-100", "PROJ-142", "NEW-8bf7b6"]);
 
-        // Reversed, the ones with no priority at all still go last: a blank is
-        // not the answer to "show me the least urgent" either.
         screen.handle(ctrl('r'));
         assert_eq!(order(&mut screen), ["PROJ-142", "PROJ-100", "NEW-8bf7b6"]);
     }
@@ -831,8 +790,6 @@ mod tests {
             column: Column::Status,
             descending: false,
         });
-        // To Do (new) before In Progress (indeterminate), and the issue with no
-        // status at all after both.
         assert_eq!(order(&mut screen), ["PROJ-100", "PROJ-142", "NEW-8bf7b6"]);
     }
 
@@ -865,24 +822,19 @@ mod tests {
         screen.handle(ctrl('f'));
         assert!(screen.chooser.is_some(), "^f opens the status chooser");
 
-        // "any status", then the two categories present, then the statuses.
         screen.handle(key(KeyCode::Down));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.scope(), Scope::Category("new".into()));
         assert_eq!(order(&mut screen), ["PROJ-100"]);
 
-        // A narrowed list looks like a short one, so it has to say why.
         let lines = render_lines(&mut screen, 100, 12).join("\n");
         assert!(lines.contains("showing To Do (category)"), "{lines}");
         assert!(lines.contains("1 of 3"), "{lines}");
 
-        // Re-opened, the chooser starts on the scope in force rather than at
-        // the top, so pressing enter twice cannot silently widen the list.
         screen.handle(ctrl('f'));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.scope(), Scope::Category("new".into()));
 
-        // And back out again, from the row above it.
         screen.handle(ctrl('f'));
         screen.handle(key(KeyCode::Up));
         screen.handle(key(KeyCode::Enter));
@@ -916,7 +868,6 @@ mod tests {
         let mut stepped = screen();
         stepped.handle(key(KeyCode::Down));
         assert_eq!(chose(stepped.handle(key(KeyCode::Enter))), "PROJ-142");
-        // Up from the top wraps to the end.
         let mut wrapped = screen();
         wrapped.handle(key(KeyCode::Up));
         assert_eq!(chose(wrapped.handle(key(KeyCode::Enter))), "NEW-8bf7b6");
@@ -938,7 +889,6 @@ mod tests {
         assert!(lines.contains("Fix login flow"), "{lines}");
         assert!(lines.contains("In Progress"), "{lines}");
         assert!(lines.contains("Ilya A"), "{lines}");
-        // Ages, not timestamps: the column is six cells wide.
         assert!(lines.contains("5d"), "an age is rendered short:\n{lines}");
         assert!(lines.contains("esc cancel"), "{lines}");
     }
@@ -986,7 +936,6 @@ mod tests {
             let sort = Sort::parse(spec).unwrap_or_else(|| panic!("`{spec}` did not parse"));
             assert_eq!(sort.to_string(), spec);
         }
-        // A bare column takes the direction that column is usually read in.
         assert!(Sort::parse("updated").unwrap().descending);
         assert!(!Sort::parse("key").unwrap().descending);
         assert_eq!(Sort::parse("").unwrap(), Sort::default());

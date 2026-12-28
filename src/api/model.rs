@@ -1,6 +1,6 @@
 //! Deployment-neutral shapes the sync engine works with.
 //!
-//! Every timestamp is normalized to UTC on ingest (decision D22) so diffs are
+//! Every timestamp is normalized to UTC on ingest (ADR-0022) so diffs are
 //! stable regardless of the server's timezone. UTC is what jired *keeps*;
 //! [`format_local`] is what it *shows*, and the two must not be confused —
 //! a record that moves with whoever reads it is not a record.
@@ -162,9 +162,7 @@ pub struct SprintInput {
 impl SprintInput {
     /// The request body a sprint creation sends, on either deployment.
     pub fn to_body(&self) -> serde_json::Value {
-        // `originBoardId` is a number on the wire. A board id that is not one
-        // is not something jired can invent, so it goes out as written and the
-        // server says what it makes of it.
+        // `originBoardId` is a number on the wire (SPEC-0008).
         let board: serde_json::Value = match self.board_id.parse::<i64>() {
             Ok(n) => n.into(),
             Err(_) => self.board_id.clone().into(),
@@ -210,9 +208,7 @@ impl SprintUpdate {
 
     /// The request body, carrying only the fields that were actually set.
     pub fn to_body(&self) -> serde_json::Value {
-        // A map built in order rather than `json!` with nulls stripped: an
-        // absent key and a null are different to this endpoint, and `null` on
-        // `goal` is how a sprint loses one by accident.
+        // An absent key keeps the value; a null `goal` loses it (SPEC-0008).
         let mut body = serde_json::Map::new();
         if let Some(name) = &self.name {
             body.insert("name".into(), serde_json::json!(name));
@@ -288,8 +284,7 @@ pub struct VersionInput {
 impl VersionInput {
     /// The request body a version creation sends, on either deployment.
     pub fn to_body(&self) -> serde_json::Value {
-        // A number on the wire, as `originBoardId` is for a sprint, and passed
-        // through as written when it is not one.
+        // A version's `projectId` is a number on the wire (SPEC-0008).
         let project: serde_json::Value = match self.project_id.parse::<i64>() {
             Ok(n) => n.into(),
             Err(_) => self.project_id.clone().into(),
@@ -1175,8 +1170,6 @@ mod tests {
     fn a_local_rendering_names_the_same_instant() {
         let t = parse_timestamp("2026-08-16T12:03:00Z").unwrap();
         assert_eq!(parse_timestamp(&format_local_iso(&t)), Some(t));
-        // Display drops the zone marker, so it is the reader's own clock or
-        // nothing — never UTC wearing a local face.
         assert!(!format_local(&t).ends_with('Z'));
         assert_eq!(format_local(&t).len(), "2026-08-16 12:03:00".len());
     }
@@ -1188,7 +1181,6 @@ mod tests {
         let shown = format_local(&t);
         assert_eq!(parse_local_timestamp(&shown), Some(t));
 
-        // The same reading without seconds, which is how people write times.
         let to_the_minute = shown.rsplit_once(':').map(|(head, _)| head).unwrap();
         assert_eq!(parse_local_timestamp(to_the_minute), Some(t));
     }
@@ -1301,8 +1293,6 @@ mod tests {
             serde_json::json!({ "name": "Sprint 44", "startDate": "2026-09-01T09:00:00Z" })
         );
 
-        // An empty goal is a goal being taken off, which is a different request
-        // from one being left alone — so it is sent, and the other is not.
         let cleared = SprintUpdate {
             goal: Some(String::new()),
             ..Default::default()

@@ -40,8 +40,7 @@ impl Call {
         args.extend_from_slice(more);
         let path = route
             .url(d.api_prefix(), &args, &[])
-            // The stand-in id stays readable: `%7Bid%7D` in a dry run reads as
-            // a bug in the request rather than as "the id it will be given".
+            // Left readable: `%7Bid%7D` in a dry run reads as a bug (ADR-0037).
             .replace("%7Bid%7D", NEW);
         Self {
             method: route.method,
@@ -66,8 +65,7 @@ pub fn create(d: Deployment, input: &FilterInput, id: &str) -> Vec<Call> {
     }
     let mut calls = Vec::new();
     match d {
-        // Sent either way: Data Center stars a filter made over REST only when
-        // asked, where its own "Save as" stars it without asking.
+        // Sent either way: over REST, Data Center stars only when asked (SPEC-0006).
         Deployment::DataCenter => body["favourite"] = json!(input.favourite),
         Deployment::Cloud if input.favourite => calls.push(favourite(d, id, true)),
         Deployment::Cloud => {}
@@ -84,9 +82,7 @@ pub fn update(d: Deployment, filter: &Filter, update: &FilterUpdate) -> Vec<Call
     if update.name.is_some() || update.jql.is_some() || update.description.is_some() || star_in_body
     {
         let mut body = Map::new();
-        // Always sent: Cloud refuses an edit without a name, even one that
-        // changes nothing but the JQL. The rest is merged by the server, so a
-        // field left out is one the filter keeps.
+        // Always sent: Cloud refuses an edit without a name (SPEC-0006).
         body.insert(
             "name".into(),
             json!(update.name.as_deref().unwrap_or(&filter.name)),
@@ -125,14 +121,14 @@ fn favourite(d: Deployment, id: &str, on: bool) -> Call {
 
 pub fn add_share(d: Deployment, id: &str, share: &ShareInput) -> Call {
     let body = match share {
-        // A string, as both deployments document it.
+        // A string here, as both deployments document it (SPEC-0006).
         ShareInput::Project { id, .. } => json!({ "type": "project", "projectId": id }),
         ShareInput::Group(name) => json!({ "type": "group", "groupname": name }),
         ShareInput::User(user) => match d {
             Deployment::Cloud => json!({ "type": "user", "accountId": user }),
             Deployment::DataCenter => json!({ "type": "user", "username": user }),
         },
-        // `authenticated` going in, `loggedin` coming back, on both.
+        // Goes in as `authenticated`, comes back as `loggedin` (SPEC-0006).
         ShareInput::Authenticated => json!({ "type": "authenticated" }),
         ShareInput::Global => json!({ "type": "global" }),
     };
@@ -218,10 +214,7 @@ fn share_from_json(v: &Value) -> Option<SharePermission> {
     let role = name_of("role", "name");
     let group = name_of("group", "name");
     let user: Option<UserRef> = normalize::user_ref(v.get("user"));
-    // Data Center calls a role share `project` with a `role` beside it; Cloud
-    // calls it `projectRole`. Logged-in users are `loggedin` on the way out of
-    // both and `authenticated` on the way in, and the way in is what a reader
-    // types back.
+    // A role share is `project` with a `role` on Data Center (SPEC-0006).
     let kind = match v.get("type")?.as_str()? {
         "project" | "projectRole" if role.is_some() => "project_role",
         "loggedin" => "authenticated",
@@ -304,7 +297,6 @@ mod tests {
         assert_eq!(cloud[1].method, "PUT");
         assert_eq!(cloud[1].path, "/rest/api/3/filter/{id}/favourite");
 
-        // Not starred is not a call at all on Cloud.
         assert_eq!(create(Deployment::Cloud, &input(false), NEW).len(), 1);
     }
 
@@ -322,7 +314,6 @@ mod tests {
             json!({ "name": "TSK 1.0.0", "jql": "project = TSK AND type = Bug" })
         );
 
-        // A star alone is no PUT of the filter on Cloud.
         let star = FilterUpdate {
             favourite: Some(false),
             ..Default::default()

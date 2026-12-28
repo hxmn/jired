@@ -36,17 +36,12 @@ pub fn run(g: &GlobalArgs, args: &CommentArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
 
-    // Which issue, then what to say about it — that order, because the editor
-    // the body may open wants the terminal that the picker is still holding,
-    // and because "comment on what?" is the question that comes first anyway.
     let key = match &args.issue {
         Some(issue) => crate::project::naming::key_from_input(issue)?,
         None => pick::choose(&mut ctx, "Comment on which issue?", Listing::WithFiles)?,
     };
     let body = message_or_stdin(&args.message, "comment body")?;
 
-    // A dry run stages to have something to plan from, and puts the file
-    // back afterwards: left in place, the next plain `push` sent it.
     let before = match args.dry_run {
         true => Some(crate::cli::cmd::edit::Snapshot::take(
             &mut ctx,

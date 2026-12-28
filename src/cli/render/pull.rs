@@ -5,8 +5,6 @@ use crate::sync::pull::*;
 
 impl PullReport {
     pub fn render(&self, out: Out) {
-        // What came off the server is half the story of a pull, and the report
-        // used to keep it only in the JSON.
         if let Some(f) = &self.fetched {
             out.say(format!(
                 "fetched {} issue(s) from the server, {} changed",
@@ -38,7 +36,6 @@ impl PullReport {
                 ));
             }
         }
-        // The two file names say what the issue is called, before and after.
         for r in &self.renamed {
             let names = format!("{} → {}", r.from, r.to);
             out.say(format!("  renamed   {}", named(&r.key, &None, Some(names))));
@@ -55,10 +52,6 @@ impl PullReport {
                     crate::style::out(crate::style::CYAN, &s.file),
                     s.scheme.name
                 ));
-                // Padded to the widest key listed, not to a field's width: keys
-                // like MANAGE_SPRINTS_PERMISSION overrun any fixed column, and
-                // then the holder ran on with one space. Status lines up the
-                // same way.
                 let width = s
                     .added
                     .iter()
@@ -121,17 +114,12 @@ impl PullReport {
                 ));
             }
         }
-        // Shown with the report rather than as they happen: a long pull would
-        // otherwise scroll them off the top before anyone read them.
         for w in &self.warnings {
             out.say(crate::style::out(
                 crate::style::YELLOW,
                 format!("  warning   {w}"),
             ));
         }
-        // The error under the issue, as a field's change is: on the line
-        // itself it ran straight on from the summary, one sentence after
-        // another with nothing to say where the name ended.
         for f in &self.failed {
             out.say(crate::style::out(
                 crate::style::RED,
@@ -180,8 +168,7 @@ impl PullReport {
             return;
         }
 
-        // `merge` is the one strategy that writes despite the conflict, so the
-        // summary must not claim nothing was written.
+        // `merge` writes despite the conflict, so do not claim otherwise (ADR-0065).
         let wrote_markers = self.strategy == "merge";
         out.say(crate::style::out(
             crate::style::RED,

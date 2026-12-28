@@ -125,8 +125,6 @@ pub(crate) fn group_doc(g: &GroupRef) -> Value {
     json!({ "name": g.name, "id": g.id })
 }
 
-// ---- groups ----------------------------------------------------------------
-
 pub fn run_list(g: &GlobalArgs, args: &GroupsArgs, out: Out) -> Result<ExitCode> {
     let s = connect_instance(g, out)?;
     let text = args.text.as_deref().unwrap_or_default();
@@ -150,8 +148,6 @@ pub fn run_list(g: &GlobalArgs, args: &GroupsArgs, out: Out) -> Result<ExitCode>
     );
     Ok(ExitCode::Success)
 }
-
-// ---- show ------------------------------------------------------------------
 
 fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
     let s = connect_instance(g, out)?;
@@ -188,8 +184,6 @@ fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-// ---- the writers -----------------------------------------------------------
-
 /// A write the server answered and did not keep.
 fn not_kept(what: String) -> JiredError {
     JiredError::unsupported_server(what)
@@ -210,8 +204,6 @@ fn all_members(client: &dyn JiraApi, grp: &GroupRef) -> Result<Vec<DirectoryUser
         }
     }
 }
-
-// ---- create ----------------------------------------------------------------
 
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
@@ -247,8 +239,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-// ---- delete ----------------------------------------------------------------
-
 fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
     let client = s.client.as_ref();
@@ -262,8 +252,6 @@ fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
             "--swap names the group being deleted: name another",
         ));
     }
-    // Deleting a group you are in can take away the access that lets you put
-    // it right. With a swap your membership moves to the other group.
     if swap.is_none() {
         let me = crate::api::block_on(client.myself())?.account_id;
         let mine = crate::api::block_on(client.user(&me))?
@@ -319,16 +307,13 @@ fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-// ---- add, remove -----------------------------------------------------------
-
 fn members(g: &GlobalArgs, args: &MembersArgs, add: bool, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
     let client = s.client.as_ref();
     let d = client.deployment();
     let grp = find(client, &args.group)?;
 
-    // Every user is found before anything is sent: a typo in the third name
-    // must not leave the first two changed and the rest not.
+    // Find every user before sending: a typo must not leave half changed (ADR-0055).
     let mut users = Vec::new();
     for arg in &args.users {
         let id = user_id(arg)?;

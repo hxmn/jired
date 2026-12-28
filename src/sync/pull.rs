@@ -201,9 +201,7 @@ pub struct PullOptions {
 }
 
 pub fn run(ctx: &mut Context, args: &PullOptions) -> Result<PullReport> {
-    // Issues named on the command line bound the merge as well as the fetch.
-    // Bounding only the fetch wrote every issue an earlier fetch or push had
-    // left behind: `jired pull PROJ-1` reported eighteen others as updated.
+    // Bound the merge too, or a named pull writes other issues (ADR-0078).
     let named = args.scope.wanted_issues()?;
     run_scoped(ctx, args, (!named.is_empty()).then_some(named.as_slice()))
 }
@@ -243,14 +241,9 @@ pub fn run_scoped(
         ..Default::default()
     };
 
-    // Plan everything before touching the filesystem so a conflict anywhere can
-    // still abort the whole run.
+    // All planned before any file is written, so a conflict can still abort (ADR-0076).
     let mut planned: Vec<PlannedWrite> = Vec::new();
-    // A conflict is local edits meeting the server's, so an issue whose file
-    // holds none has nothing left to decide, whatever the record says. Records
-    // outlive their cause otherwise: a version before links merged as a set
-    // recorded links conflicts that nothing has cleared since, and `status`
-    // went on listing them, three nulls each, over files with no markers.
+    // No local edits means no conflict: a record can outlive its cause (ADR-0076).
     let conflicted: std::collections::BTreeSet<String> = engine
         .state
         .conflicts()?
@@ -268,8 +261,7 @@ pub fn run_scoped(
         let existing = files.get(&row.key).map(|f| f.relative.clone());
         let summary = server_summary(&row);
 
-        // Only the push can finish it: it keeps what the file asked of the
-        // follow-ups — sprint, status, links — that the server never got.
+        // Only push keeps what the file asked that the server never got (ADR-0073).
         if let Some(file) = crate::sync::unfinished_create(&row, &files) {
             report.warnings.push(format!(
                 "{}: created as {} by a push that did not finish; run `jired push` \
@@ -293,10 +285,7 @@ pub fn run_scoped(
         let Some(remote_snapshot) = &row.remote else {
             continue;
         };
-        // A snapshot that cannot be converted fails its own issue: the rest
-        // of the workspace has nothing to do with it. Nor is an issue level
-        // with the server converted at all, since it has nothing to pull: a
-        // plain pull panicked over one that had not moved in weeks.
+        // A bad snapshot fails only its issue; level ones are not converted (ADR-0074).
         let convert = |raw: &serde_json::Value| {
             render_issue(
                 &parse_snapshot(raw, markup, &fields, &row.key)?,
@@ -311,10 +300,7 @@ pub fn run_scoped(
                 error: e.message.clone(),
             })
         };
-        // A file with no base is one the state forgot, as a rebuilt
-        // `state.db` forgets every one. Its own hash still says whether it
-        // was edited since jired wrote it; written fresh regardless, an edit
-        // was replaced by the server's copy, with no conflict and no warning.
+        // No base: the file's own hash still says whether it was edited (ADR-0077).
         if let (None, Some(file)) = (&row.base, &existing) {
             let text = engine.projector.read_raw(file)?;
             if !written_as_is(&text) {
@@ -329,8 +315,6 @@ pub fn run_scoped(
                         });
                         continue;
                     }
-                    // Nothing to merge against: the file stands, and the
-                    // server's copy becomes the base it differs from.
                     Strategy::Ours | Strategy::Merge => {
                         let Ok(remote_doc) = convert(&remote_snapshot.raw).map_err(&mut fail)
                         else {
@@ -363,7 +347,6 @@ pub fn run_scoped(
             }
         }
         match (&row.base, &existing) {
-            // Never seen locally: write it fresh.
             (None, _) | (Some(_), None) => {
                 let Ok(remote_doc) = convert(&remote_snapshot.raw).map_err(&mut fail) else {
                     continue;
@@ -393,8 +376,6 @@ pub fn run_scoped(
                 let behind = row.is_behind();
 
                 if !behind {
-                    // Local-only edits are left exactly as the user left them;
-                    // a file with none has nothing left to decide either.
                     if !dirty && !args.dry_run && conflicted.contains(&row.key) {
                         engine.state.clear_conflicts(&row.key)?;
                     }
@@ -467,9 +448,7 @@ pub fn run_scoped(
                         file: Some(file.clone()),
                         fields: outcome.conflicts.clone(),
                     };
-                    // Markers stand until someone edits them, so `merge` records
-                    // the conflict for `resolve --done`; `ours` and `theirs` have
-                    // already decided it.
+                    // Only markers wait for `resolve --done`; a chosen side is decided (ADR-0076).
                     if strategy == Strategy::Merge {
                         for field in &outcome.conflicts {
                             let (b, o, t) =
@@ -512,11 +491,7 @@ pub fn run_scoped(
         return Ok(report);
     }
 
-    // After the abort above, so that exit 5 still means nothing was written;
-    // before the dry run below, which reports the scheme's plan with the
-    // rest. The scheme is the project's, so a pull of named issues leaves it
-    // be, and a problem with it is a warning: the issues are what a pull is
-    // for.
+    // After the abort, so exit 5 still means nothing was written (ADR-0081).
     if only.is_none() {
         let fetched = report
             .fetched
@@ -575,9 +550,6 @@ pub fn run_scoped(
         }
     }
 
-    // `--dry-run` stops here: everything above is planning, everything below
-    // writes. The plan is reported in the same shape a real pull produces, so
-    // the preview and the outcome can be compared line for line.
     if args.dry_run {
         report.dry_run = true;
         for write in planned {
@@ -603,18 +575,12 @@ pub fn run_scoped(
     for mut write in planned {
         writing.set_message(format!("writing {}", write.key));
         writing.inc();
-        // The hash in the frontmatter is of the server's rendering, with the
-        // field empty: for a clean pull, the file that contains it. After a
-        // merge that kept a local value the file no longer matches it, which
-        // is how a file can say it holds edits when `state.db` cannot.
+        // Hash of the server's rendering, so a kept local value shows as an edit (ADR-0077).
         let mut base_doc = write.base_doc.clone();
         let base_hash = crate::sync::render::seal(&mut base_doc)?;
         write.doc.frontmatter.jired.content_hash = base_doc.frontmatter.jired.content_hash;
 
-        // A file that cannot be written fails its own issue, as one that
-        // cannot be converted does: a name the filesystem refused stopped the
-        // pull there, and every issue after it in key order went unwritten on
-        // every pull after that.
+        // One file that cannot be written must not stop the rest (ADR-0074).
         let outcome = match engine
             .projector
             .write(&write.doc, write.previous.as_deref())
@@ -631,9 +597,6 @@ pub fn run_scoped(
             }
         };
         attachment_folders.push((write.key.clone(), outcome.relative.clone()));
-        // Ours and theirs decide, so the recorded conflict is spent. Merge
-        // deliberately does not: it writes markers precisely so the conflict
-        // survives until someone edits the file and runs `resolve --done`.
         if matches!(strategy, Strategy::Ours | Strategy::Theirs) {
             engine.state.clear_conflicts(&write.key)?;
         }
@@ -645,21 +608,14 @@ pub fn run_scoped(
                 .state
                 .replace_raw_blocks(&write.key, container, blocks)?;
         }
-        // The base rendering's hash, sealed above, and not the written file's:
-        // they are the same for a clean pull and deliberately differ after a
-        // merge that kept a local value.
+        // Not the written file's hash: they differ if a local value was kept (ADR-0077).
         engine.state.advance_base(
             &write.key,
             &write.description_storage,
             &base_hash,
             &outcome.relative,
         )?;
-        // Level with the server, so whatever an earlier push left on the
-        // journal for this issue is spent: `--resume` would re-plan it from the
-        // file and find nothing. The case it exists for is a checklist the
-        // plugin applied after push stopped waiting — the op stayed `failed`
-        // in `status` after the pull had taken the change in. Any conflict
-        // recorded against it is spent for the same reason.
+        // Level with the server, so what an earlier push left is spent (ADR-0072).
         if base_hash == outcome.content_hash {
             engine.state.clear_ops(&write.key)?;
             engine.state.clear_conflicts(&write.key)?;
@@ -686,9 +642,7 @@ pub fn run_scoped(
     }
     writing.finish();
 
-    // Before anything is downloaded, and with or without the network: the
-    // copy of an attachment the server dropped is jired's to remove, and left
-    // in the folder it read as a file to upload.
+    // Even offline: a dropped attachment's copy would read as an upload (ADR-0079).
     for (key, file) in &attachment_folders {
         let dir = engine.projector.attachment_dir(file);
         if let Err(e) = attachments::settle(&engine.state, key, &dir) {
@@ -700,9 +654,6 @@ pub fn run_scoped(
         }
     }
 
-    // Attachment content is fetched only when the network is already in play,
-    // so a `--no-fetch` pull stays offline, and never in an attachless
-    // workspace, which asked for no request, no folder and no stub.
     let mode = attachments::Mode::from_resolver(&mut ctx.resolver)?;
     if !args.no_fetch && mode == attachments::Mode::Lazy && !attachment_folders.is_empty() {
         let auto_max = ctx
@@ -716,8 +667,6 @@ pub fn run_scoped(
         for (key, file) in &attachment_folders {
             let dir = engine.projector.attachment_dir(file);
             downloading.inc();
-            // A missing attachment must not fail a pull that otherwise
-            // succeeded; the stub still records what the issue has.
             if let Err(e) = attachments::sync_folder(
                 &engine.state,
                 client.as_ref(),
@@ -733,13 +682,9 @@ pub fn run_scoped(
             }
         }
         downloading.finish();
-        // Collected, not printed here: `render` shows them once, in the report,
-        // where a long pull cannot scroll them off the top.
         report.warnings.extend(attachment_warnings);
     }
 
-    // Grouping folders are views over what was just written, so they are
-    // rebuilt last and only when the working copy actually moved.
     if !attachment_folders.is_empty() {
         let options = crate::sync::group::GroupOptions::from_context(ctx)?;
         match crate::sync::group::regroup(&engine, engine.projector.root(), &options) {
@@ -846,8 +791,6 @@ fn field_changes(base: &IssueDoc, remote: &IssueDoc, names: &FieldMap) -> Vec<Fi
         }
     }
 
-    // Custom fields are listed one by one: "custom changed" tells nobody
-    // anything, and their ids are unreadable without the instance's own name.
     let mut ids: Vec<&String> = base
         .frontmatter
         .custom
@@ -931,7 +874,6 @@ fn field_changes(base: &IssueDoc, remote: &IssueDoc, names: &FieldMap) -> Vec<Fi
         let (before, after) = (names(base), names(remote));
         let added = after.iter().filter(|n| !before.contains(n)).count();
         let removed = before.iter().filter(|n| !after.contains(n)).count();
-        // The same names in a new place is the folder moving, not the server.
         if added + removed > 0 {
             out.push(FieldChange {
                 field: "attachments".into(),
@@ -955,9 +897,6 @@ fn field_changes(base: &IssueDoc, remote: &IssueDoc, names: &FieldMap) -> Vec<Fi
         });
     }
 
-    // The server moved the issue on without changing anything a file shows —
-    // a watcher, a vote, a rank, a property a plugin keeps. The file is still
-    // rewritten, for its `updated:`, and saying so beats an empty `[]`.
     if out.is_empty() && base.frontmatter.updated != remote.frontmatter.updated {
         out.push(FieldChange {
             field: "updated".into(),
@@ -1223,7 +1162,6 @@ pub fn merge_docs(
     strategy: Strategy,
     label: &str,
 ) -> MergeOutcome {
-    // Start from remote so read-only fields (updated, url, reporter) are fresh.
     let mut out = remote.clone();
     let mut conflicts = Vec::new();
     let mut merged = Vec::new();
@@ -1254,17 +1192,12 @@ pub fn merge_docs(
     field!("epic", frontmatter.epic);
     field!("fix_versions", frontmatter.fix_versions);
     field!("affects_versions", frontmatter.affects_versions);
-    // Links merge as a set, not as one value: a link is a pair that exists or
-    // does not, and two people adding different ones have not disagreed. Taken
-    // as one value, the inverse of a link another issue's push had just made
-    // conflicted with a link added here, the merge kept the file's list, and
-    // the next push read the missing inverse as a deletion and sent it.
+    // A set: as one value, a missing inverse was pushed as a deletion (ADR-0076).
     let links = merge_links(&base.frontmatter, &remote.frontmatter, &working.frontmatter);
     if links != base.frontmatter.link_pairs() {
         merged.push("links".to_string());
     }
-    // Rebuilt only when neither side already says it, so a list that matches
-    // one of them keeps that side's order and a pull does not reorder a file.
+    // A list equal to one side keeps that side's order (ADR-0076).
     if links == working.frontmatter.link_pairs() && links != remote.frontmatter.link_pairs() {
         out.frontmatter.links = working.frontmatter.links.clone();
     } else if links != remote.frontmatter.link_pairs() {
@@ -1275,13 +1208,10 @@ pub fn merge_docs(
     field!("children", children);
     field!("extra_sections", extra_sections);
 
-    // A checklist edit is something push can send, so it merges like anything
-    // else a person writes. Taking `remote` unconditionally, which is what a
-    // read-only rendering wanted, would throw an unpushed one away.
+    // Push can send it, so it merges; taking remote would lose an edit (ADR-0076).
     field!("checklist", checklist);
     field!("preamble", preamble);
 
-    // Body text merges at hunk granularity rather than all-or-nothing.
     let text = merge::merge_text(&base.description, &working.description, &remote.description);
     if text.has_conflict() {
         conflicts.push("description".into());
@@ -1301,14 +1231,13 @@ pub fn merge_docs(
 
     out.comments = merge_comments(base, remote, working, strategy, &mut conflicts, &mut merged);
 
-    // Unpushed local comments must never be dropped by a pull.
+    // A pull must never drop an unpushed comment or worklog (ADR-0076).
     for c in working.new_comments() {
         out.comments.push(c.clone());
     }
 
     out.worklogs = merge_worklogs(base, remote, working, strategy, &mut conflicts, &mut merged);
 
-    // Nor unbooked local time.
     for w in working.new_worklogs() {
         out.worklogs.push(w.clone());
     }
@@ -1524,7 +1453,6 @@ fn merge_comments(
                 c.body = merge::apply(d, &r.body, &w.body, strategy).clone();
                 out.push(c);
             }
-            // Present remotely but not locally: a new comment from someone else.
             _ => out.push(r.clone()),
         }
     }
@@ -1570,7 +1498,6 @@ fn merge_worklogs(
                 kept.body = body.to_string();
                 out.push(kept);
             }
-            // Present remotely but not locally: somebody else booked time.
             _ => out.push(r.clone()),
         }
     }
@@ -1634,7 +1561,6 @@ mod tests {
         assert!(from.starts_with('…') && from.contains("1a2b"), "{from}");
         assert!(to.contains("9f8e"), "{to}");
 
-        // Short values and values that differ early are shown as they are.
         let (from, to) = show_pair(
             Some(&serde_json::json!("To Do")),
             Some(&serde_json::json!("Done")),
@@ -1766,7 +1692,6 @@ mod tests {
 
         let out = merge_docs(&base, &remote, &working, Strategy::Abort, "PROJ-1");
         assert_eq!(out.conflicts, vec!["summary"]);
-        // Abort leaves the local value in place; the caller discards the doc.
         assert_eq!(out.doc.frontmatter.summary, "Ours");
     }
 
@@ -1958,7 +1883,6 @@ mod tests {
         let out = merge_docs(&base, &remote, &working, Strategy::Abort, "PROJ-1");
         assert_eq!(out.conflicts, vec!["worklog:w1"]);
 
-        // With only one side moving there is nothing to argue about.
         let out = merge_docs(&base, &remote, &base, Strategy::Abort, "PROJ-1");
         assert!(out.conflicts.is_empty());
         assert_eq!(out.doc.worklogs[0].time_spent, "2h");

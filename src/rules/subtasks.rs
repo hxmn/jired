@@ -38,8 +38,7 @@ pub fn reconcile(stored: &[Snapshot]) -> Vec<(String, Value)> {
     let by_key: BTreeMap<&str, &Snapshot> = stored.iter().map(|s| (s.key.as_str(), s)).collect();
     let mut children: BTreeMap<&str, Vec<&Snapshot>> = BTreeMap::new();
     for s in stored {
-        // Read off Jira's own flag: in a Cloud team-managed project a story
-        // has its epic as `parent` too, and an epic's list holds no stories.
+        // Not `parent` alone: on Cloud a story has its epic as `parent` too (SPEC-0017).
         let is_subtask = s
             .raw
             .pointer("/fields/issuetype/subtask")
@@ -59,9 +58,7 @@ pub fn reconcile(stored: &[Snapshot]) -> Vec<(String, Value)> {
 
     let mut changed = Vec::new();
     for parent in stored {
-        // Ties go to the sub-task: both copies were read in the same
-        // second, so neither is staler, and the sub-task's own is the one
-        // a push has just confirmed.
+        // A tie goes to the sub-task, the copy a push has just confirmed (SPEC-0017).
         let believed = |child: &Snapshot| child.fetched_at >= parent.fetched_at;
         let listed: Vec<Value> = parent
             .raw
@@ -81,9 +78,7 @@ pub fn reconcile(stored: &[Snapshot]) -> Vec<(String, Value)> {
                     if child.parent.as_deref() != Some(parent.key.as_str()) {
                         continue;
                     }
-                    // The entry the server wrote is kept while it says the
-                    // same thing, so a list that only differs in which keys
-                    // each entry carries does not count as a change.
+                    // Keep the server's entry, or a difference in its keys reads as a change (SPEC-0017).
                     let fresh = subtask_entry(&child.raw);
                     let same = subtask_ref(entry) == subtask_ref(&fresh);
                     list.push(if same { entry.clone() } else { fresh });
@@ -104,7 +99,7 @@ pub fn reconcile(stored: &[Snapshot]) -> Vec<(String, Value)> {
                     .any(|e| e.get("key").and_then(Value::as_str) == Some(&c.key))
             })
             .collect();
-        // Jira lists sub-tasks in the order they were created.
+        // Jira lists sub-tasks in the order they were created (SPEC-0017).
         missing.sort_by(|a, b| version_order(&id(a), &id(b)));
         list.extend(missing.into_iter().map(|c| subtask_entry(&c.raw)));
 

@@ -55,7 +55,6 @@ pub struct Draft {
     pub parent: Option<String>,
 }
 
-// Field order is the tab order, and the order they are drawn in.
 const SUMMARY: usize = 0;
 const TYPE: usize = 1;
 const PRIORITY: usize = 2;
@@ -86,9 +85,7 @@ impl CreateScreen {
             })
             .collect();
 
-        // A workspace that has pulled nothing knows no project keys, and a
-        // list with nothing in it cannot be corrected; that case gets a field
-        // the key can simply be typed into.
+        // With no known projects a list could not be corrected, so type one (ADR-0067).
         let project = if catalog.projects.is_empty() {
             Field::line(PROJECT_LABEL, "PROJ").required()
         } else {
@@ -113,8 +110,6 @@ impl CreateScreen {
             ),
         ];
 
-        // Seeded values win over the catalog's ordering: they were asked for
-        // explicitly on the command line.
         fields[SUMMARY].set(seed.summary.as_deref());
         fields[DESCRIPTION].set(seed.description.as_deref());
         fields[PARENT].set(seed.parent.as_deref());
@@ -122,8 +117,7 @@ impl CreateScreen {
         if !seed.labels.is_empty() {
             fields[LABELS].set(Some(&seed.labels.join(", ")));
         }
-        // A choice only takes a seed when there is one: setting `None` would
-        // clear the sensible default the catalog just chose.
+        // Setting `None` would clear the catalog's default (ADR-0067).
         if let Some(t) = &seed.issue_type {
             fields[TYPE].set(Some(t));
         }
@@ -131,8 +125,6 @@ impl CreateScreen {
             fields[PROJECT].set(Some(p));
         }
 
-        // Starting on the summary means the first keystroke goes where the
-        // user was already going to type.
         let mut form = FormController::new(fields, Some(DESCRIPTION));
         form.focus = SUMMARY;
         Self {
@@ -213,8 +205,6 @@ impl Screen for CreateScreen {
     }
 
     fn render(&mut self, frame: &mut Frame) {
-        // The parent field shows the summary of what it points at, which is the
-        // check the user actually wants: did I pick the right issue?
         self.form.fields[PARENT].detail = self.parent_detail();
         let card = Card {
             title: "New issue",
@@ -386,7 +376,6 @@ mod tests {
     fn the_form_starts_on_the_summary_with_the_workspaces_own_defaults() {
         let screen = screen();
         assert_eq!(screen.form.focus, SUMMARY);
-        // Most-used first, straight from the catalog rather than a stock list.
         assert_eq!(screen.form.fields[TYPE].text(), "Story");
         assert_eq!(screen.form.fields[PROJECT].text(), "PROJ");
         assert_eq!(screen.form.fields[PRIORITY].filled(), None);
@@ -456,7 +445,6 @@ mod tests {
         assert_eq!(screen.form.focus, SUMMARY);
         assert_eq!(screen.form.error.as_deref(), Some("a summary is required"));
 
-        // Typing clears the complaint rather than leaving it up to argue with.
         typed(&mut screen, "x");
         assert_eq!(screen.form.error, None);
     }
@@ -469,7 +457,6 @@ mod tests {
         typed(&mut screen, "one");
         assert!(matches!(screen.handle(key(KeyCode::Enter)), Flow::Continue));
         typed(&mut screen, "two");
-        // ^s is the way out from the body, and it still validates.
         let draft = done(screen.handle(ctrl('s')));
         assert_eq!(draft.description, "one\ntwo");
     }
@@ -483,7 +470,6 @@ mod tests {
         assert_eq!(screen.form.fields[TYPE].text(), "Bug");
         screen.handle(key(KeyCode::Left));
         assert_eq!(screen.form.fields[TYPE].text(), "Story");
-        // Down is not a choice's key, so it falls through to the next field.
         screen.handle(key(KeyCode::Down));
         assert_eq!(screen.form.focus, PRIORITY);
         screen.handle(key(KeyCode::BackTab));
@@ -516,13 +502,11 @@ mod tests {
     #[test]
     fn escape_asks_before_throwing_away_typed_input() {
         let mut screen = screen();
-        // Nothing typed: escape means escape.
         assert!(matches!(screen.handle(key(KeyCode::Esc)), Flow::Cancel));
 
         typed(&mut screen, "half an idea");
         assert!(matches!(screen.handle(key(KeyCode::Esc)), Flow::Continue));
         assert!(matches!(screen.form.overlay, Some(Overlay::Discard)));
-        // Anything but y goes back to editing.
         screen.handle(key(KeyCode::Char('n')));
         assert!(screen.form.overlay.is_none());
 
@@ -627,8 +611,6 @@ mod tests {
 
     #[test]
     fn a_short_terminal_still_renders_without_panicking() {
-        // Every rect here is computed, so the small sizes are worth pinning:
-        // an off-by-one in the footer maths would be a panic in production.
         for (w, h) in [(20u16, 6u16), (40, 8), (80, 10), (200, 60)] {
             let mut screen = screen();
             typed(&mut screen, "Fix the login flow");

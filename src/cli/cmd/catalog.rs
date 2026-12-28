@@ -33,8 +33,7 @@ pub struct IssueTypesArgs {
     pub standard: bool,
 
     /// Only the types this project can create
-    // Not `project`: that id is the global `--project`, which this would
-    // replace, as on `boards`.
+    // The id `project` would replace the global --project (SPEC-0016).
     #[arg(long = "for-project", id = "for_project", value_name = "KEY")]
     pub project: Option<String>,
 }
@@ -88,8 +87,6 @@ fn none_found(out: Out, what: &str, text: Option<&str>, project: Option<&str>) {
     });
 }
 
-// ---- issue-types -----------------------------------------------------------
-
 fn issue_type_doc(t: &IssueType) -> serde_json::Value {
     json!({
         "id": t.id,
@@ -116,8 +113,6 @@ pub fn run_issue_types(g: &GlobalArgs, args: &IssueTypesArgs, out: Out) -> Resul
     }
     let w = id_width(shown.iter().map(|t| t.id.as_str()));
     let nw = shown.iter().map(|t| t.name.len()).max().unwrap_or(0);
-    // A column only when something is in it: a filter for one kind leaves
-    // the other's mark blank on every row.
     let kw = if shown.iter().any(|t| t.subtask) {
         10
     } else {
@@ -146,8 +141,6 @@ pub fn run_issue_types(g: &GlobalArgs, args: &IssueTypesArgs, out: Out) -> Resul
     Ok(ExitCode::Success)
 }
 
-// ---- statuses --------------------------------------------------------------
-
 fn status_doc(s: &Status) -> serde_json::Value {
     json!({ "id": s.id, "name": s.name, "category": s.category })
 }
@@ -161,8 +154,6 @@ pub fn run_statuses(g: &GlobalArgs, args: &StatusesArgs, out: Out) -> Result<Exi
         .iter()
         .filter(|st| matches(text, &[&st.name, &st.id]))
         .collect();
-    // The map says which types use the statuses listed: one narrowed by TEXT
-    // keeps only those, and a type left with none of them is left out.
     let by_type: Option<BTreeMap<String, Vec<String>>> = listing.by_issue_type.map(|map| {
         map.into_iter()
             .map(|(t, ids)| {
@@ -183,7 +174,7 @@ pub fn run_statuses(g: &GlobalArgs, args: &StatusesArgs, out: Out) -> Result<Exi
     let nw = shown.iter().map(|st| st.name.len()).max().unwrap_or(0);
     for st in &shown {
         let category = st.category.as_deref().unwrap_or("");
-        // Padded before painting: escape codes count towards a format width.
+        // Pad before painting: escape codes count towards the width (ADR-0056).
         let name = style::status(&format!("{:<nw$}", st.name), category);
         out.say(format!("{:>w$}  {name}  {}", st.id, style::out(DIM, category)).trim_end());
     }
@@ -212,8 +203,6 @@ pub fn run_statuses(g: &GlobalArgs, args: &StatusesArgs, out: Out) -> Result<Exi
     );
     Ok(ExitCode::Success)
 }
-
-// ---- priorities ------------------------------------------------------------
 
 fn priority_doc(p: &Priority) -> serde_json::Value {
     json!({ "id": p.id, "name": p.name, "description": p.description })
@@ -244,8 +233,6 @@ pub fn run_priorities(g: &GlobalArgs, _args: &PrioritiesArgs, out: Out) -> Resul
     Ok(ExitCode::Success)
 }
 
-// ---- resolutions -----------------------------------------------------------
-
 fn resolution_doc(r: &Resolution) -> serde_json::Value {
     json!({
         "id": r.id,
@@ -263,8 +250,6 @@ pub fn run_resolutions(g: &GlobalArgs, _args: &ResolutionsArgs, out: Out) -> Res
     }
     let w = id_width(all.iter().map(|r| r.id.as_str()));
     let nw = all.iter().map(|r| r.name.len()).max().unwrap_or(0);
-    // Data Center never says which is the default, and an empty column on
-    // every row says nothing either.
     let mw = if all.iter().any(|r| r.default == Some(true)) {
         9
     } else {
@@ -292,8 +277,6 @@ pub fn run_resolutions(g: &GlobalArgs, _args: &ResolutionsArgs, out: Out) -> Res
     Ok(ExitCode::Success)
 }
 
-// ---- link-types ------------------------------------------------------------
-
 fn link_type_doc(t: &IssueLinkType) -> serde_json::Value {
     json!({ "id": t.id, "name": t.name, "outward": t.outward, "inward": t.inward })
 }
@@ -314,8 +297,6 @@ pub fn run_link_types(g: &GlobalArgs, args: &LinkTypesArgs, out: Out) -> Result<
     let w = id_width(shown.iter().map(|t| t.id.as_str()));
     let nw = shown.iter().map(|t| t.name.len()).max().unwrap_or(0);
     for t in &shown {
-        // Both directions are what `jired link` and a `links:` line take;
-        // outward first, as `jired link A blocks B` reads.
         out.say(format!(
             "{:>w$}  {:<nw$}  {} {}",
             t.id,

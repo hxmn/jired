@@ -148,7 +148,6 @@ fn parse_span(text: &str) -> Option<Duration> {
             }
         }
     }
-    // A trailing number has no unit, and a span of nothing would show nothing.
     (any && digits.is_empty() && seconds > 0).then(|| Duration::seconds(seconds))
 }
 
@@ -269,9 +268,6 @@ impl Event<'_> {
                     }))
                     .collect::<Vec<_>>());
             }
-            // Trimmed at the end only: the trailing newline is the markdown
-            // renderer's, not the author's, and it is the one part of the text
-            // that would differ from what the issue file holds.
             What::Comment(c) => {
                 doc["text"] =
                     serde_json::json!(crate::convert::to_markdown(&c.body).markdown.trim_end());
@@ -314,7 +310,6 @@ pub fn run(g: &GlobalArgs, args: &LogArgs, out: Out) -> Result<ExitCode> {
                     .with_hint("run `jired pull` first, or check the key"))
             }
         },
-        // A locally created issue has no server history to ask for yet.
         None => engine
             .state
             .issues()?
@@ -332,8 +327,6 @@ pub fn run(g: &GlobalArgs, args: &LogArgs, out: Out) -> Result<ExitCode> {
             stale.push((row.key.clone(), issue_updated(&row)));
         }
         let changelog = engine.state.changelog(&row.key)?;
-        // The newer of the two snapshots: `remote` is what the last fetch saw,
-        // and only an issue that has never been fetched falls back to `base`.
         let raw = row
             .remote
             .as_ref()
@@ -358,9 +351,6 @@ pub fn run(g: &GlobalArgs, args: &LogArgs, out: Out) -> Result<ExitCode> {
 
     let partial = partial_snapshots(&known);
     let mut events = timeline(&known);
-    // Newest first: the last thing that happened is the thing being asked
-    // about. Ties break on the entry id, which Jira hands out in order, so a
-    // batch of same-second edits still reads in the order it happened.
     events.sort_by(|a, b| {
         b.at.cmp(&a.at)
             .then_with(|| b.id.cmp(a.id))
@@ -444,7 +434,6 @@ fn field_changes(known: &[Known], wanted: &[String]) -> Vec<FieldChange> {
             }
         }
     }
-    // The same order the timeline uses, so the two agree on what "newest" is.
     rows.sort_by(|a, b| {
         b.at.cmp(&a.at)
             .then_with(|| b.id.cmp(&a.id))
@@ -457,8 +446,7 @@ fn field_changes(known: &[Known], wanted: &[String]) -> Vec<FieldChange> {
 fn field_history(known: &[Known], one: Option<&str>, args: &LogArgs, out: Out) -> Result<ExitCode> {
     let mut rows = field_changes(known, &args.field);
     let total = rows.len();
-    // Cut from the newest end whichever way the rows are then printed: a limit
-    // is "the most recent N", not "the first N of whatever order I asked for".
+    // Limit before reversing: it means the most recent N (ADR-0056).
     if let Some(limit) = args.limit() {
         limit.keep(&mut rows, Utc::now(), |r| r.at);
     }
@@ -487,8 +475,6 @@ fn field_history(known: &[Known], one: Option<&str>, args: &LogArgs, out: Out) -
         .max()
         .unwrap_or(0);
     for r in &rows {
-        // A full date, not the timeline's relative one: a field's history spans
-        // months, and rows that drop the year halfway down do not line up.
         let when =
             r.at.map(|at| {
                 at.with_timezone(&Local)
@@ -575,10 +561,7 @@ fn timeline(known: &[Known]) -> Vec<Event<'_>> {
             events.push(Event {
                 key: &k.key,
                 summary,
-                // Dated by when the booking happened, not by when the work did:
-                // a log answers "what happened today", and time booked this
-                // morning for last Tuesday happened this morning. `report time`
-                // is the command that reads a worklog the other way round.
+                // By booking time, not work time: a log says what happened today (ADR-0056).
                 at: w.created.or(w.started),
                 id: &w.id,
                 author: w.author.as_ref().map(|a| a.display_name.as_str()),
@@ -735,8 +718,7 @@ fn prose_diff(from: &str, to: &str) -> Option<Prose> {
     if !(long || from.contains('\n') || to.contains('\n')) {
         return None;
     }
-    // A last line that ends like every other one, so that appending a paragraph
-    // is not reported as an edit to the paragraph above it.
+    // End the last line, or appending a paragraph shows as an edit above it (ADR-0056).
     let (from, to) = (line_terminated(from), line_terminated(to));
     let diff = TextDiff::from_lines(from.as_ref(), to.as_ref());
     let mut added = 0;
@@ -752,13 +734,9 @@ fn prose_diff(from: &str, to: &str) -> Option<Prose> {
     let body = diff
         .unified_diff()
         .context_radius(2)
-        // The marker says something about the text jired synthesised, not about
-        // the text Jira stored.
         .missing_newline_hint(false)
         .to_string();
     let mut lines: Vec<String> = body.lines().map(str::to_string).collect();
-    // Values that differ only in a trailing newline diff to nothing; the arrow
-    // form still describes them, so let it.
     if lines.is_empty() {
         return None;
     }
@@ -791,8 +769,6 @@ fn line_terminated(s: &str) -> std::borrow::Cow<'_, str> {
 /// everything else jired puts on a screen.
 fn format_when(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let local = at.with_timezone(&Local);
-    // A timestamp from the future is a clock disagreeing with the server's, not
-    // a reason to print a date; it reads as "just now" either way.
     if now.signed_duration_since(at) < Duration::hours(24) {
         local.format("%H:%M").to_string()
     } else if local.year() == now.with_timezone(&Local).year() {
@@ -833,7 +809,6 @@ fn blocks<'a, 'e>(events: &'e [Event<'a>]) -> Vec<&'e [Event<'a>]> {
 /// when it is not would be the heading claiming an issue was touched once at
 /// the newest of several times, which is the fact a log exists to carry.
 fn block_when(block: &[Event], now: DateTime<Utc>) -> String {
-    // Newest first, so the block's own ends are its first and last rows.
     let newest = block.first().and_then(|e| e.at);
     let oldest = block.last().and_then(|e| e.at);
     let (Some(newest), Some(oldest)) = (newest, oldest) else {
@@ -843,8 +818,6 @@ fn block_when(block: &[Event], now: DateTime<Utc>) -> String {
     if from == to {
         return to;
     }
-    // Within one day the date is already on the left of the dash, and printing
-    // it twice buys nothing but a column every other row has to pad out to.
     let to =
         if oldest.with_timezone(&Local).date_naive() == newest.with_timezone(&Local).date_naive() {
             newest.with_timezone(&Local).format("%H:%M").to_string()
@@ -890,9 +863,6 @@ fn render(
 ) {
     let limit = args.limit().unwrap_or(Limit::Count(20));
     if events.is_empty() {
-        // History that exists but sits outside the window is a different answer
-        // from no history at all, and saying the second when the first is true
-        // reads as jired having lost it.
         match (total, one) {
             (0, Some(key)) => out.say(format!("{key} has nothing recorded against it")),
             (0, None) => {
@@ -916,8 +886,6 @@ fn render(
     }
 
     let blocks = blocks(events);
-    // Every column is as wide as its own data and no wider, so a workspace of
-    // short keys does not pay for the one long one it does not have.
     let when: Vec<String> = blocks.iter().map(|b| block_when(b, now)).collect();
     let time_width = when.iter().map(|w| w.chars().count()).max().unwrap_or(0);
     let key_width = events
@@ -931,14 +899,9 @@ fn render(
         .max()
         .unwrap_or(0)
         .min(SUMMARY_COLUMN);
-    // An escape sequence is a link only where something can follow it; a file
-    // gets the URL itself, which is the part a reader can still use.
     let clickable = args.links && std::io::IsTerminal::is_terminal(&std::io::stdout());
 
     for (i, (block, when)) in blocks.iter().zip(&when).enumerate() {
-        // One blank line between blocks, the way `git log` separates commits:
-        // a block is as many rows as it changed things, and without a gap a
-        // three-field edit and three one-field edits read the same.
         if i > 0 {
             out.say("");
         }
@@ -952,8 +915,6 @@ fn render(
         let mut row = format!(
             "{}  {}",
             style::out(DIM, pad(when, time_width)),
-            // Bold as well as cyan: the key is what the eye lands on to find
-            // where one entry starts, so it is the one thing painted twice.
             style::out(&format!("{BOLD}{CYAN}"), key)
         );
         if summary_width > 0 {
@@ -975,9 +936,6 @@ fn render(
                 What::Change(items) => render_change(items, out),
                 What::Comment(c) => render_body(
                     "comment",
-                    // A comment edited after it was posted is not the comment
-                    // that was posted, and the log dates it by when it first
-                    // appeared.
                     c.updated
                         .is_some_and(|edited| c.created.is_some_and(|posted| edited > posted)),
                     None,
@@ -995,8 +953,6 @@ fn render(
         }
     }
 
-    // The trailer is about the log, not about the entry it happens to follow,
-    // so it gets the same gap every entry got.
     if total > events.len() || !partial.is_empty() {
         out.say("");
     }
@@ -1024,9 +980,6 @@ fn render_change(items: &[ChangelogItem], out: Out) {
             render_prose(&item.field, &prose, out);
             continue;
         }
-        // A field that gained a value it did not have, or lost the one it did,
-        // is a `+` or a `-` rather than an arrow out of nothing: the sign says
-        // in one character what `(none) →` said in seven.
         match (from.is_empty(), to.is_empty()) {
             (true, false) => out.say(format!(
                 "  {} {}",
@@ -1038,8 +991,6 @@ fn render_change(items: &[ChangelogItem], out: Out) {
                 style::out(RED, format!("-{}:", item.field)),
                 style::out(RED, from)
             )),
-            // Red out, green in: the same reading `diff` and `pull` already ask
-            // for, so a changelog entry needs no second vocabulary.
             (false, false) => out.say(format!(
                 "  {}: {} {} {}",
                 item.field,
@@ -1059,8 +1010,6 @@ fn render_prose(field: &str, prose: &Prose, out: Out) {
         style::out(RED, format!("-{}", prose.removed)),
     ));
     for line in &prose.lines {
-        // Colouring the body is the difference between reading a diff and
-        // counting `+` signs — the same painting `jired diff` does.
         let painted = match line.chars().next() {
             Some('+') => style::out(GREEN, line),
             Some('-') => style::out(RED, line),
@@ -1105,8 +1054,6 @@ fn render_body(kind: &str, edited: bool, duration: Option<&str>, text: &str, out
     }
     let mut rest = lines.iter();
     let first = rest.next().copied().unwrap_or_default();
-    // The duration is what a worklog *is*, so it leads; the note it was booked
-    // with follows on the same row while there is one line of it.
     let opening = match duration {
         Some(d) if first.is_empty() => d.to_string(),
         Some(d) => format!("{d} — {first}"),
@@ -1168,7 +1115,6 @@ mod tests {
 
     #[test]
     fn nonsense_is_refused_rather_than_read_as_something() {
-        // `0` stays a legal count: it was one before spans existed.
         for bad in ["", "banana", "1x", "1d5", "-3", "0d", "d", "1.5d"] {
             assert!(parse_limit(bad).is_err(), "{bad} should not parse");
         }
@@ -1329,7 +1275,6 @@ mod tests {
             shape(&format_when(at("2026-09-07T09:30:00Z"), now)),
             "NN:NN"
         );
-        // Under twenty-four hours old, however the local date reads.
         assert_eq!(
             shape(&format_when(at("2026-09-06T13:00:00Z"), now)),
             "NN:NN"
@@ -1341,7 +1286,6 @@ mod tests {
         let old = format_when(at("2025-11-02T16:20:00Z"), now);
         assert_eq!(shape(&old), "NNNN-NN-NN NN:NN");
         assert!(old.starts_with("2025-"), "another year, so it is printed");
-        // A server clock ahead of this one is not a reason to print a date.
         assert_eq!(
             shape(&format_when(at("2026-09-07T12:30:00Z"), now)),
             "NN:NN"
@@ -1362,8 +1306,7 @@ mod tests {
     /// description would otherwise split the entry in two.
     #[test]
     fn a_quoted_line_is_never_empty_however_empty_the_text_is() {
-        // Asserted without forcing the colour mode: it is process-global, and
-        // moving it under the tests running beside this one is how flakes start.
+        // Do not force colour here: the mode is process-global, tests are parallel (ADR-0056).
         assert!(quoted("-2. Log out").ends_with("│ -2. Log out"));
         assert!(!quoted("").trim().is_empty(), "a gutter is still a mark");
         assert_eq!(quoted(" "), quoted(""), "a diff's blank context line");
@@ -1455,8 +1398,6 @@ mod tests {
                 .collect()
         }
         let now = at("2026-09-30T12:00:00Z");
-        // Noon to noon UTC, so the pair falls on one local day in every zone
-        // that is a whole hour from it, this test's own included.
         let within = events(&[
             ("PROJ-1", None, "2026-09-07T12:00:00Z"),
             ("PROJ-1", None, "2026-09-07T11:00:00Z"),

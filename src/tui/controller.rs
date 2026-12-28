@@ -76,7 +76,6 @@ impl FormController {
 
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            // Always a way out, even mid-edit: this is the key people reach for.
             KeyCode::Char('c') if ctrl => return Step::Cancel,
             KeyCode::Char('s') if ctrl => return Step::Submit,
             KeyCode::Char('l') if ctrl => {
@@ -111,20 +110,15 @@ impl FormController {
                 self.move_focus(false);
                 return Step::Continue;
             }
-            // Enter finishes the form. The body field claims it first, below,
-            // because a paragraph needs a way to hold more than one line.
             KeyCode::Enter if Some(self.focus) != self.body => return Step::Submit,
             _ => {}
         }
 
         if self.fields[self.focus].handle(key) {
-            // Any edit invalidates the complaint that produced the error.
             self.error = None;
             return Step::Continue;
         }
 
-        // Whatever the field did not want moves between fields, so the arrows
-        // work everywhere they are not already doing something.
         match key.code {
             KeyCode::Down => self.move_focus(true),
             KeyCode::Up => self.move_focus(false),
@@ -164,7 +158,6 @@ impl FormController {
         } else {
             Picker::new(field.label, field.items.clone(), field.optional)
         };
-        // Start the list on the value the field already holds.
         if !field.multiple {
             if let Some(current) = field.filled() {
                 picker.select(current);
@@ -178,7 +171,6 @@ impl FormController {
 
     fn handle_overlay(&mut self, key: KeyEvent, overlay: Overlay) -> Step {
         match overlay {
-            // Any key closes help; it is a reference card, not a mode.
             Overlay::Help => self.overlay = None,
             Overlay::Discard => match key.code {
                 KeyCode::Char('y') | KeyCode::Char('Y') => return Step::Cancel,

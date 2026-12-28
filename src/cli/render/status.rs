@@ -35,8 +35,6 @@ impl StatusReport {
             }
         }
 
-        // One width for every key column, computed from the data: a fixed 14
-        // wraps as soon as a project key is long.
         let width = self.key_width();
 
         render_new_issues(out, &self.new_issues, width);
@@ -79,9 +77,6 @@ impl StatusReport {
         for w in &self.warnings {
             out.warn(w.line());
         }
-        // After the warnings and before the all-clear: it is not a reason to
-        // stop, but an agent reading instructions from an older jired is
-        // planning against a binary that is not here any more.
         for d in &self.stale_agent_docs {
             out.warn(format!(
                 "{} was written by jired {}, and this is {}",
@@ -153,8 +148,7 @@ fn render_new_issues(out: Out, new_issues: &[NewIssue], width: usize) {
             style::out(BOLD, format!("{} new local issue(s):", new_issues.len()))
         ));
         for n in new_issues {
-            // Padded before painting: escape codes count towards a format
-            // width and would knock every following column out of line.
+            // Pad before painting: escape codes count towards a format width (ADR-0065).
             out.say(format!(
                 "  {}  {}",
                 style::out(CYAN, format!("{:<width$}", n.key)),
@@ -307,8 +301,6 @@ fn render_staged(out: Out, staged: &[StagedTransition], width: usize) {
                 t.origin
             ));
         }
-        // How to take one back, not only how to send it: a move nobody
-        // meant is the case where somebody reads this list most closely.
         let moved = staged.iter().any(|t| t.origin == "board-move");
         let edited = staged.iter().any(|t| t.origin == "frontmatter");
         out.hint("use \"jired push\" to send them");

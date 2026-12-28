@@ -163,8 +163,6 @@ fn issues(g: &GlobalArgs, args: &IssuesArgs, out: Out) -> Result<ExitCode> {
     }
     let mut ctx = Context::open(g, out)?;
     let facts: Vec<Facts> = match &args.jql {
-        // The server, for the issues the workspace does not hold: every sprint
-        // the project has had, not only the ones somebody pulled.
         Some(jql) => {
             let client = ctx.client()?;
             let progress = crate::sync::progress::Progress::spinner(out, "searching");
@@ -186,15 +184,11 @@ fn issues(g: &GlobalArgs, args: &IssuesArgs, out: Out) -> Result<ExitCode> {
             progress.finish();
             found.iter().map(Facts::from_remote).collect()
         }
-        // The files, like `list`: offline, and the same issues the commands
-        // that edit them would act on.
         None => {
             let engine = Engine::open(&mut ctx)?;
             let categories = status_categories(&engine.state.issues()?);
             let mut facts = Vec::new();
             for file in engine.projector.scan()?.values() {
-                // A file that will not parse is `doctor`'s to report, not a
-                // reason for a count to fail.
                 let Ok(doc) = engine.projector.read(&file.relative) else {
                     continue;
                 };
@@ -228,16 +222,12 @@ fn time(g: &GlobalArgs, args: &TimeArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     let engine = Engine::open(&mut ctx)?;
 
-    // Every file, not just the ones the snapshot knows: an issue created
-    // locally can be booked against before it has ever been pushed.
     let mut issues = Vec::new();
     for file in engine.projector.scan()?.values() {
         issues.push(engine.projector.read(&file.relative)?);
     }
 
-    // The snapshots are what know whose account each worklog is, and what a
-    // parent with no file of its own is called. Base before remote, so the
-    // newer copy has the last word on a name.
+    // Base before remote, so the newer name wins (ADR-0056).
     let mut lookup = Lookup {
         me_id: engine.account.account_id.clone(),
         ..Default::default()
@@ -272,11 +262,6 @@ fn time(g: &GlobalArgs, args: &TimeArgs, out: Out) -> Result<ExitCode> {
     let report = source.report_in(&window);
     let style = table_style(&mut ctx, &engine, args)?;
 
-    // The screen is a way of reading the report, not of producing it: the
-    // document is emitted either way, and a pipe or `--no-input` gets the table.
-    // Only the screen can move the window, so what is emitted is always the
-    // window the command line asked for. It draws the one shape, a column per
-    // day in text, and a window that ends in the future is not one it can walk.
     let back = window.back(now);
     let screen_can = args.format == Format::Text && args.columns == Columns::Days;
     match back {
@@ -327,7 +312,6 @@ fn table_style(ctx: &mut Context, engine: &Engine, args: &TimeArgs) -> Result<Ta
         Some(s) => s == Sort::Key,
         None => setting(ctx, "report.sort")?.as_deref() == Some("key"),
     };
-    // Links are Markdown; on a terminal a key is already what to type.
     let links = (args.format == Format::Md
         && (args.links || ctx.resolver.resolve_bool("report.links")?.unwrap_or(false)))
     .then(|| engine.base_url().to_string());

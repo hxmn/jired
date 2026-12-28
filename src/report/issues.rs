@@ -87,7 +87,6 @@ impl Facts {
             issue_type: fm.issue_type.clone(),
             status: fm.status.clone(),
             category,
-            // The name a chart shows, out of the file's `@[Name](id)`.
             assignee: fm
                 .assignee
                 .as_deref()
@@ -258,7 +257,6 @@ impl IssuesReport {
             "| {} |\n",
             head.iter().map(|h| cell(h)).collect::<Vec<_>>().join(" | ")
         );
-        // Names left, counts right: a column of figures is read by its units.
         let align: Vec<&str> = (0..head.len())
             .map(|i| if i == 0 { "---" } else { "---:" })
             .collect();
@@ -397,7 +395,6 @@ mod tests {
         assert_eq!(ten.counts["Story"], 2);
         assert_eq!(ten.counts["Bug"], 1);
         assert_eq!(report.rows[2].counts["Task"], 1);
-        // Every issue once, in the corner and in each column.
         assert_eq!(report.total, 4);
         assert_eq!(report.totals["Story"], 2);
 

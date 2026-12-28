@@ -54,10 +54,6 @@ pub fn user_search_url(prefix: &str, query: &str, scope: UserScope<'_>) -> Strin
     }
 }
 
-// ---- What Data Center does differently -----------------------------------
-//
-// Each is called by [`Rest`] in place of its own on a Data Center server.
-
 /// The whole listing in one array. Cloud's `project/search` does not exist
 /// here, and there is nothing to page.
 pub(crate) async fn projects(rest: &Rest) -> Result<Vec<Project>> {
@@ -176,7 +172,6 @@ mod tests {
             user_search_url("/rest/api/2", "ja", UserScope::Project("DC")),
             "/rest/api/2/user/assignable/search?username=ja&project=DC&maxResults=20"
         );
-        // Cloud asks the same two routes and spells the term differently.
         assert_eq!(
             crate::api::rest::cloud_user_search("/rest/api/3", "ja", UserScope::Issue("PROJ-1")),
             "/rest/api/3/user/assignable/search?query=ja&issueKey=PROJ-1&maxResults=20"

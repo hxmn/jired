@@ -62,8 +62,6 @@ pub fn serve(answer: impl Fn(&Request) -> Reply + Send + Sync + 'static) -> (Str
         for stream in listener.incoming() {
             let Ok(stream) = stream else { return };
             let (answer, log) = (answer.clone(), log.clone());
-            // A thread a connection, so requests made at once are answered at
-            // once, as a server would.
             std::thread::spawn(move || answer_one(stream, &*answer, &log));
         }
     });

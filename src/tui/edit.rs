@@ -77,13 +77,11 @@ impl Edits {
         fm.sprint = self.sprint.clone();
         fm.story_points = self.story_points;
         fm.parent = self.parent.clone();
-        // The heading and the summary are two renderings of one thing.
         doc.heading = self.summary.clone();
         doc.description = self.description.clone();
     }
 }
 
-// Field order is the tab order, and the order they are drawn in.
 const SUMMARY: usize = 0;
 const STATUS: usize = 1;
 const TYPE: usize = 2;
@@ -151,13 +149,7 @@ impl EditScreen {
             })
             .collect();
 
-        // The issue's own values belong in every list, whether or not the rest
-        // of the workspace happens to use them.
-        // The list is every sprint the board cache knows, closed ones included,
-        // each row saying what its sprint is doing. A sprint the issue is in
-        // that the cache has never heard of — another board's, or one fetched
-        // before this workspace existed — is added rather than dropped, since
-        // the list has to be able to show where the issue has been.
+        // A sprint the board cache does not know must still be listed (ADR-0068).
         let mut sprints: Vec<Item> = catalog
             .sprints
             .iter()
@@ -183,8 +175,6 @@ impl EditScreen {
                 .with_items(people)
                 .suggesting()
                 .with_hint("type a name — tab completes it — or ^l for the list"),
-            // A list of several values adds to what is there rather than
-            // replacing it: picking two labels should give two.
             Field::line(LABELS_LABEL, "none")
                 .with_items(catalog.labels.iter().map(Item::new).collect())
                 .accumulating()
@@ -221,8 +211,6 @@ impl EditScreen {
         fields[PARENT].set(current.parent.as_deref());
         fields[DESCRIPTION].set(Some(&current.description));
 
-        // Tab completes what is being typed before it moves on, the way a
-        // shell does; with nothing to complete it is just the next field.
         let mut form = FormController::new(fields, Some(DESCRIPTION)).completing();
         form.focus = SUMMARY;
         Self {
@@ -286,10 +274,7 @@ impl EditScreen {
             self.form.error = Some("a summary is required".into());
             return Flow::Continue;
         }
-        // A half-typed name is not an assignee: Jira wants the id inside the
-        // mention, so what is on screen has to become one before it is saved.
-        // The suggestion is right there next to the field, so taking it is what
-        // the user was looking at when they pressed enter.
+        // Jira needs the id in the mention, so a half-typed name is completed (ADR-0067).
         if !self.form.fields[ASSIGNEE].complete() && !self.assignee_is_resolved() {
             self.form.focus = ASSIGNEE;
             self.form.error = Some(format!(
@@ -313,8 +298,7 @@ impl EditScreen {
         let Some(text) = self.form.fields[ASSIGNEE].filled() else {
             return true;
         };
-        // A mention that came from the file names someone this workspace may
-        // never have seen in any other issue, so its own value counts too.
+        // A mention from the file may name someone no other issue has (ADR-0067).
         text.starts_with("@[")
             || self.original.assignee.as_deref() == Some(text)
             || self.form.fields[ASSIGNEE]
@@ -569,7 +553,7 @@ mod tests {
         assert_eq!(screen.form.fields[STATUS].text(), "Done");
 
         screen.form.focus = POINTS;
-        screen.handle(ctrl('u')); // clear the line
+        screen.handle(ctrl('u'));
         typed(&mut screen, "8");
 
         let edits = done(screen.handle(key(KeyCode::Enter)));
@@ -632,7 +616,7 @@ mod tests {
         let mut screen = screen();
         screen.form.focus = SPRINT;
         screen.handle(ctrl('l'));
-        screen.handle(key(KeyCode::Char(' '))); // untick the one it is in
+        screen.handle(key(KeyCode::Char(' ')));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.form.fields[SPRINT].filled(), None);
 
@@ -706,12 +690,10 @@ mod tests {
             Some("@[Jane D](5b1af9)")
         );
 
-        // Tab takes it, and does not move on while there is something to take.
         screen.handle(key(KeyCode::Tab));
         assert_eq!(screen.form.focus, ASSIGNEE);
         assert_eq!(screen.form.fields[ASSIGNEE].text(), "@[Jane D](5b1af9)");
 
-        // With nothing left to complete, tab is the next field again.
         screen.handle(key(KeyCode::Tab));
         assert_eq!(screen.form.focus, LABELS);
 
@@ -747,7 +729,6 @@ mod tests {
             screen.form.error
         );
 
-        // Clearing it is always allowed: nobody assigned is a valid answer.
         screen.handle(ctrl('u'));
         let edits = done(screen.handle(key(KeyCode::Enter)));
         assert_eq!(edits.assignee, None);
@@ -784,7 +765,6 @@ mod tests {
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.form.fields[LABELS].text(), "auth, backend, sso");
 
-        // And picking the same one twice does not duplicate it.
         screen.handle(ctrl('l'));
         typed(&mut screen, "sso");
         screen.handle(key(KeyCode::Enter));
@@ -914,7 +894,6 @@ mod tests {
         assert_eq!(doc.frontmatter.summary, "Fix the SSO login flow");
         assert_eq!(doc.heading, "Fix the SSO login flow", "the heading follows");
         assert_eq!(doc.frontmatter.status, "In Review");
-        // Untouched by the form, and still here.
         assert_eq!(doc.frontmatter.sprint, ["Sprint 42"]);
         assert_eq!(doc.frontmatter.epic.as_deref(), Some("PROJ-90"));
         assert_eq!(doc.frontmatter.custom.len(), 1);
@@ -923,7 +902,6 @@ mod tests {
         assert_eq!(doc.worklogs[0].time_spent, "2h 30m");
         assert_eq!(doc.frontmatter.jired.base_updated, "2026-08-16T12:03:00Z");
 
-        // And loading it again sees exactly what was applied.
         assert_eq!(Edits::of(&doc), edited);
     }
 

@@ -72,8 +72,7 @@ fn run() -> Result<()> {
     if let Some(email) = &email {
         scrubber.redact_literal(email.clone(), "recorded@example.invalid");
     }
-    // Belt and braces: a token should never reach a payload, but if a server
-    // echoes one back in an error message it must not survive to disk.
+    // A server may echo the token back in an error message (ADR-0070).
     scrubber.redact_literal(secrecy::ExposeSecret::expose_secret(&token), "REDACTED");
 
     std::fs::create_dir_all(&args.out)?;
@@ -148,9 +147,7 @@ fn run() -> Result<()> {
             .await?;
         eprintln!("  {} issue(s) of {} matched", page.issues.len(), page.total);
 
-        // The raw payload is what the fixture player replays, so it is recorded
-        // rather than jired's normalized view: that way the fixtures exercise
-        // the normalization code instead of bypassing it.
+        // Raw payloads, so that replaying them exercises normalization (ADR-0070).
         let issues: Vec<Value> = page.issues.iter().map(|i| scrubber.scrub(&i.raw)).collect();
         write(&args.out, "issues.json", &Value::Array(issues))?;
 

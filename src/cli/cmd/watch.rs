@@ -77,8 +77,6 @@ pub fn run(g: &GlobalArgs, args: &WatchArgs, out: Out) -> Result<ExitCode> {
 
     let client = engine.client(&mut ctx)?;
     let me = crate::api::block_on(client.myself())?;
-    // The server's answer overrides the snapshot's, and only where it can be
-    // had: an instance that refuses the search still gets a usable screen.
     match watched_now(client.as_ref(), project.as_deref(), out) {
         Ok(watched) => {
             for row in &mut rows {
@@ -92,8 +90,6 @@ pub fn run(g: &GlobalArgs, args: &WatchArgs, out: Out) -> Result<ExitCode> {
     }
 
     let changes = if args.all {
-        // Every box ticked, which for issues already watched is no change at
-        // all: watching is a set, and re-adding is a request that buys nothing.
         Changes {
             watch: rows
                 .iter()
@@ -136,7 +132,6 @@ pub fn run(g: &GlobalArgs, args: &WatchArgs, out: Out) -> Result<ExitCode> {
     render(&outcomes, failed, out);
     out.emit("watch", &report(&outcomes, failed));
 
-    // A partial failure is not a success, and the outcomes say which half.
     Ok(match failed {
         0 => ExitCode::Success,
         _ => ExitCode::Generic,
@@ -195,8 +190,6 @@ fn watched_now(
         jql = format!("project = {} AND {jql}", crate::sync::jql_quote(project));
     }
     let progress = Progress::spinner(out, "asking what you watch");
-    // `Summary` and not `Full`: this search is asking which keys come back, and
-    // a full payload would also drag every comment page behind it.
     let issues = crate::api::block_on(search_all(
         client,
         SearchQuery {

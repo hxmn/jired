@@ -41,10 +41,6 @@ pub fn from_ast(doc: &Document, store: &RawStore) -> Value {
     })
 }
 
-// ---------------------------------------------------------------------------
-// ADF → AST
-// ---------------------------------------------------------------------------
-
 fn blocks_to_ast(nodes: &[Value], store: &mut RawStore) -> Vec<Block> {
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
@@ -54,10 +50,7 @@ fn blocks_to_ast(nodes: &[Value], store: &mut RawStore) -> Vec<Block> {
 }
 
 fn block_to_ast(node: &Value, store: &mut RawStore) -> Block {
-    // A node of a known type that carries what the AST has no room for is
-    // kept whole, as an unknown one is: rebuilt from the AST, a centred
-    // paragraph came back left-aligned and a merged table cell split, with
-    // nothing to say so.
+    // Rebuilt from the AST, centring and merged cells were lost silently (ADR-0039).
     if !fits_the_ast(node) {
         return Block::Raw(capture(node, store));
     }
@@ -162,8 +155,7 @@ fn text_to_ast(node: &Value, store: &mut RawStore) -> Inline {
             "link" => {
                 marks.link = Some(attr_str(mark, "href").unwrap_or_default().to_owned());
             }
-            // Underline, colours, subscript … have no Markdown form; keeping the
-            // whole text node raw preserves them instead of silently dropping.
+            // A mark with no Markdown form keeps the whole text node raw (ADR-0039).
             _ => return Inline::Raw(capture(node, store)),
         }
     }
@@ -244,10 +236,6 @@ fn media_name(node: &Value) -> String {
         .unwrap_or("attachment")
         .to_owned()
 }
-
-// ---------------------------------------------------------------------------
-// AST → ADF
-// ---------------------------------------------------------------------------
 
 fn blocks_to_adf(blocks: &[Block], store: &RawStore) -> Vec<Value> {
     blocks
@@ -368,21 +356,15 @@ fn push_inline(inline: &Inline, marks: &MarkSet, store: &RawStore, out: &mut Vec
         Inline::Strong(content) => push_all(content, &marks.clone().with_strong(), store, out),
         Inline::Emphasis(content) => push_all(content, &marks.clone().with_em(), store, out),
         Inline::Strike(content) => push_all(content, &marks.clone().with_strike(), store, out),
-        // `^name` is wiki markup's attachment link, which a link into the
-        // attachment folder reads back as; ADF has no such target, so the
-        // text goes without one rather than with a link that leads nowhere.
+        // ADF has no attachment link; `^name` as an href would lead nowhere (SPEC-0011).
         Inline::Link { text, href } if href.starts_with('^') => push_all(text, marks, store, out),
         Inline::Link { text, href } => push_all(text, &marks.clone().with_link(href), store, out),
-        // ADF media needs an id from Cloud's media store, which a file in the
-        // working copy does not have; the target is kept as a link rather
-        // than dropped, which is what an image written in the file used to be.
+        // ADF media needs a media store id, which a local file lacks (SPEC-0011).
         Inline::Image { src } => push_text(src, &marks.clone().with_link(src), out),
         Inline::Mention { id, display } => out.push(json!({
             "type": "mention",
             "attrs": { "id": id, "text": format!("@{display}") },
         })),
-        // Bare issue keys are a Markdown-side affordance; ADF gets plain text
-        // back and the server re-links it.
         Inline::IssueKey(key) => push_text(key, marks, out),
         Inline::LineBreak => out.push(json!({ "type": "hardBreak" })),
         Inline::Raw(reference) => out.extend(resolve(reference, store)),
@@ -425,10 +407,6 @@ fn resolve(reference: &RawRef, store: &RawStore) -> Option<Value> {
     let block = store.get(&reference.id)?;
     serde_json::from_str(&block.node_json).ok()
 }
-
-// ---------------------------------------------------------------------------
-// Marks
-// ---------------------------------------------------------------------------
 
 /// The marks in scope for a piece of text.
 ///
@@ -519,10 +497,6 @@ impl MarkSet {
     }
 }
 
-// ---------------------------------------------------------------------------
-// JSON helpers
-// ---------------------------------------------------------------------------
-
 fn container(ty: &str, content: Vec<Value>) -> Value {
     json!({ "type": ty, "content": content })
 }
@@ -597,8 +571,6 @@ fn table_cells_fit(table: &Value) -> bool {
         children(row).iter().all(|cell| {
             let span = |key| attr(cell, key).and_then(Value::as_u64).unwrap_or(1);
             let blocks = children(cell);
-            // A header cell outside a header row is a header column, which a
-            // Markdown table cannot have.
             (node_type(cell) == "tableCell" || (r == 0 && header_row))
                 && span("colspan") == 1
                 && span("rowspan") == 1
@@ -809,8 +781,6 @@ mod tests {
     fn canonical_document_round_trips_unchanged() {
         let value = canonical_document();
         let mut back = round_trip(&value);
-        // ADF requires a task list's `localId`, which the AST does not keep;
-        // the writer derives one, and that is the one difference.
         let list = &mut back["content"][8];
         assert_eq!(list["type"], "taskList");
         assert_eq!(list["attrs"]["localId"].as_str().map(str::len), Some(36));
@@ -855,7 +825,6 @@ mod tests {
             assert!(matches!(ast.blocks[0], Block::Raw(_)), "{node}");
             assert_eq!(from_ast(&ast, &store)["content"][0], node);
         }
-        // A plain table, column widths and all, is still a table to edit.
         let plain = table(json!([row(vec![
             json!({"type": "tableCell", "attrs": {"colwidth": [120]}, "content": [para("a")]})
         ])]));

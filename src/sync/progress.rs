@@ -31,7 +31,6 @@ impl Progress {
 
     /// A counted bar for a loop of known length.
     pub fn bar(out: Out, total: usize, message: &str) -> Self {
-        // Below a handful of items the bar flashes past and is pure noise.
         if !Self::visible(out) || total < 5 {
             return Self { bar: None };
         }

@@ -72,10 +72,7 @@ impl Ws {
 
     fn spawn(&self, args: &[&str], token: bool) -> PtySession {
         let mut cmd = self.command(args, token);
-        // A new pty is 0×0, and a screen of no size draws nothing: give it
-        // the size of an ordinary terminal window. From inside the child,
-        // before it runs: set from this side after the spawn, it raced the
-        // child's first look at its size, which macOS's runners lost.
+        // A new pty is 0x0, and sizing it after the spawn races the child (SPEC-0018).
         #[allow(unsafe_code)]
         // SAFETY: one ioctl, async-signal-safe, on the child's own stdin and
         // a winsize that lives for the call.
@@ -173,7 +170,6 @@ fn edit_changes_the_file_from_its_screen() {
     type_in(&mut p, "\r");
     let status = finished(p);
     assert!(exited_ok(&status), "{status:?}");
-    // The summary names the file, so the file is renamed with it.
     let renamed = ws.files_starting("PROJ-0142.");
     assert_eq!(renamed, ["PROJ-0142. Fix login flow today.md"]);
 }
@@ -188,7 +184,6 @@ fn create_asks_line_by_line_where_no_screen_can_be_drawn() {
     p.exp_regex("(?i)summary").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(200));
     type_in(&mut p, "Asked on a dumb terminal\r");
-    // Every question after the summary has an answer already: Enter takes it.
     let status = loop {
         std::thread::sleep(std::time::Duration::from_millis(200));
         match p.process().status() {
@@ -221,7 +216,7 @@ fn the_token_prompt_takes_a_token_without_showing_it() {
     let ws = Ws::new();
     let mut p = ws.spawn(&["init", "--no-pull"], false);
     p.exp_regex("(?i)token").unwrap();
-    // Typed once the prompt is reading in raw mode, as a person would be.
+    // The prompt must be reading in raw mode before anything is typed (SPEC-0018).
     std::thread::sleep(std::time::Duration::from_millis(300));
     type_in(&mut p, "typed-secret-token");
     type_in(&mut p, "\r");
@@ -240,9 +235,7 @@ fn ctrl_c_at_the_token_prompt_leaves_the_terminal_as_it_was() {
     use nix::sys::termios::{tcgetattr, tcsetattr, LocalFlags, SetArg};
     let ws = Ws::new();
     let mut cmd = ws.command(&["init", "--no-pull"], false);
-    // rexpect turns echo off in the child just before it runs the program;
-    // this runs after that, so jired starts on a terminal that echoes, as a
-    // person's does, and has that to give back.
+    // rexpect turns echo off before exec; jired must start with it on (SPEC-0018).
     #[allow(unsafe_code)]
     // SAFETY: only async-signal-safe termios calls on the child's own stdin.
     unsafe {
@@ -257,10 +250,8 @@ fn ctrl_c_at_the_token_prompt_leaves_the_terminal_as_it_was() {
     }
     let mut p = spawn_command(cmd, Some(15_000)).unwrap();
     p.exp_regex("(?i)token").unwrap();
-    // The prompt is reading in raw mode now.
     std::thread::sleep(std::time::Duration::from_millis(300));
-    // rexpect keeps the pty to itself; a second handle on it reads the same
-    // terminal's settings.
+    // rexpect keeps the pty; a second handle reads the same settings (SPEC-0018).
     let pty = p.process().get_file_handle().unwrap();
     let raw = tcgetattr(&pty).unwrap();
     assert!(

@@ -67,8 +67,7 @@ impl ConfigFile {
             Item::Value(Value::Integer(i)) => Some(i.value().to_string()),
             Item::Value(Value::Boolean(b)) => Some(b.value().to_string()),
             Item::Value(Value::Float(f)) => Some(f.value().to_string()),
-            // A list reads back in the same comma-separated spelling its
-            // environment variable uses, so every layer agrees on one form.
+            // The comma-separated spelling the environment variable uses (ADR-0064).
             Item::Value(Value::Array(a)) => Some(
                 a.iter()
                     .filter_map(scalar_string)
@@ -166,8 +165,7 @@ impl ConfigFile {
             array.push(value.as_str());
         }
         let mut value = Value::Array(array);
-        // A blank line after it, so a root-level list does not read as part of
-        // the table that follows it.
+        // A blank line, so a root list does not read as part of the next table (ADR-0064).
         *value.decor_mut() = Decor::new(" ", "\n");
         item[last] = Item::Value(value);
         self.document(key);
@@ -216,8 +214,6 @@ impl ConfigFile {
             None => false,
         };
 
-        // `[attachments]` with nothing under it is a heading for content that is
-        // gone, and reads like a setting that is still there.
         for depth in (0..tables.len()).rev() {
             let (name, parents) = tables[..=depth].split_last().expect("non-empty path");
             let Some(parent) = walk_mut(self.doc.as_item_mut(), parents) else {
@@ -242,8 +238,6 @@ impl ConfigFile {
     }
 
     pub fn save(&self) -> Result<()> {
-        // An internal invariant: every loaded or saved config remembers where it
-        // came from. Reaching this means a caller built one by hand.
         let path = self.path.as_ref().ok_or_else(|| {
             JiredError::generic("internal error: this config was not loaded from a file")
                 .with_hint("report this; `jired config path` shows where a write would go")
@@ -375,7 +369,6 @@ mod tests {
             "comment lines must stay readable: {toml}"
         );
 
-        // Re-writing the value keeps the comment, and never doubles it.
         cfg.set_documented("links.mode", "stub").unwrap();
         let toml = cfg.to_toml();
         assert_eq!(
@@ -427,7 +420,6 @@ mod tests {
             text.contains("ignored_custom_fields = [\"customfield_10000\", \"customfield_10001\"]"),
             "{text}"
         );
-        // A root key has to stay above the first table to remain a root key.
         assert!(
             text.find("ignored_custom_fields").unwrap() < text.find("[server]").unwrap(),
             "{text}"
@@ -436,7 +428,6 @@ mod tests {
             cfg.get("ignored_custom_fields").as_deref(),
             Some("customfield_10000,customfield_10001")
         );
-        // And it survives being written and read back.
         let again = ConfigFile::from_toml(&text).unwrap();
         assert_eq!(
             again.get("ignored_custom_fields"),

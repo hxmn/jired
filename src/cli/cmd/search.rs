@@ -149,8 +149,6 @@ impl Row {
             Column::Summary => self.summary.clone(),
             Column::Parent => opt(&self.parent),
             Column::Epic => opt(&self.epic),
-            // Where it is now, the last of the ones it has been in, as `list`
-            // shows it; `--json` has the whole history.
             Column::Sprint => self.sprint.last().cloned().unwrap_or_default(),
             Column::FixVersions => self.fix_versions.join(","),
             Column::Labels => self.labels.join(","),
@@ -193,9 +191,6 @@ pub fn answer(
 ) -> Result<ExitCode> {
     let jql = jql.to_string();
     if args.count {
-        // No issues, only the total the server reports beside them: one
-        // request whatever the size of the answer. Counting by fetching was 75
-        // searches and a jq loop for one chart.
         let total = crate::api::block_on(client.count(&jql))?;
         out.say(total.to_string());
         out.emit(
@@ -205,8 +200,6 @@ pub fn answer(
         return Ok(ExitCode::Success);
     }
 
-    // Silently returning fewer rows than asked for looks like a query that found
-    // less than it did, so say when the ceiling bit.
     let limit = args.limit.clamp(1, MAX_LIMIT);
     if args.limit > MAX_LIMIT {
         out.warn(format!(
@@ -267,8 +260,7 @@ fn fetch(
         total = page.total;
         let count = page.issues.len();
         issues.extend(page.issues);
-        // Cloud's total is a lower bound until the last page, which is the
-        // one without a token.
+        // Cloud's total is a lower bound until the page without a token (SPEC-0015).
         if count == 0 || (page.next_page_token.is_none() && issues.len() >= total) {
             break;
         }
@@ -291,8 +283,7 @@ fn render_default(rows: &[Row], total: usize, out: Out) {
         .unwrap_or(10)
         .clamp(6, 20);
     for r in rows {
-        // Padded before painting: escape codes count towards a format width
-        // and would knock every following column out of line.
+        // Pad before painting: escape codes count towards the width (ADR-0056).
         out.say(format!(
             "{} {} {}",
             style::out(CYAN, format!("{:<key_width$}", r.key)),

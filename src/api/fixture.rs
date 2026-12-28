@@ -200,10 +200,7 @@ impl FixtureClient {
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
 
-        // Past every id the "server" already holds, as a real counter would
-        // be: each `jired` is a new process, and starting from the same number
-        // every time gave the second issue created in a test the first one's
-        // key.
+        // Each run is a new process; a fixed start would reuse issue keys (ADR-0035).
         let first_id = issues
             .values()
             .filter_map(|v| v.get("id").and_then(Value::as_str))
@@ -215,8 +212,6 @@ impl FixtureClient {
                     .flatten()
                     .filter_map(|l| l.get("id").and_then(Value::as_u64)),
             )
-            // Filters and their shares draw on the same counter, and outlive
-            // the process that made them just as issues do.
             .chain(
                 read_json(dir, "filters.json")
                     .and_then(|v| v.as_array().cloned())
@@ -263,8 +258,6 @@ impl FixtureClient {
             path: path.to_string(),
             body,
         });
-        // Journaling to disk lets an end-to-end test inspect the calls a
-        // separate `jired` process made.
         if let Ok(journal) = std::env::var("JIRED_FIXTURE_JOURNAL") {
             let line = serde_json::to_string(
                 self.calls
@@ -425,8 +418,7 @@ impl FixtureClient {
                 "watchCount": count,
             });
         }
-        // Deliberately no `bump_updated`: watching an issue is not an edit to
-        // it, and a real server does not move `updated` for one.
+        // No `bump_updated`: watching does not move `updated` on a server (ADR-0035).
         self.persist();
         Ok(())
     }
@@ -435,9 +427,7 @@ impl FixtureClient {
         {
             let mut issues = self.issues.lock().expect("fixture lock");
             if let Some(issue) = issues.get_mut(key) {
-                // A real server advances `updated` on every write; the fixture
-                // must too, or the optimistic-concurrency check would never be
-                // exercised.
+                // Without this the optimistic-concurrency check is never exercised (ADR-0035).
                 let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false);
                 issue["fields"]["updated"] = json!(now);
             }
@@ -474,7 +464,6 @@ impl FixtureClient {
                 if let Some(field) = late["field"].as_str() {
                     issue["fields"][field] = late["value"].clone();
                 }
-                // The plugin's own write moves `updated`, as any write does.
                 let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false);
                 issue["fields"]["updated"] = json!(now);
                 changed = true;
@@ -600,8 +589,7 @@ impl FixtureClient {
                 let share = self.share_as_served(&call.body)?;
                 let shares = all[at]["sharePermissions"].as_array().cloned();
                 let mut shares = shares.unwrap_or_default();
-                // As the server documents: sharing with everyone replaces
-                // every other share.
+                // Sharing with everyone replaces every other share (SPEC-0006).
                 if share["type"] == "global" {
                     shares.clear();
                 }
@@ -779,8 +767,7 @@ impl Server for FixtureClient {
 
     async fn server_info(&self) -> Result<ServerInfo> {
         let v = read_json(&self.dir, "serverInfo.json").unwrap_or(json!({}));
-        // Report the recorded deploymentType, exactly as a real server would;
-        // echoing back the assumption would make `init`'s detection untestable.
+        // The recorded type, or `init`'s detection could not be tested (ADR-0035).
         let deployment = v
             .get("deploymentType")
             .and_then(Value::as_str)
@@ -925,9 +912,7 @@ impl Issues for FixtureClient {
             .filter(|v| jql_matches(&query.jql, v, self.zone))
             .cloned()
             .collect();
-        // Deterministic ordering: fixtures must not depend on map iteration.
-        // By `updated` where the query asks for that, as fetch does: a walk
-        // that resumes from the newest it stored relies on it.
+        // A fetch resumes from the newest `updated` it stored (ADR-0035).
         let by_updated = query.jql.to_lowercase().contains("order by updated");
         matching.sort_by_key(|v| {
             let key = v
@@ -1005,16 +990,12 @@ impl Issues for FixtureClient {
     }
 
     async fn update_fields(&self, key: &str, fields: Value, notify: bool) -> Result<()> {
-        // The query is part of the path recorded, as it is of the one sent: a
-        // test reads whether the edit went out quietly from the journal, and
-        // a fault scripted for the quiet call is not the loud one's.
+        // The query is recorded too: it tells a quiet edit from a loud one (ADR-0035).
         let path = match notify {
             true => format!("/issue/{key}"),
             false => format!("/issue/{key}?notifyUsers=false"),
         };
         self.record("PUT", &path, json!({ "fields": fields }))?;
-        // A server that takes the payload and does nothing leaves `updated`
-        // alone too, which is how the reported case was spotted from outside.
         if !self.applies("PUT", &path) {
             return Ok(());
         }
@@ -1094,9 +1075,6 @@ impl Issues for FixtureClient {
                 (inward, "outwardIssue", outward),
                 (outward, "inwardIssue", inward),
             ] {
-                // An end outside the recording — a link to an issue the
-                // fixture never held — is simply not reflected, as a pull
-                // that never fetches it would never see it either.
                 let Some(issue) = issues.get_mut(own_key) else {
                     continue;
                 };
@@ -1177,7 +1155,7 @@ impl Issues for FixtureClient {
         {
             let mut issues = self.issues.lock().expect("fixture lock");
             if let Some(list) = issues.get_mut(key).and_then(|i| i[REMOTE].as_array_mut()) {
-                // Jira gives the id as a number; the path carries it as text.
+                // Jira gives the id as a number; the path carries it as text (SPEC-0008).
                 list.retain(|l| {
                     l.get("id")
                         .map(|v| v.to_string().trim_matches('"').to_string())
@@ -1217,9 +1195,7 @@ impl Issues for FixtureClient {
                             Some(text) => json!(plugin_text(text)),
                         };
                         match self.late.get(&format!("PUT {path}")) {
-                            // Kept on the issue rather than in memory, so a
-                            // later process — the pull after the push — sees
-                            // the plugin catch up too.
+                            // Kept on the issue, so a later process sees it land (ADR-0035).
                             Some(reads) => {
                                 issue[LATE] =
                                     json!({"reads": reads, "field": field, "value": stored})
@@ -1246,8 +1222,6 @@ impl Issues for FixtureClient {
             if let Some(issue) = issues.get_mut(key) {
                 issue["fields"]["assignee"] = match user_id {
                     Some(id) => {
-                        // The display name a recorded directory gives this user,
-                        // so the re-read renders the name a file would show.
                         let users: Vec<UserRef> = read_json(&self.dir, "users.json")
                             .and_then(|v| serde_json::from_value(v).ok())
                             .unwrap_or_default();
@@ -1279,20 +1253,14 @@ impl Issues for FixtureClient {
             .unwrap_or("NEW")
             .to_string();
         let id = self.next_id();
-        // The whole id, as a real server's counter would give it. Its last
-        // three digits made `PROJ-001`, a key no Jira hands out: the file is
-        // named `PROJ-0001`, which reads back as `PROJ-1`, so the scan never
-        // matched a created issue's file to its row and `status` called every
-        // edit to one clean.
+        // The whole id: `PROJ-001` would read back as `PROJ-1` (ADR-0035).
         let key = format!("{project}-{id}");
         let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false);
         let mut issue = json!({"id": id, "key": key, "fields": fields});
         issue["fields"]["created"] = json!(now);
         issue["fields"]["updated"] = json!(now);
         issue["fields"]["status"] = json!({"name": "To Do", "id": "1"});
-        // A real server answers with the type it resolved the name to, flag
-        // and all, and the flag is what says whether `parent` makes this a
-        // sub-task. The fixture knows its types by name only.
+        // Servers send the `subtask` flag, which says what `parent` means (ADR-0035).
         if let Some(t) = issue["fields"]["issuetype"].as_object_mut() {
             let name = t.get("name").and_then(Value::as_str).unwrap_or("");
             let subtask = name
@@ -1332,11 +1300,7 @@ impl Issues for FixtureClient {
                 issue["fields"]["status"] = json!({
                     "name": t.to_status,
                     "id": t.to_status_id.unwrap_or_default(),
-                    // A real server never returns a status without its category,
-                    // and the category is what jired reads for "is this
-                    // finished" — `list --category`, `sprint close`. Leaving it
-                    // off would let a transitioned issue pass here in a shape no
-                    // server sends, and only those two commands would notice.
+                    // Servers always send it; `list --category` and `sprint close` read it (ADR-0035).
                     "statusCategory": { "key": self.status_category(&t.id) },
                 });
             }
@@ -1362,8 +1326,6 @@ impl Issues for FixtureClient {
                     .with_hint(FIXTURE_HINT)
                     .with_detail("status", 404));
             };
-            // Keep the shape a real payload has: the id and summary of the
-            // parent travel with the key, and the renderer reads all three.
             issue["fields"]["parent"] = json!({ "key": parent });
         }
         self.bump_updated(key);
@@ -1590,9 +1552,7 @@ impl Issues for FixtureClient {
             content_url: format!("fixture://{key}/{filename}"),
         };
 
-        // A real server lists the file on the issue from now on. Without this
-        // the next read still shows it missing, and jired would keep offering
-        // to upload it.
+        // Listed on the issue, or jired would keep offering the upload (ADR-0035).
         {
             let mut issues = self.issues.lock().expect("fixture lock");
             if let Some(issue) = issues.get_mut(key) {
@@ -1660,10 +1620,7 @@ impl Agile for FixtureClient {
         if located.is_some() {
             return Ok(located);
         }
-        // The Data Center shape: no `location` in the configuration, and the
-        // answer on the board's project listing instead. Read through the same
-        // function the real client uses, so a fixture cannot pass on a reading
-        // the server would not give.
+        // The real client's own reader, so the two cannot disagree (ADR-0035).
         Ok(
             read_json(&self.dir, &format!("board-{board_id}-projects.json"))
                 .as_ref()
@@ -1672,9 +1629,6 @@ impl Agile for FixtureClient {
     }
 
     async fn sprints(&self, board_id: &str) -> Result<Vec<Sprint>> {
-        // Boards that share a sprint pool answer identically, which is what the
-        // single `sprints.json` stands for; a board with a pool of its own gets
-        // a file of its own.
         Ok(read_json(&self.dir, &format!("sprints-{board_id}.json"))
             .or_else(|| read_json(&self.dir, "sprints.json"))
             .and_then(|v| serde_json::from_value(v).ok())
@@ -1686,16 +1640,12 @@ impl Agile for FixtureClient {
         let sprint = Sprint {
             id: self.next_id(),
             name: input.name.clone(),
-            // Jira decides this, and a sprint nobody has started yet is future.
             state: SprintState::Future,
             board_id: Some(input.board_id.clone()),
             start_date: input.start,
             end_date: input.end,
             goal: input.goal.clone(),
         };
-        // Written back to the fixture directory, so the next process to run —
-        // a `jired sprints` in the same test — sees the sprint that was just
-        // created rather than the recording it started from.
         let mut all: Vec<Sprint> = read_json(&self.dir, "sprints.json")
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
@@ -1724,9 +1674,6 @@ impl Agile for FixtureClient {
         if !self.applies("POST", &path) {
             return Ok(found.clone());
         }
-        // Merged, not replaced, exactly as the endpoint behind it merges: a
-        // fixture that overwrote the unmentioned fields would let a caller that
-        // forgot to send one pass here and lose it against a real server.
         if let Some(name) = &update.name {
             found.name = name.clone();
         }
@@ -1757,7 +1704,6 @@ impl Agile for FixtureClient {
             return Ok(());
         }
 
-        // Reflect the move the way the server would, so the next fetch sees it.
         let named = sprint.and_then(|id| {
             read_json(&self.dir, "sprints.json")
                 .and_then(|v| v.as_array().cloned())
@@ -1771,12 +1717,7 @@ impl Agile for FixtureClient {
         });
         {
             let mut issues = self.issues.lock().expect("fixture lock");
-            // An issue that has never been in a sprint has no such field to
-            // recognize, and a real server would still put one there. Borrowing
-            // the id from an issue that does have one is what lets a move onto
-            // an untouched issue be seen afterwards — without it the "server"
-            // accepted every such move and recorded none of them, which is
-            // precisely the silence this fixture now exists to catch.
+            // An issue never in a sprint has no field; the move would be lost (ADR-0035).
             let fallback = issues.values().find_map(sprint_field);
             for key in keys {
                 let Some(issue) = issues.get_mut(key) else {
@@ -1816,9 +1757,7 @@ impl Projects for FixtureClient {
     }
 
     async fn versions(&self, project: &str) -> Result<Vec<Version>> {
-        // A recording without the file is one that never asked, which is not
-        // the same answer as a project with no versions: an empty list here
-        // would have push refusing every name in `fix_versions:`.
+        // An empty list would have push refuse every fix version (ADR-0035).
         if !self.dir.join("versions.json").is_file() {
             return Err(JiredError::usage("versions.json was not recorded").with_hint(FIXTURE_HINT));
         }
@@ -1826,8 +1765,6 @@ impl Projects for FixtureClient {
         Ok(self
             .stored_versions()
             .into_iter()
-            // A recorded version that names no project belongs to whichever
-            // one is asked about: the fixture has one project worth asking.
             .filter(|v| v.project_id.is_none() || v.project_id == id)
             .collect())
     }
@@ -1845,8 +1782,6 @@ impl Projects for FixtureClient {
         let path = format!("{}/version", self.deployment.api_prefix());
         self.record("POST", &path, input.to_body())?;
         let mut all = self.stored_versions();
-        // Jira refuses a second version of one name in a project, and a fixture
-        // that took it would let a duplicate through to a real server.
         if all.iter().any(|v| {
             v.name.eq_ignore_ascii_case(&input.name)
                 && v.project_id.as_deref() == Some(input.project_id.as_str())
@@ -1856,8 +1791,6 @@ impl Projects for FixtureClient {
                 input.name
             )));
         }
-        // Above every id already on disk rather than from a counter: each
-        // `jired` run is a fresh process, and a counter would start again.
         let next = all
             .iter()
             .filter_map(|v| v.id.parse::<u64>().ok())
@@ -1890,7 +1823,6 @@ impl Projects for FixtureClient {
         if !self.applies("PUT", &path) {
             return Ok(found.clone());
         }
-        // Merged, as the endpoint merges.
         if let Some(name) = &update.name {
             found.name = name.clone();
         }
@@ -1924,8 +1856,6 @@ impl Filters for FixtureClient {
             .filter_map(crate::api::filter::filter_from_json)
             .collect();
         Ok(match self.deployment {
-            // The same narrowing the Data Center client does, so a test on
-            // that deployment meets the server's limits rather than this one's.
             Deployment::DataCenter => crate::api::filter::narrow(
                 listing,
                 all.into_iter().filter(|f| f.favourite).collect(),
@@ -1955,7 +1885,6 @@ impl Filters for FixtureClient {
         let owner = read_json(&self.dir, "myself.json").unwrap_or(Value::Null);
         let me = normalize::user_ref(Some(&owner)).map(|u| u.id);
         let mut all = self.stored_filters();
-        // Jira keeps one filter of a name per owner.
         let clash = all.iter().any(|f| {
             f.get("name").and_then(Value::as_str).map(str::to_lowercase)
                 == Some(input.name.to_lowercase())
@@ -2284,8 +2213,6 @@ impl Permissions for FixtureClient {
                 "A permission scheme with name '{name}' already exists."
             )));
         }
-        // Stored as a server answers it, not as it was sent: a copied role
-        // grant reads back with the role's name, as the source's does.
         let mut stored = Vec::new();
         for g in call.body["permissions"].as_array().into_iter().flatten() {
             let mut holder = g["holder"].clone();
@@ -2407,8 +2334,6 @@ fn jql_matches(jql: &str, issue: &Value, zone: chrono::FixedOffset) -> bool {
         }
     }
 
-    // `watcher = currentUser()` is how `jired watch` asks which issues it
-    // already watches; the fixture answers from the flag its own watch call set.
     if lower.contains("watcher = currentuser()") {
         let watching = issue
             .pointer("/fields/watches/isWatching")
@@ -2593,7 +2518,6 @@ impl Roles for FixtureClient {
             )));
         }
         let id = self.next_id();
-        // The new role's URL is shaped as its neighbours' are.
         let base = roles
             .first()
             .and_then(|r| r["self"].as_str())
@@ -3238,8 +3162,6 @@ impl Directory for FixtureClient {
                     "application_roles": [],
                 })
             }
-            // An invitation: the site makes the account, and the person names
-            // themselves later, so the display name is the address's local part.
             Deployment::Cloud => {
                 if users
                     .iter()
@@ -3288,7 +3210,6 @@ impl Directory for FixtureClient {
         }
         if let Some(new) = &update.username {
             user["id"] = json!(new);
-            // A rename moves every membership with it, as it does on a server.
             for g in dir["groups"].as_array_mut().into_iter().flatten() {
                 for m in g["members"].as_array_mut().into_iter().flatten() {
                     if m.as_str() == Some(id) {

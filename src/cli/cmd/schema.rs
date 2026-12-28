@@ -257,8 +257,7 @@ pub fn run(args: &SchemaArgs, out: Out) -> Result<ExitCode> {
                             .join(", ")
                     ))
             })?;
-            // A document in `--json` mode like every other command's: printed
-            // with `say`, which `--json` silences, it was zero bytes and exit 0.
+            // Both: `say` is silent under --json, so `emit` carries the document (ADR-0056).
             out.say(text);
             out.emit(
                 "schema",
@@ -281,8 +280,6 @@ pub fn run(args: &SchemaArgs, out: Out) -> Result<ExitCode> {
             for (name, _) in SCHEMAS {
                 out.say(name);
             }
-            // Through the emitter, so `--fields` applies and the contract test
-            // sees it.
             out.emit("schemas", &serde_json::json!({ "schemas": all }));
         }
     }

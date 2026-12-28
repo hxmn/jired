@@ -111,8 +111,7 @@ fn event_loop<S: Screen>(
     loop {
         terminal.draw(|frame| screen.render(frame))?;
         match event::read()? {
-            // Windows reports press *and* release; acting on both would type
-            // every character twice.
+            // Windows reports press and release; acting on both types twice (SPEC-0018).
             Event::Key(key) if key.kind == KeyEventKind::Press => match screen.handle(key) {
                 Flow::Continue => {}
                 Flow::Done(value) => return Ok(Some(value)),
@@ -123,8 +122,6 @@ fn event_loop<S: Screen>(
                 Flow::Done(value) => return Ok(Some(value)),
                 Flow::Cancel => return Ok(None),
             },
-            // A resize invalidates the whole buffer; the redraw at the top of
-            // the loop is the response.
             Event::Resize(_, _) => terminal.clear()?,
             _ => {}
         }
@@ -148,8 +145,7 @@ fn enter() -> Result<Terminal<CrosstermBackend<Stderr>>> {
             "cannot open the alternate screen: {e}"
         )));
     }
-    // Bracketed, so a paste arrives as one paste and not as keys, Enter
-    // among them. A terminal that does not know the sequence ignores it.
+    // Bracketed, so a newline in a paste is not an Enter key (SPEC-0018).
     let _ = stderr.execute(crossterm::event::EnableBracketedPaste);
     ACTIVE.store(true, Ordering::SeqCst);
     let terminal = Terminal::new(CrosstermBackend::new(stderr));
@@ -209,8 +205,6 @@ mod tests {
 
     #[test]
     fn availability_can_be_switched_off_from_the_environment() {
-        // The check itself needs a terminal, which tests do not have; what is
-        // worth pinning is that the escape hatch short-circuits it.
         temp_env_var("JIRED_NO_TUI", "1", || assert!(!available()));
     }
 

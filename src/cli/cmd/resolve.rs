@@ -39,9 +39,6 @@ pub struct ResolveArgs {
 }
 
 pub fn run(g: &GlobalArgs, args: &ResolveArgs, out: Out) -> Result<ExitCode> {
-    // Checked before anything else: `--field` narrows the *listing* but cannot
-    // narrow a resolution, and finding that out after the conflicts have been
-    // read and reported reads like the command half-worked.
     if args.field.is_some() && (args.ours || args.theirs || args.done) {
         return Err(crate::cli::not_yet(
             "jired resolve --field",
@@ -88,8 +85,6 @@ pub fn run(g: &GlobalArgs, args: &ResolveArgs, out: Out) -> Result<ExitCode> {
         if args.list {
             return Ok(ExitCode::Success);
         }
-        // Choosing for the user is exactly the mistake this command exists to
-        // avoid, so an unqualified `resolve` reports and stops.
         return Err(JiredError::missing_value("no resolution chosen")
             .with_detail(
                 "conflicts",
@@ -109,7 +104,6 @@ pub fn run(g: &GlobalArgs, args: &ResolveArgs, out: Out) -> Result<ExitCode> {
         return accept_as_edited(&mut ctx, &engine, &keys, out);
     }
 
-    // Taking the server's copy throws away local edits, so name them first.
     if args.theirs
         && !crate::cli::cmd::prompt::confirm(
             &format!(
@@ -130,9 +124,7 @@ pub fn run(g: &GlobalArgs, args: &ResolveArgs, out: Out) -> Result<ExitCode> {
     } else {
         Strategy::Theirs
     };
-    // Behind the server, the three-way merge can still be run, and is. Level
-    // with it — what `pull --strategy merge` leaves — there is nothing to
-    // re-merge against, and the recorded fields are settled in the file.
+    // Level with the server there is nothing to re-merge; settle in the file (ADR-0055).
     let mut behind = Vec::new();
     for key in &keys {
         match engine.state.issue(key)? {
@@ -162,9 +154,7 @@ pub fn run(g: &GlobalArgs, args: &ResolveArgs, out: Out) -> Result<ExitCode> {
             )?)
         }
     };
-    // Every one of them is decided now, whichever way it went: the pull clears
-    // only the issues it wrote, and one with nothing left to write still had
-    // its record standing for `resolve --list` to show again.
+    // The pull clears only the issues it wrote; every key here is decided (ADR-0055).
     for key in &keys {
         engine.state.clear_conflicts(key)?;
     }
@@ -205,8 +195,6 @@ fn accept_as_edited(
             continue;
         };
         let text = engine.projector.read_raw(&file.relative)?;
-        // Accepting a file that still has markers would push `<<<<<<<` into
-        // the issue, which is worse than the conflict was.
         if merge::has_markers(&text) {
             unresolved.push(file.relative.clone());
             continue;

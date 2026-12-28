@@ -79,12 +79,8 @@ fn people(seen: BTreeMap<String, Sightings>) -> Vec<KnownPerson> {
         .filter(|(_, s)| !s.names.is_empty())
         .map(|(id, s)| {
             let mut names: Vec<(String, Seen)> = s.names.into_iter().collect();
-            // Every sighting counts, whatever name it came under.
             let seen = names.iter().map(|(_, s)| s.times).sum();
-            // A payload with no display name, or a mention written as
-            // `@[nilsson.m](nilsson.m)`, carries the id where the name goes.
-            // That is not another name the person had, only the absence of
-            // one, so it is dropped wherever a real name was seen.
+            // An id in the name's place is a missing name, not an alias (SPEC-0015).
             if names.iter().any(|(n, _)| !n.eq_ignore_ascii_case(&id)) {
                 names.retain(|(n, _)| !n.eq_ignore_ascii_case(&id));
             }
@@ -122,8 +118,6 @@ fn mentions(text: &str) -> Vec<(String, String)> {
         rest = &rest[start + 2..];
         let Some(close) = rest.find("](") else { break };
         let name = &rest[..close];
-        // A name cannot span lines or hold another bracket: anything that does
-        // is prose that happens to contain `@[`, not a mention.
         if name.contains(['\n', '[', ']']) {
             continue;
         }
@@ -153,7 +147,6 @@ pub fn run(g: &GlobalArgs, args: &UsersArgs, out: Out) -> Result<ExitCode> {
         }
     };
     for row in engine.state.issues()? {
-        // The newer snapshot: a rename the last fetch saw is the one to report.
         let Some(raw) = row
             .remote
             .as_ref()
@@ -174,8 +167,6 @@ pub fn run(g: &GlobalArgs, args: &UsersArgs, out: Out) -> Result<ExitCode> {
             add(w.author.as_ref(), w.updated.or(w.created).or(w.started));
         }
     }
-    // The files too: a custom user field, a mention in a description, a value
-    // staged by hand — all spelled the same way, none in a field above.
     for file in engine.projector.scan()?.values() {
         let Ok(text) = engine.projector.read_raw(&file.relative) else {
             continue;
@@ -244,8 +235,6 @@ mod tests {
         s.add("Maria Nilsson", at("2026-04-01T10:00:00Z"));
         s.add("Maria Bergman", at("2026-10-01T10:00:00Z"));
         s.add("Maria Nilsson", None);
-        // Where the server sent no display name, the id stands in for one:
-        // not a name she was ever known by.
         s.add("nilsson.m", at("2026-10-02T10:00:00Z"));
         seen.entry("jd".into()).or_default().add("Jane D", None);
 

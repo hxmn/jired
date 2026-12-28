@@ -84,10 +84,7 @@ impl Resolver {
         if let Some(v) = self.prompted.get(key) {
             return Ok(Some((v.clone(), Source::Prompt)));
         }
-        // A key with a built-in default is never worth interrupting for: the
-        // default is the answer almost everyone wants, and asking for `links.mode`
-        // or `tls.ca_cert` on every command is the fastest way to make a CLI
-        // unusable. Only the handful of keys marked askable reach the prompt.
+        // A default is the answer: prompting for such keys is unusable (ADR-0064).
         if let Some(v) = self.defaults.get(key) {
             return Ok(Some((v.clone(), Source::Default)));
         }
@@ -196,10 +193,8 @@ impl Resolver {
     /// Effective settings and their origins, for `jired config list`.
     pub fn describe(&mut self) -> Vec<(&'static str, Option<String>, Source)> {
         let mut out = Vec::new();
-        // Iterate the static table so output ordering is deterministic.
         for def in keys::KEYS {
             if def.sensitivity == keys::Sensitivity::Secret {
-                // Secrets are reported as present/absent, never echoed.
                 let present = self.resolve(def.key, false).ok().flatten();
                 out.push((
                     def.key,
@@ -208,8 +203,7 @@ impl Resolver {
                 ));
                 continue;
             }
-            // Listing settings must never turn into an interrogation, so this
-            // reports what is already known rather than resolving interactively.
+            // Listing settings must never prompt (ADR-0064).
             match self.resolve(def.key, false).ok().flatten() {
                 Some((v, src)) => out.push((def.key, Some(v), src)),
                 None => out.push((def.key, None, Source::Default)),
@@ -405,7 +399,6 @@ mod tests {
             ["customfield_10000", "customfield_10001"]
         );
 
-        // The environment says the same thing in the shape a shell can write.
         let mut r = Resolver::builder()
             .env_map(env(&[(
                 "JIRED_IGNORED_CUSTOM_FIELDS",
@@ -417,7 +410,6 @@ mod tests {
             ["customfield_10000", "customfield_10001"]
         );
 
-        // Unset is an empty list, not an error: nothing is ignored by default.
         let mut r = Resolver::builder().build();
         assert!(r.resolve_list("ignored_custom_fields").unwrap().is_empty());
     }
@@ -576,7 +568,6 @@ mod tests {
             .interactive(true)
             .prompter(Box::new(FixedPrompter("prompted")))
             .build();
-        // No default, not askable: the answer is "unset", not a question.
         assert!(r.get("children.done_transition").unwrap().is_none());
         assert!(r.get("tls.ca_cert").unwrap().is_none());
     }

@@ -207,8 +207,7 @@ pub fn merge_text(base: &str, ours: &str, theirs: &str) -> TextMerge {
     let (mut oi, mut ti) = (0usize, 0usize);
 
     loop {
-        // The next change to start, from either side; an insertion goes before
-        // a change that starts at the same line, as it reads in either file.
+        // At the same line an insertion goes first, as either file reads (ADR-0076).
         let first = match (ours_changes.get(oi), theirs_changes.get(ti)) {
             (None, None) => break,
             (Some(o), None) => o,
@@ -227,10 +226,7 @@ pub fn merge_text(base: &str, ours: &str, theirs: &str) -> TextMerge {
                 .map(|l| l.to_string()),
         );
 
-        // Every change from either side that reaches into the region grows it,
-        // until neither side's next change does. Taking one side's change and
-        // then the other's when they only partly overlapped moved the cursor
-        // back, and base lines one side had deleted came back with no conflict.
+        // Grown until neither side reaches in, or deleted lines come back (ADR-0076).
         let mut region = Region {
             start: first.start,
             end: first.end,
@@ -354,7 +350,6 @@ mod tests {
 
     #[test]
     fn field_decision_truth_table() {
-        // base, remote, working
         assert_eq!(decide(&"a", &"a", &"a"), Decision::Unchanged);
         assert_eq!(decide(&"a", &"a", &"b"), Decision::KeepLocal);
         assert_eq!(decide(&"a", &"b", &"a"), Decision::TakeRemote);
@@ -374,7 +369,6 @@ mod tests {
             *apply(Decision::Conflict, &remote, &working, Strategy::Ours),
             "ours"
         );
-        // Non-conflicting decisions ignore the strategy entirely.
         assert_eq!(
             *apply(Decision::TakeRemote, &remote, &working, Strategy::Ours),
             "theirs"

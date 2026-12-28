@@ -43,8 +43,6 @@ pub fn run(g: &GlobalArgs, args: &ResetArgs, out: Out) -> Result<ExitCode> {
         return Ok(ExitCode::Success);
     }
 
-    // Listed before the question, so what is being agreed to is on screen
-    // rather than summarised as a number.
     plan.report.render(out);
 
     if args.dry_run {
@@ -54,8 +52,6 @@ pub fn run(g: &GlobalArgs, args: &ResetArgs, out: Out) -> Result<ExitCode> {
         return Ok(ExitCode::Success);
     }
 
-    // Everything left standing is `kept` or already clean: there is nothing to
-    // ask about, and asking would invite a "yes" that does nothing.
     if plan.issues_affected() == 0 {
         out.say("nothing to reset");
         out.emit("reset", &plan.report);

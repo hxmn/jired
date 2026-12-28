@@ -95,8 +95,7 @@ mod tests {
             ]
         );
         assert!(modules.iter().all(|m| m.extension == "wadl"));
-        // Asking for JSON here is a 406, so the Accept must never inherit the
-        // client-wide default.
+        // Asking for JSON here is answered with 406 (SPEC-0004).
         assert!(modules.iter().all(|m| !m.accept.contains("json")));
     }
 }

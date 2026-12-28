@@ -83,9 +83,7 @@ mod tests {
     #[test]
     fn the_merge_keeps_both_sides_changes() {
         let base = sets(&[("A", "group:qa"), ("A", "user:jane")], &["B"]);
-        // The server took jane off and put ilya on B.
         let remote = sets(&[("A", "group:qa"), ("B", "user:ilya")], &[]);
-        // The file took qa off and put omar on A.
         let working = sets(&[("A", "user:jane"), ("A", "user:omar")], &["B"]);
         let merged = merge(&base, &remote, &working);
         assert_eq!(merged, sets(&[("A", "user:omar"), ("B", "user:ilya")], &[]));

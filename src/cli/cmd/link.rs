@@ -303,15 +303,12 @@ fn add(fm: &mut Frontmatter, targets: &[Target]) -> bool {
         };
         let present = fm.link_pairs().iter().any(|(d, v)| match t {
             Target::Issue(..) => d.eq_ignore_ascii_case(&kind) && v.eq_ignore_ascii_case(&value),
-            // The same page under a new title is the same link, renamed.
             Target::Web(url, _) => d == WEB && parse_web(v).0 == *url && *v == value,
         });
         if present {
             continue;
         }
         if let Target::Web(url, _) = t {
-            // A title change replaces the line rather than adding a second
-            // link to the same page.
             fm.links
                 .retain(|m| !m.iter().any(|(d, v)| d == WEB && parse_web(v).0 == *url));
         }
@@ -369,7 +366,6 @@ mod tests {
             ]
         );
         assert!(parse(&words("TSK-740 TSK-739"), None, true).is_err());
-        // `unlink` may leave the direction out.
         let (_, any) = parse(&words("TSK-740 TSK-739"), None, false).unwrap();
         assert_eq!(any, [Target::Issue(String::new(), "TSK-739".into())]);
         assert!(parse(&words("TSK-740 web TSK-739"), None, true).is_err());
@@ -388,7 +384,6 @@ mod tests {
         assert_eq!(t, Target::Issue("is blocked by".into(), "A-1".into()));
         let err = canonical(Target::Issue("depends on".into(), "A-1".into()), &types).unwrap_err();
         assert!(err.hint.as_deref().unwrap_or("").contains("is blocked by"));
-        // No list, no check: push still refuses at plan time.
         assert!(canonical(Target::Issue("depends on".into(), "A-1".into()), &[]).is_ok());
     }
 
@@ -405,7 +400,6 @@ mod tests {
             fm.links[1].get(WEB).map(String::as_str),
             Some("https://wiki.example/x \"Notes\"")
         );
-        // A new title for the same page replaces the line.
         assert!(add(
             &mut fm,
             &[Target::Web(

@@ -195,11 +195,11 @@ pub struct Probe {
     pub server_version: Option<String>,
 }
 
-/// Minimum Data Center version jired supports (decision D20).
+/// Minimum Data Center version jired supports (ADR-0020).
 ///
 /// 10, because that is what is verified rather than assumed: every Data Center
 /// route jired calls is checked by a test against the description a Jira 10.7.4
-/// publishes of itself (`specs/datacenter/10.7.4/`, and
+/// publishes of itself (`docs/specs/datacenter/10.7.4/`, and
 /// [`crate::api::datacenter::routes`]). Nothing jired uses was removed between
 /// 9.12 and 10.7, so a 9.x instance would very likely work — but "very likely"
 /// is not a support floor, and a floor is a promise that has been tested.
@@ -445,17 +445,13 @@ mod tests {
     fn old_data_center_is_refused_with_exit_10() {
         let err = check_supported(Deployment::DataCenter, Some("8.20.1")).unwrap_err();
         assert_eq!(err.exit_code().as_i32(), 10);
-        // 9.x was supported until the routes were checked against a
-        // description, and 10.7.4's is the one there is.
         let err = check_supported(Deployment::DataCenter, Some("9.12.4")).unwrap_err();
         assert_eq!(err.exit_code().as_i32(), 10);
         assert_eq!(err.details["minimum"], "10.0");
         check_supported(Deployment::DataCenter, Some("10.0.0")).unwrap();
         check_supported(Deployment::DataCenter, Some("10.7.4")).unwrap();
-        // An unparseable version must not lock the user out.
         check_supported(Deployment::DataCenter, Some("weird")).unwrap();
         check_supported(Deployment::DataCenter, None).unwrap();
-        // And Cloud is never version-checked.
         check_supported(Deployment::Cloud, Some("8.0.0")).unwrap();
     }
 

@@ -293,9 +293,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         let mut fields = Vec::new();
         for name in crate::doc::frontmatter::EDITABLE {
             if base_doc.doc.frontmatter.field(name) != working.frontmatter.field(name) {
-                // Sprint history is the server's record; a file that differs
-                // only there has nothing to push, and calling it dirty would
-                // leave it dirty for good.
+                // History is the server's: counted as an edit, it would never clear (ADR-0077).
                 if *name == "sprint"
                     && crate::doc::frontmatter::sprint_history_only(
                         &base_doc.doc.frontmatter.sprint,
@@ -316,13 +314,9 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         if base_doc.doc.children != working.children {
             fields.push("children".into());
         }
-        // An edit to a comment already on the server is unpushed work too, and
-        // `push` plans an `update_comment` for it — reporting only the new ones
-        // left `status` calling a file clean that the next push would send.
         if working.new_comments().count() > 0 || base_doc.doc.comments != working.comments {
             fields.push("comments".into());
         }
-        // Staged time and edits to time already booked are both unpushed work.
         if working.new_worklogs().count() > 0 || base_doc.doc.worklogs != working.worklogs {
             fields.push("worklogs".into());
         }
@@ -340,9 +334,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
             fields.push("attachments".into());
         }
 
-        // The same question `push` asks, asked the same way: a region edited in
-        // a comment blocks the push too, and reporting only the description's
-        // would leave the file looking pushable.
+        // As `push` asks it: an edited comment region blocks the push too (ADR-0077).
         let lossy_touched =
             !crate::sync::push::edited_regions(&engine.state, &row.key, &base_doc.doc, &working)?
                 .is_empty();
@@ -357,8 +349,6 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         }
     }
 
-    // A card dragged between columns is a status change the `.md` file knows
-    // nothing about, so it can only be found by looking at the board folders.
     let (moves, move_warnings) =
         crate::sync::group::detect_moves(&engine, engine.projector.root())?;
     for m in moves {
@@ -404,9 +394,6 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         conflicts: engine.state.conflicts()?,
         staged_transitions: staged,
         pending_ops: engine.state.pending_ops()?,
-        // Filled in by `jired status`: telling the instructions this build
-        // would write from the ones on disk takes the command definitions,
-        // which are the command line's, and no other caller wants them.
         stale_agent_docs: Vec::new(),
         warnings,
         unchanged,
@@ -467,8 +454,6 @@ mod tests {
             project_roles: None,
             project_screens: Vec::new(),
         };
-        // Being behind the server is not "unclean": a pull fixes it and there
-        // is nothing of the user's to lose.
         assert!(report.is_clean());
     }
 }

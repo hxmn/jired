@@ -129,13 +129,9 @@ pub fn run(g: &GlobalArgs, args: &DoctorArgs, out: Out) -> Result<ExitCode> {
     if args.all_workspaces {
         return run_across(g, args, out);
     }
-    // Lenient, so a config file that does not parse is a finding rather than
-    // the reason doctor will not start.
+    // Lenient: an unparsable config is a finding, not a failure to start (ADR-0058).
     let mut ctx = Context::open_with_lenient(g, &args.conn, out)?;
 
-    // Always survey first. Doctor renames files, rewrites config and moves
-    // credentials; someone typing `jired doctor` to find out what is wrong
-    // deserves to see the list before any of that happens.
     let survey = DoctorArgs {
         dry_run: true,
         ..args.clone()
@@ -143,8 +139,6 @@ pub fn run(g: &GlobalArgs, args: &DoctorArgs, out: Out) -> Result<ExitCode> {
     let preview = collect(&mut ctx, &survey)?;
     let repairable = preview.iter().filter(|c| c.has_repairs()).count();
 
-    // Only a person gets asked; a script or `--yes` proceeds, and then the
-    // preview would just be the same list printed twice.
     let must_ask = ctx.resolver.interactive() && !ctx.yes;
     let apply = !args.dry_run
         && repairable > 0
@@ -199,8 +193,7 @@ fn run_across(g: &GlobalArgs, args: &DoctorArgs, out: Out) -> Result<ExitCode> {
     use crate::cli::cmd::{holding, init_agents as agents};
 
     let (root, members) = holding::require(g)?;
-    // Before the workspaces' own doctors run: their `agents` check repairs
-    // exactly this, and afterwards there would be nothing left to report.
+    // Read before the runs: each doctor repairs exactly what this reports (ADR-0058).
     let before: Vec<_> = members.iter().map(|m| agents::doc_states(&m.dir)).collect();
     let one = DoctorArgs {
         all_workspaces: false,
@@ -286,7 +279,6 @@ fn survey(g: &GlobalArgs, m: &crate::cli::cmd::holding::Member, out: Out) -> Sur
     };
     let mut inner = g.clone();
     inner.dir = Some(m.dir.clone());
-    // Silent: the workspace's own doctor just said whatever opening it says.
     let quiet = Out::silent(out.json);
     let Ok(mut ctx) =
         Context::open_with_lenient(&inner, &crate::cli::ConnectionArgs::default(), quiet)
@@ -320,7 +312,6 @@ fn across_agent_docs(
                     "{file} by jired {}",
                     generated_by.as_deref().unwrap_or("an earlier version")
                 )),
-                // Not written is not out of date, as `status` has it.
                 DocState::Current | DocState::Missing => None,
             })
             .collect()
@@ -570,17 +561,11 @@ fn across_coverage(
 
 /// Run every check, repairing as it goes unless `args.dry_run`.
 fn collect(ctx: &mut Context, args: &DoctorArgs) -> Result<Vec<Check>> {
-    // Section repairs rewrite files where they stand, so they run before
-    // anything moves them.
+    // Before any rename: these repairs rewrite files where they stand (ADR-0058).
     let sections = check_sections(ctx, args)?;
     let custom_fields = check_custom_fields(ctx, args)?;
-    // The filename pass decides where every issue ends up, so the database
-    // check works from its result rather than from what is on disk right now —
-    // otherwise a dry run would report the two repairs undoing each other.
+    // check_state_paths needs the names decided here, even in a dry run (ADR-0058).
     let (filenames, final_paths) = check_filenames(ctx, args)?;
-    // Grouping folders hold links to issue files by name, so a rename leaves
-    // them dangling; repairing the names without repairing the links would be
-    // half a repair.
     let renamed = !filenames.changes.is_empty();
     let mut checks = vec![
         check_layout(ctx, args)?,
@@ -603,7 +588,7 @@ fn collect(ctx: &mut Context, args: &DoctorArgs) -> Result<Vec<Check>> {
 
 fn render(checks: &[Check], out: Out) {
     for c in checks {
-        // Padded before painting: escape codes count towards a format width.
+        // Pad before painting: escape codes count towards the width (ADR-0056).
         out.say(format!(
             "{} {} {}",
             style::out(c.status.color(), format!("{:<5}", c.status.mark())),
@@ -770,8 +755,6 @@ fn check_config(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         ));
     }
 
-    // A setting that changed name is not a setting that stopped mattering: left
-    // alone it reads as configured and does nothing.
     let renamed: Vec<(&str, &str, String)> = RENAMED_KEYS
         .iter()
         .filter_map(|(old, new)| Some((*old, *new, cfg.get(old)?)))
@@ -864,8 +847,6 @@ fn check_credentials(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         ));
     }
 
-    // creds.storage changed since the credential was stored: move it rather
-    // than making the user re-authenticate for a setting they already answered.
     let detail = format!(
         "moving the credential from {} to {}",
         here.describe(),
@@ -914,8 +895,6 @@ fn check_administration(ctx: &mut Context) -> Result<Check> {
     }];
     if account.deployment == Deployment::DataCenter {
         let pat = account.auth_kind == AuthKind::Pat;
-        // Two page requests, and an admin page for an administrator: what
-        // says whether the Move wizard and the admin forms can work at all.
         if admin || !pat {
             match crate::api::block_on(client.web_access(admin)) {
                 Ok(Some(web)) => {
@@ -964,7 +943,6 @@ fn check_filenames(
     let files = projector.scan()?;
     let state = StateStore::open(&ctx.workspace)?;
 
-    // Which row each file belongs to by the record, whatever its name says.
     let rows = state.issues()?;
     let owner = |file: &str| -> Option<&crate::store::state::IssueRow> {
         rows.iter().find(|r| r.file_path.as_deref() == Some(file))
@@ -976,8 +954,6 @@ fn check_filenames(
         .map(|(key, file)| (key.clone(), file.relative.clone()))
         .collect();
     for (key, file) in &files {
-        // The frontmatter is the truth about which issue this is; the name is
-        // a rendering of it that may be out of date.
         let doc = match projector.read(&file.relative) {
             Ok(doc) => doc,
             Err(e) => {
@@ -985,15 +961,11 @@ fn check_filenames(
                 continue;
             }
         };
-        // A name that disagrees with the frontmatter about *which* issue this
-        // is — not just how its number is padded — is an edited `key:`, and
-        // following it renamed the file into another issue's name and
-        // repointed that issue's row at it.
+        // An edited `key:` must not move the file onto another issue's row (ADR-0058).
         let named = naming::key_from_file_name(&doc.frontmatter.key).unwrap_or_default();
         if named != *key {
             match owner(&file.relative) {
-                // A create that did not finish: the push that finishes it
-                // renames the file, and a rename here lost it its row.
+                // Only the push may rename an unfinished create, or its row is lost (ADR-0058).
                 Some(row) if row.base.is_none() => blocked.push(format!(
                     "{} is {}'s, created by a push that did not finish; run `jired push`",
                     file.relative, row.key
@@ -1075,10 +1047,6 @@ fn check_sections(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     let projector = crate::project::Projector::new(ctx.workspace.root());
     let files = projector.scan()?;
     let state = StateStore::open(&ctx.workspace)?;
-    // A file written before the split held subtasks under `## Checklist` and no
-    // worklogs at all, so neither section has a local version worth keeping and
-    // the last snapshot is where both come from. Without a readable account
-    // there is no snapshot, which costs those two but not the move.
     let engine = crate::sync::Engine::open(ctx).ok();
     let field_map = match &engine {
         Some(engine) => engine.field_map().ok(),
@@ -1104,8 +1072,6 @@ fn check_sections(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
             }
         };
 
-        // Anything under the old `## Checklist` was a subtask line, key-prefixed
-        // or written by hand for push to create.
         let moved = if has(SECTION_CHILDREN) {
             0
         } else {
@@ -1128,8 +1094,7 @@ fn check_sections(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         let snapshot = base_snapshot(&state, field_map.as_ref(), engine.as_ref(), key);
         if let Some(issue) = &snapshot {
             doc.checklist = issue.fields.checklist.clone();
-            // Only when the file never had the heading: a file that does have
-            // it may be carrying time staged but not yet pushed.
+            // A file that has the heading may hold worklogs not pushed yet (ADR-0058).
             if !has(SECTION_WORKLOGS) {
                 doc.worklogs = crate::sync::render::worklog_entries(issue);
             }
@@ -1143,8 +1108,6 @@ fn check_sections(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         }
         if !args.dry_run {
             crate::workspace::write_atomic(&projector.path_of(&file.relative), &rewritten)?;
-            // A file that was in sync stays in sync: nothing about the issue
-            // changed, only the shape of the file holding it.
             if was_in_sync(&state, key, &text)? {
                 state.set_base_md_hash(key, &crate::store::state::content_hash(&rewritten))?;
             }
@@ -1232,8 +1195,6 @@ fn check_custom_fields(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         let in_sync = was_in_sync(&state, key, &text)?;
 
         let wanted = if in_sync {
-            // One issue that cannot be converted is that file's problem, not
-            // the workspace's: the rest are still brought into line.
             match base_custom(&state, &render_ctx, engine.markup(), &field_map, key) {
                 Ok(custom) => custom,
                 Err(e) => {
@@ -1243,9 +1204,6 @@ fn check_custom_fields(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
             }
         } else {
             let mut kept = doc.frontmatter.custom.clone();
-            // An ignored field must not be pushed, and a field that has a home
-            // of its own in the file was never a `custom:` entry a person
-            // wrote — both are safe to drop even from an edited file.
             kept.retain(|id, _| !field_map.is_ignored(id) && !field_map.is_well_known(id));
             kept
         };
@@ -1271,8 +1229,6 @@ fn check_custom_fields(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
             what.push(format!("restoring {}", join(&restored)));
         }
         if what.is_empty() {
-            // Same fields, different values: the file was in sync, so base is
-            // what it should have been showing.
             what.push("refreshing the values".to_string());
         }
         doc.frontmatter.custom = wanted;
@@ -1426,8 +1382,6 @@ fn check_state_paths(
 fn check_attachments(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     use crate::sync::attachments::{self, Mode};
 
-    // A value nothing understands is a finding, as everything else wrong with
-    // the config is, and not the reason the other checks do not run.
     let mode = match Mode::from_resolver(&mut ctx.resolver) {
         Ok(mode) => mode,
         Err(e) => return Ok(problem("attachments", e.message.clone())),
@@ -1471,7 +1425,6 @@ fn check_attachments(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
                         held_bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
                     }
                 }
-                // Only a folder this emptied: one the user made is theirs.
                 if removed {
                     let _ = std::fs::remove_dir(&dir);
                 }
@@ -1530,8 +1483,6 @@ fn check_attachments(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
 
 fn check_gitignore(ctx: &Context, args: &DoctorArgs) -> Result<Check> {
     if args.dry_run {
-        // `ensure_gitignore` reports whether it changed anything, but it also
-        // writes; in a dry run compare instead of asking.
         let text =
             std::fs::read_to_string(ctx.workspace.root().join(".gitignore")).unwrap_or_default();
         return Ok(if text.contains("/.jired/") {
@@ -1556,8 +1507,6 @@ fn check_agents(ctx: &Context, args: &DoctorArgs) -> Result<Check> {
     let root = ctx.workspace.root();
     let docs = agents::render();
     let mut stale = Vec::new();
-    // What each doc was written by, so the report can name the version an agent
-    // has been planning against rather than only that something differs.
     let mut stamps = Vec::new();
     for (name, state) in agents::doc_states(root) {
         match state {
@@ -1584,8 +1533,6 @@ fn check_agents(ctx: &Context, args: &DoctorArgs) -> Result<Check> {
     if !rules.contains(agents::codex_rules().trim()) {
         stale.push(agents::CODEX_RULES);
     }
-    // One write for both permission files: `write_permissions` is a no-op for
-    // whichever of them was already current.
     if !args.dry_run
         && stale
             .iter()
@@ -1636,8 +1583,6 @@ fn check_groups(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     for w in &report.warnings {
         ctx.out.warn(w);
     }
-    // Carried into the JSON: what the rebuild produced — how many links, and in
-    // which mode — is the only way a caller can check the outcome.
     check.regrouped = Some(report);
     Ok(check)
 }

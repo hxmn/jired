@@ -87,7 +87,6 @@ fn sections(asked: &[String]) -> Result<Vec<&'static str>> {
             }
         }
     }
-    // The file's order, whatever order they were asked in, and each once.
     let order = |s: &&str| {
         std::iter::once(FIELDS)
             .chain(crate::doc::SECTIONS)
@@ -109,8 +108,6 @@ pub fn run(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
         }
         reports.push(show_one(&engine, issue, args, &wanted, out)?);
     }
-    // One issue is the document it always was; several are listed under
-    // `issues`, each the same document.
     let report = match reports.len() {
         1 => reports.remove(0),
         _ => serde_json::json!({ "issues": reports }),
@@ -131,8 +128,6 @@ fn show_one(
 
     if args.path {
         let Some(file) = file else {
-            // Asked of the snapshot first, so an issue the workspace has never
-            // heard of says so rather than claiming it merely lacks a file.
             lookup::raw(engine, &key)?;
             return Err(crate::error::JiredError::usage(format!(
                 "{key} has no file in this workspace"
@@ -140,8 +135,6 @@ fn show_one(
             .with_detail("issue", key.clone())
             .with_hint(format!("`jired pull {key}` writes one")));
         };
-        // The bare path even on a terminal: it is what `$(jired show K --path)`
-        // and `xargs` want, and there is nothing else to say.
         out.say(&file);
         return Ok(serde_json::json!({ "key": key, "file": file }));
     }
@@ -172,8 +165,6 @@ fn show_one(
         }
         texts.insert(name.to_ascii_lowercase(), body.trim_end().into());
     }
-    // Where it was read from, because "the file" and "the snapshot" can say
-    // different things and which one this is decides what an edit would touch.
     out.say(style::out(
         DIM,
         match source {

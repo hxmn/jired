@@ -183,10 +183,7 @@ impl RawStore {
     /// every pull would show a spurious diff.
     pub fn insert(&mut self, node_json: String, approx_md: String, label: String) -> RawRef {
         let ordinal = self.blocks.len();
-        // Three bytes of the hash, and more only where they clash: a second
-        // region with the first's id was pushed back with the first's
-        // content. Still a function of the document, so the same document
-        // gets the same ids.
+        // The id grows on a clash: two regions with one id pushed the wrong content (ADR-0039).
         let mut id = raw_id(&node_json, ordinal);
         let mut bytes = 3;
         while self.get(&id).is_some() && bytes < 32 {

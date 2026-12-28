@@ -146,9 +146,6 @@ pub struct SyncMeta {
 impl Frontmatter {
     pub fn parse(yaml: &str) -> Result<Self> {
         let fm: Frontmatter = serde_yaml_ng::from_str(yaml).map_err(|e| {
-            // serde_yaml reports the line and column within the header, which is
-            // the difference between "somewhere in this file" and a cursor
-            // position; keep it, and say the offset is into the header.
             let mut err = JiredError::usage(format!("the YAML header is not valid: {e}"))
                 .with_hint("the header must contain at least `key` and `id`");
             if let Some(loc) = e.location() {
@@ -259,9 +256,6 @@ impl Frontmatter {
             "parent" => self.parent = some(text).map(|p| p.to_uppercase()),
             "epic" => self.epic = some(text).map(|p| p.to_uppercase()),
             "due_date" => {
-                // Jira's date fields are days, not instants, and it refuses
-                // anything else — so a mistyped one is caught here rather than
-                // at the end of a push.
                 if !text.is_empty() && chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_err()
                 {
                     return Err(JiredError::usage(format!("`{text}` is not a date"))
@@ -273,9 +267,7 @@ impl Frontmatter {
             "components" => self.components = list(text),
             "fix_versions" => self.fix_versions = list(text),
             "affects_versions" => self.affects_versions = list(text),
-            // The list is a history and only its last entry is where the issue
-            // is now, so setting it means moving — the same rule
-            // `jired sprint add` follows.
+            // Only the last sprint is current, so setting one moves the issue there (ADR-0043).
             "sprint" => {
                 self.sprint.retain(|s| !s.eq_ignore_ascii_case(text));
                 if !text.is_empty() {
@@ -290,25 +282,18 @@ impl Frontmatter {
                     })?),
                 }
             }
-            // A custom field is addressed by its id, which is what the file
-            // shows and what the server wants.
             id if id.starts_with("customfield_") => {
                 match some(text) {
                     None => {
                         self.custom.remove(id);
                     }
                     Some(v) => {
-                        // A value that reads as JSON is taken as JSON — that is
-                        // how a multi-select or a field jired could not
-                        // simplify is written in the file, so it has to be
-                        // writable the same way.
+                        // The file writes a multi-select as JSON, so JSON is accepted here too (ADR-0043).
                         let parsed = serde_json::from_str(&v)
                             .unwrap_or(serde_json::Value::String(v.clone()));
                         self.custom.insert(id.to_string(), parsed);
                     }
                 }
-                // `field("custom")` compares the whole map, which is the right
-                // comparison for one entry inside it too.
                 return Ok(before != self.field("custom"));
             }
             "links" => {
@@ -385,7 +370,6 @@ mod tests {
                 "Release \"1.0\" notes".into()
             )
         );
-        // A title that only repeats the URL is not written.
         assert_eq!(
             web_value("https://a.example", "https://a.example"),
             "https://a.example"
@@ -394,7 +378,6 @@ mod tests {
             parse_web("https://a.example"),
             ("https://a.example".into(), String::new())
         );
-        // Unquoted, the rest of the line is still the title.
         assert_eq!(parse_web("https://a.example Notes").1, "Notes");
     }
 
@@ -474,7 +457,6 @@ jired:
         let back = Frontmatter::parse(&fm.to_yaml().unwrap()).unwrap();
         assert_eq!(back.sprint, ["Sprint 41", "Sprint 42"]);
 
-        // No sprint at all is the backlog, and writes nothing.
         let none = SAMPLE.replace("sprint: Sprint 42\n", "");
         let fm = Frontmatter::parse(&none).unwrap();
         assert!(fm.sprint.is_empty());
@@ -524,7 +506,6 @@ jired:
         for f in READ_ONLY {
             assert!(!IDENTITY.contains(f), "{f}");
         }
-        // Every editable field must be readable generically for merging.
         let fm = Frontmatter::parse(SAMPLE).unwrap();
         for f in EDITABLE {
             assert!(fm.field(f).is_some(), "{f} is not comparable");
@@ -540,13 +521,10 @@ jired:
         let text = format_user(Some(&user)).unwrap();
         assert_eq!(text, "@[Ilya A](5b10a2)");
         assert_eq!(parse_user(&text).as_deref(), Some("5b10a2"));
-        // A hand-typed bare id must keep working.
         assert_eq!(parse_user("5b10a2").as_deref(), Some("5b10a2"));
         assert_eq!(parse_user("  "), None);
 
         assert_eq!(display_name(&text), "Ilya A");
-        // Everything else is passed through: a file edited by hand may hold a
-        // bare name, and showing it is better than showing nothing.
         assert_eq!(display_name("Ilya A"), "Ilya A");
         assert_eq!(display_name(""), "");
     }

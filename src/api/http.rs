@@ -125,28 +125,21 @@ impl HttpClient {
         install_crypto_provider();
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        // Per request, not a client-wide default: a default goes with every
-        // request whatever its host, and an attachment's URL and a form's
-        // action are whatever the server's payload names.
+        // Per request: a default header goes to any host a payload names (ADR-0033).
         let auth = auth_header(&conn)
             .map_err(|e| JiredError::auth(format!("cannot build the authorization header: {e}")))?;
         let origin = reqwest::Url::parse(&conn.base_url)
             .map(|u| u.origin().ascii_serialization())
             .map_err(|e| JiredError::usage(format!("server.url `{}`: {e}", conn.base_url)))?;
-        // Atlassian rejects some clients without this on POST/PUT.
+        // Atlassian rejects some clients' POST and PUT without this (SPEC-0004).
         headers.insert("X-Atlassian-Token", HeaderValue::from_static("no-check"));
 
         let mut builder = reqwest::Client::builder()
             .default_headers(headers)
-            // Only Data Center's Move wizard needs this, and it needs it twice
-            // over: the session cookie carries the wizard's own state between
-            // its two steps, and the XSRF cookie is half of the pair the
-            // `atl_token` in the form is checked against.
+            // The Move wizard needs its session and XSRF cookies (SPEC-0005).
             .cookie_store(true)
             .user_agent(concat!("jired/", env!("CARGO_PKG_VERSION")))
-            // Per read, not per request: a total deadline covered the body too,
-            // so an attachment that took longer than a minute to move could
-            // never be downloaded or uploaded at all.
+            // Per read: a total deadline would fail slow attachment transfers (ADR-0034).
             .read_timeout(Duration::from_secs(60))
             .connect_timeout(Duration::from_secs(15));
 
@@ -157,7 +150,6 @@ impl HttpClient {
             let pem = std::fs::read(ca).map_err(|e| {
                 JiredError::usage(format!("cannot read CA bundle {}: {e}", ca.display()))
             })?;
-            // A bundle may hold several certificates; add them all.
             for cert in reqwest::Certificate::from_pem_bundle(&pem).map_err(|e| {
                 JiredError::usage(format!("invalid CA bundle {}: {e}", ca.display()))
             })? {
@@ -268,8 +260,7 @@ impl HttpClient {
         repeat: Repeat,
     ) -> Result<serde_json::Value> {
         let url = self.url(path);
-        // The body at `-vv`: it can carry issue content, and a token never
-        // travels in one.
+        // Only at `-vv`: a body can carry issue content (ADR-0033).
         if let Some(b) = &body {
             tracing::trace!("{method} {path} body: {b}");
         }
@@ -296,9 +287,7 @@ impl HttpClient {
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|t| t.starts_with("text/html"));
-        // 204 and empty bodies are normal for PUT/DELETE. A body that breaks
-        // off is not one of them: read as empty, a search came back with no
-        // issues and every issue in the project was marked deleted.
+        // A broken body is not an empty one: that marked every issue deleted (ADR-0034).
         let text = match resp.text().await {
             Ok(text) => text,
             Err(e) => {
@@ -309,9 +298,7 @@ impl HttpClient {
         if text.trim().is_empty() {
             return Ok(serde_json::Value::Null);
         }
-        // A web page where JSON was asked for is a login or single sign-on
-        // page a proxy put in front of the API, not a server bug: it was
-        // reported as "malformed JSON", which sent people looking at jired.
+        // A web page is a proxy's sign-in page, not malformed JSON (ADR-0034).
         if html || text.trim_start().starts_with('<') {
             return Err(JiredError::auth(format!(
                 "{method} {path}: the server answered with a web page, not the API"
@@ -341,8 +328,6 @@ impl HttpClient {
         let mut attempt = 0u32;
         loop {
             self.limiter.acquire().await;
-            // Every request, at `-v`: the way to find out whether a call was
-            // even made should not be reading the source.
             let started = Instant::now();
             tracing::debug!("{method} {path}");
             match build().send().await {
@@ -424,8 +409,7 @@ impl HttpClient {
         } else {
             self.url(action)
         };
-        // A form is the page's to aim, and the page is the server's: one that
-        // posts somewhere else is not followed, credential or not.
+        // A form that posts to another origin is not followed (ADR-0033).
         let same_origin = reqwest::Url::parse(&url).is_ok_and(|u| {
             u.origin().is_tuple() && u.origin().ascii_serialization() == self.origin
         });
@@ -437,8 +421,7 @@ impl HttpClient {
             .with_detail("action", action.to_string()));
         }
         tracing::debug!("POST {action} ({} field(s))", fields.len());
-        // The values can name an issue and its new parent, which is content;
-        // the same rule the JSON bodies follow puts them at `-vv`.
+        // Only at `-vv`: the values can carry issue content (ADR-0033).
         tracing::trace!("POST {action} form: {fields:?}");
         let resp = self
             .request(Method::POST, &url)
@@ -453,8 +436,6 @@ impl HttpClient {
 
     async fn page(&self, method: Method, path: &str, resp: reqwest::Response) -> Result<WebPage> {
         let status = resp.status();
-        // Where the redirects stopped, which is how the wizard says which step
-        // it is on — and, at the end, that it has left the wizard entirely.
         let url = resp.url().to_string();
         tracing::debug!("{method} {path} → {} at {url}", status.as_u16());
         if !status.is_success() {
@@ -485,8 +466,6 @@ impl HttpClient {
     /// is a one-shot fetch, not part of a sync that has to survive a flaky link.
     pub async fn get_document(&self, path: &str, accept: &str) -> Result<Option<Document>> {
         let url = self.url(path);
-        // A per-request `Accept` wins over the client's default: reqwest fills
-        // in default headers only where the request left the key vacant.
         let resp = self
             .send_retrying(&Method::GET, path, Repeat::Safe, || {
                 self.request(Method::GET, &url).header(ACCEPT, accept)
@@ -540,13 +519,10 @@ impl HttpClient {
         let mime = mime_guess::from_path(filename)
             .first_or_octet_stream()
             .to_string();
-        // Checked once, here, so building the form for each try cannot fail.
         reqwest::multipart::Part::bytes(Vec::new())
             .mime_str(&mime)
             .map_err(|e| JiredError::generic(format!("invalid MIME type for {filename}: {e}")))?;
         let url = self.url(path);
-        // An upload adds an attachment, so it goes again only when Jira cannot
-        // have taken it; the form is built anew for each try.
         let resp = self
             .send_retrying(&Method::POST, path, Repeat::Unsafe, || {
                 let part = reqwest::multipart::Part::bytes(bytes.clone())
@@ -575,7 +551,6 @@ impl HttpClient {
         path: &str,
         resp: reqwest::Response,
     ) -> JiredError {
-        // Where the redirects ended, when that is not the configured site.
         let moved_to = reqwest::Url::parse(&self.base_url)
             .ok()
             .filter(|base| base.origin() != resp.url().origin())
@@ -583,9 +558,6 @@ impl HttpClient {
         let body = resp.text().await.unwrap_or_default();
         let detail = extract_error_messages(&body);
 
-        // The REST path is jired's business, not the user's. What they need is
-        // what jired was trying to do and what the server said back; the path
-        // stays in `details`, which `-v` prints.
         let subject = describe_target(path);
         let message = match (&subject, &detail) {
             (Some(s), Some(d)) => format!("{s}: {d} (HTTP {})", status.as_u16()),
@@ -595,11 +567,7 @@ impl HttpClient {
         };
 
         let err = match status {
-            // Redirected to another origin — `http://` on to `https://`, most
-            // often — the request arrived without its credential, which the
-            // client drops crossing sites. The 401 is about the URL, and
-            // blaming the token sent people to mint a new one that fared no
-            // better.
+            // The redirect dropped the credential, so the token is not to blame (ADR-0033).
             StatusCode::UNAUTHORIZED if moved_to.is_some() => {
                 let to = moved_to.expect("checked");
                 JiredError::auth(format!(
@@ -613,8 +581,6 @@ impl HttpClient {
                 .with_hint("the credential was rejected — run `jired init --force`"),
             StatusCode::FORBIDDEN => JiredError::auth(message)
                 .with_hint("the account lacks permission for this operation"),
-            // A 404 on a probe endpoint means the URL is not a Jira, which is a
-            // very different problem from an issue that does not exist.
             StatusCode::NOT_FOUND if is_probe_path(path) => JiredError::usage(format!(
                 "no Jira REST API at this URL (HTTP {})",
                 status.as_u16()
@@ -622,12 +588,10 @@ impl HttpClient {
             .with_hint(
                 "check server.url — it should be the site root, e.g. https://acme.atlassian.net",
             ),
-            // The user typed the key; a key that does not resolve is their input.
             StatusCode::NOT_FOUND if path.contains("/issue/") => JiredError::usage(message)
                 .with_hint("the issue may not exist, or the account cannot see it"),
             StatusCode::NOT_FOUND => JiredError::usage(message)
                 .with_hint("it may not exist, or the account cannot see it"),
-            // What a caller acts on: wait and go again, not report a bug.
             StatusCode::TOO_MANY_REQUESTS => JiredError::network(message)
                 .with_hint("Jira is limiting requests; wait a minute and run it again"),
             StatusCode::CONFLICT => JiredError::conflict(message)
@@ -673,9 +637,7 @@ fn auth_header(
 ) -> std::result::Result<HeaderValue, reqwest::header::InvalidHeaderValue> {
     let token = conn.token.expose_secret();
     let mut value = match conn.auth_kind {
-        // Cloud API tokens authenticate as basic auth with the account email.
-        // The strings the header is built from hold the token too, and are
-        // wiped when dropped rather than left in freed memory.
+        // Every string that holds the token is wiped when dropped (ADR-0033).
         AuthKind::ApiToken | AuthKind::Basic => {
             let user = conn.identity.clone().unwrap_or_default();
             let pair = zeroize::Zeroizing::new(format!("{user}:{token}"));
@@ -688,7 +650,7 @@ fn auth_header(
         }
         AuthKind::Cookie => HeaderValue::from_str(token)?,
     };
-    // Marking the header sensitive keeps it out of reqwest's own debug output.
+    // Keeps the token out of reqwest's debug output (ADR-0033).
     value.set_sensitive(true);
     Ok(value)
 }
@@ -789,14 +751,13 @@ fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
         .parse::<u64>()
         .ok()
         .map(Duration::from_secs)
-        // Cap so a hostile or misconfigured header cannot hang a command.
+        // Capped, so a bad header cannot hang a command (ADR-0034).
         .map(|d| d.min(Duration::from_secs(120)))
 }
 
 fn backoff(attempt: u32) -> Duration {
     let base = 2f64.powi(attempt as i32).min(30.0);
-    // Jitter keeps clients that failed together from retrying together, which
-    // a fixed function of the attempt number cannot do.
+    // Jitter keeps clients that failed together from retrying together (ADR-0034).
     let jitter = rand::random::<f64>() * 0.5;
     Duration::from_secs_f64(base * (1.0 + jitter))
 }
@@ -809,8 +770,6 @@ fn network_error(e: &reqwest::Error, method: &Method, path: &str) -> JiredError 
     } else {
         "the request failed"
     };
-    // `reqwest`'s Display is a chain ending in the part that actually explains
-    // it; the whole chain repeats the URL and the layer names for no gain.
     let cause = innermost_cause(e);
     let text = format!("{e}").to_lowercase();
     let hint = if text.contains("certificate") || text.contains("tls") || text.contains("ssl") {
@@ -892,8 +851,6 @@ mod tests {
             "the header debug output exposed the credential"
         );
 
-        // The encoded form does contain it, which is exactly why the header is
-        // marked sensitive rather than merely being handled carefully.
         assert!(String::from_utf8_lossy(header.as_bytes()).starts_with("Basic "));
     }
 
@@ -924,7 +881,7 @@ mod tests {
         assert!(should_retry_status(StatusCode::SERVICE_UNAVAILABLE));
         assert!(!should_retry_status(StatusCode::UNAUTHORIZED));
         assert!(!should_retry_status(StatusCode::NOT_FOUND));
-        // A 500 usually means a bad payload; retrying just repeats the mistake.
+        // A 500 usually means a bad payload, which a retry only repeats (ADR-0034).
         assert!(!should_retry_status(StatusCode::INTERNAL_SERVER_ERROR));
     }
 
@@ -954,7 +911,6 @@ mod tests {
     async fn rate_limiter_throttles_beyond_the_burst() {
         let limiter = RateLimiter::new(10.0);
         let start = Instant::now();
-        // burst is 2x rate, so the 25th request must have waited.
         for _ in 0..25 {
             limiter.acquire().await;
         }

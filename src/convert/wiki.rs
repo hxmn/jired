@@ -2,7 +2,7 @@
 //!
 //! Data Center stores rich text as wiki markup rather than ADF, so this module
 //! is the DC counterpart of the ADF converter: both parse into the same
-//! `JiredAst` (D25) and everything downstream — the Markdown renderer, the raw
+//! `JiredAst` (ADR-0025) and everything downstream — the Markdown renderer, the raw
 //! store, push reassembly — stays deployment-agnostic.
 //!
 //! It is hand-written because no crate implements Jira's dialect: the published
@@ -40,10 +40,6 @@ pub fn to_ast(text: &str, store: &mut RawStore) -> Document {
 pub fn from_ast(doc: &Document, store: &RawStore) -> String {
     render_blocks(&doc.blocks, store, Ctx::default())
 }
-
-// ---------------------------------------------------------------------------
-// Block scanner
-// ---------------------------------------------------------------------------
 
 fn parse_blocks(text: &str, store: &mut RawStore) -> Vec<Block> {
     parse_blocks_checked(text, store, true)
@@ -168,8 +164,6 @@ fn parse_macro(text: &str, m: &MacroSpan, store: &mut RawStore) -> (Option<Block
 
     if m.closed {
         match name.as_str() {
-            // A parameter other than the language — a title, line numbers, a
-            // border — has no place in a fence, so such a block is kept whole.
             "code" if code_params_fit(&m.params) => {
                 return (
                     Some(Block::CodeBlock {
@@ -241,8 +235,6 @@ fn parse_list(text: &str, start: usize, store: &mut RawStore) -> (Block, usize) 
         };
         let head = marker.chars().next().unwrap_or('*');
         match top {
-            // A top-level switch between `*` and `#` starts a new list rather
-            // than continuing the current one.
             Some(t) if marker.len() == 1 && head != t => break,
             None if marker.len() == 1 => top = Some(head),
             _ => {}
@@ -340,8 +332,6 @@ fn split_row(line: &str, header: bool) -> Vec<&str> {
                 i += sep.len();
                 cell_start = i;
             }
-            // A whole character, not a byte: the next turn slices `inner[i..]`,
-            // and a cell starting with `Ф` would put that slice inside it.
             _ => i += inner[i..].chars().next().map_or(1, char::len_utf8),
         }
     }
@@ -387,7 +377,6 @@ fn irregular_table(text: &str, start: usize) -> Option<usize> {
         irregular |= if header { singles > 0 } else { doubles > 0 };
         pos = next;
         if !trimmed.ends_with('|') || trimmed == "|" {
-            // The cell goes on: up to the line that closes it.
             irregular = true;
             while pos < text.len() {
                 let (line, next) = read_line(text, pos);
@@ -480,10 +469,6 @@ fn trim_block_body(body: &str) -> &str {
         .unwrap_or(body)
 }
 
-// ---------------------------------------------------------------------------
-// Macro tags
-// ---------------------------------------------------------------------------
-
 struct MacroSpan {
     name: String,
     params: String,
@@ -507,8 +492,7 @@ fn macro_at(text: &str, pos: usize) -> Option<MacroSpan> {
     while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'-' || b[i] == b'_') {
         i += 1;
     }
-    // `{-}` and `{_}` are braced delimiters, not macros: read as one, a line
-    // starting `{-}gone{-}` became a read-only block.
+    // `{-}` is a braced mark; read as a macro, its line became read-only (SPEC-0009).
     if i == pos + 1 || !b[pos + 1].is_ascii_alphanumeric() {
         return None;
     }
@@ -621,10 +605,6 @@ fn macro_approx(name: &str, params: &str, body: &str) -> String {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Inline tokenizer
-// ---------------------------------------------------------------------------
-
 fn parse_inlines(text: &str, store: &mut RawStore) -> Vec<Inline> {
     parse_inlines_in(text, store, None)
 }
@@ -641,18 +621,12 @@ fn parse_inlines_in(text: &str, store: &mut RawStore, within: Option<u8>) -> Vec
 
     while i < b.len() {
         match b[i] {
-            // A backslash makes the punctuation after it literal. Before
-            // anything else it is a backslash: Jira renders `\n` pasted from
-            // JSON as those two characters, and reading it as an escape lost
-            // the backslash from the file, so the next edit of the description
-            // pushed the text without it.
+            // Jira shows a backslash before a letter as typed, so it is kept (SPEC-0009).
             b'\\' if b.get(i + 1).is_some_and(u8::is_ascii_punctuation) => {
                 buf.push(b[i + 1] as char);
                 i += 2;
             }
-            // `\h2.` and `\bq.` are how a line of prose that begins like a
-            // heading or a quote is written, by this renderer among others, so
-            // there the backslash is the guard and not text.
+            // `\h2.` guards a prose line, so this backslash is not text (ADR-0041).
             b'\\'
                 if (i == 0 || b[i - 1] == b'\n')
                     && (heading_at(&text[i + 1..]).is_some()
@@ -689,8 +663,6 @@ fn parse_inlines_in(text: &str, store: &mut RawStore, within: Option<u8>) -> Vec
                                 _ => Inline::Strike(inner),
                             }
                         }
-                        // Underline and the rest have no Markdown form, as
-                        // with their bare delimiters below.
                         _ => {
                             Inline::Raw(phrase_region(&text[i..end], &text[from..to], delim, store))
                         }
@@ -699,9 +671,7 @@ fn parse_inlines_in(text: &str, store: &mut RawStore, within: Option<u8>) -> Vec
                     continue;
                 }
                 match macro_at(text, i) {
-                    // `{code}` in the middle of a line too: Jira draws it as
-                    // code, and read as text it went back with its braces
-                    // escaped, drawn as they are.
+                    // Jira draws `{code}` mid-line too; as text, its braces went back escaped (SPEC-0010).
                     Some(m) if m.closed => {
                         flush(&mut buf, &mut out);
                         let source = text[m.start..m.end].to_string();
@@ -756,10 +726,7 @@ fn parse_inlines_in(text: &str, store: &mut RawStore, within: Option<u8>) -> Vec
                     }
                 }
             }
-            // Underline, superscript, subscript and citation have no Markdown
-            // form. Read as text they came back escaped on the next push and
-            // stopped being marks, so they are kept as regions instead, the
-            // way the ADF reader keeps the same marks.
+            // Read as text, these went back escaped and stopped being marks (ADR-0039).
             b'+' | b'^' | b'~' | b'?' => {
                 let delim = if text[i..].starts_with("??") {
                     "??"
@@ -946,7 +913,6 @@ fn parse_image(source: &str, store: &mut RawStore) -> Inline {
 /// `[~user]`, `[text|href]`, `[href]` — the three bracket forms we understand.
 fn parse_bracket(content: &str, store: &mut RawStore) -> Inline {
     if let Some(user) = content.strip_prefix('~') {
-        // Wiki markup has nowhere to put a display name, so the id is both.
         let user = unescape(user.trim());
         return Inline::Mention {
             id: user.clone(),
@@ -956,13 +922,10 @@ fn parse_bracket(content: &str, store: &mut RawStore) -> Inline {
     match split_unescaped(content) {
         Some((label, rest)) => Inline::Link {
             text: parse_inlines(label, store),
-            // A third `|`-separated field is a link tip; Markdown has no place
-            // for it, so it is dropped rather than pushed into the href.
+            // A third field is a link tip, which Markdown has no place for (SPEC-0010).
             href: unescape(rest.split('|').next().unwrap_or(rest).trim()),
         },
-        // A bare `[href]` shows its target, and `[^name]` the attachment's
-        // name, so that is the link's text too: left empty, the file had
-        // `[](href)`, which shows nothing.
+        // A bare `[href]` shows its target; an empty text would show nothing (SPEC-0010).
         None => {
             let href = unescape(content.trim());
             let shown = href.strip_prefix('^').unwrap_or(&href).to_string();
@@ -987,8 +950,7 @@ fn parse_bracket(content: &str, store: &mut RawStore) -> Inline {
 fn mark_close(text: &str, open: usize, delim: &str) -> Option<usize> {
     let d = delim.chars().next()?;
     if let Some(prev) = text[..open].chars().next_back() {
-        // An escaped character is text, not a run of delimiters: `\**b*` is a
-        // literal star and then bold.
+        // An escaped character is no run: `\**b*` is a star, then bold (SPEC-0009).
         let escaped = text[..open - prev.len_utf8()].ends_with('\\');
         if !opens_after(prev, d) && !(escaped && !prev.is_alphanumeric()) {
             return None;
@@ -1004,11 +966,7 @@ fn mark_close(text: &str, open: usize, delim: &str) -> Option<usize> {
         .map(|rel| body + rel)
         .unwrap_or(text.len());
 
-    // An escaped delimiter is text, so the scan steps over it: the writer
-    // escapes a literal `*` inside a mark as `\*`, and closing the mark there
-    // cut it short.
     let mut prev = next;
-    // Whether `prev` came through a backslash, and so is text, not a run.
     let mut prev_escaped = false;
     let mut chars = text[body..limit].char_indices().peekable();
     while let Some((rel, c)) = chars.next() {
@@ -1020,8 +978,7 @@ fn mark_close(text: &str, open: usize, delim: &str) -> Option<usize> {
                 continue;
             }
         }
-        // Nor does a delimiter inside a code span or a link close the mark:
-        // those are written as they are, and their text is not prose.
+        // A delimiter inside a code span or a link does not close the mark (SPEC-0009).
         let skip_to = match c {
             '{' if text[i..limit].starts_with("{{") => {
                 code_span(&text[..limit], i).map(|(_, _, end)| end)
@@ -1035,9 +992,7 @@ fn mark_close(text: &str, open: usize, delim: &str) -> Option<usize> {
             prev_escaped = false;
             continue;
         }
-        // A delimiter straight after its own character is the end of a run,
-        // `--` or `**`, not a closing mark: Jira draws `--` as a dash. An
-        // escaped one before it is text, though, and `*\**` is a bold star.
+        // Jira draws `--` as a dash, so a run never closes; `*\**` is a bold star (SPEC-0009).
         if rel > 0
             && text[i..limit].starts_with(delim)
             && !prev.is_whitespace()
@@ -1088,13 +1043,11 @@ fn issue_key_end(text: &str, pos: usize) -> Option<usize> {
             return None;
         }
     }
-    // A project key may hold an underscore, `A_PROJ-1`; the Markdown reader
-    // already says so, and the two have to agree on what is a key.
+    // `A_PROJ-1` is a key; the Markdown reader has to agree on this rule (ADR-0041).
     let mut i = pos + 1;
     while i < b.len() && (b[i].is_ascii_uppercase() || b[i].is_ascii_digit() || b[i] == b'_') {
         i += 1;
     }
-    // `A_-1` is not a key: a project key ends in a letter or a digit.
     if i - pos < 2 || b[i - 1] == b'_' || b.get(i) != Some(&b'-') {
         return None;
     }
@@ -1110,17 +1063,13 @@ fn issue_key_end(text: &str, pos: usize) -> Option<usize> {
         if after.is_ascii_alphanumeric() || matches!(after, b'-' | b'_') {
             return None;
         }
-        // `PROJ-1\-` is `PROJ-1-` with its hyphen escaped, and no more a key.
+        // `PROJ-1\-` is text with its hyphen escaped, not a key (ADR-0041).
         if *after == b'\\' && matches!(b.get(j + 1), Some(b'-' | b'_')) {
             return None;
         }
     }
     Some(j)
 }
-
-// ---------------------------------------------------------------------------
-// Renderer
-// ---------------------------------------------------------------------------
 
 /// Escape a paragraph line that would otherwise read as a block marker.
 ///
@@ -1136,9 +1085,7 @@ fn guard_block_starts(text: &str) -> String {
                 || trimmed.starts_with("bq.")
                 || list_marker(trimmed).is_some()
                 || heading_at(trimmed).is_some();
-            // A marker of two or more is broken at its last character, not its
-            // first: a bold span that starts `*# …*` lost its opening star to
-            // the backslash, and went to Jira as literal text.
+            // Escaped at its first character, a bold `*# …*` lost its opening star (ADR-0041).
             match list_marker(trimmed) {
                 Some((marker, _)) if marker.len() > 1 => {
                     let at = line.len() - trimmed.len() + marker.len() - 1;
@@ -1190,8 +1137,7 @@ fn render_block(block: &Block, store: &RawStore, ctx: Ctx) -> Option<String> {
         Block::BulletList(items) => render_list(items, '*', "", store, ctx),
         Block::OrderedList { items, .. } => render_list(items, '#', "", store, ctx),
         Block::TaskList(items) => {
-            // Wiki markup has no task list; the checkbox degrades to a Jira
-            // emoticon inside a plain bullet.
+            // Wiki markup has no task list, so a checkbox becomes an emoticon (SPEC-0010).
             let mut lines = Vec::new();
             for item in items {
                 let mark = if item.checked { "(/)" } else { "(x)" };
@@ -1326,9 +1272,7 @@ fn escape_text(text: &str, ctx: Ctx) -> String {
             open_before: start == 0 && ctx.before,
             open_after: end == chars.len() && ctx.after,
         };
-        // An escape changes what its neighbour sees — `--a-` with the second
-        // hyphen escaped leaves the first one opening onto a backslash — so
-        // the flags are settled by running until nothing more changes.
+        // An escape changes what its neighbour sees, so repeat until stable (ADR-0041).
         loop {
             let settled = escape.clone();
             for d in PHRASE_MARKS {
@@ -1347,10 +1291,7 @@ fn escape_text(text: &str, ctx: Ctx) -> String {
     for (i, &ch) in chars.iter().enumerate() {
         let needed = match ch {
             '[' | '{' => true,
-            // A backslash only escapes punctuation, so one before a letter is
-            // written as it is and the server's text stays byte-identical. At
-            // the end of the text the next character is not known — a mark or
-            // a link may follow — so it is escaped there.
+            // What follows the text is unknown here, so a final backslash is escaped (ADR-0041).
             '\\' => chars.get(i + 1).is_none_or(char::is_ascii_punctuation),
             '|' => ctx.in_table,
             _ => escape[i],
@@ -1415,23 +1356,19 @@ impl Line<'_> {
                 continue;
             }
             let prev = self.at(i as isize - 1);
-            // What the reader meets after the delimiter is the backslash of
-            // an escape, when there is one.
+            // The reader meets the escape's backslash here, not the character (ADR-0041).
             let next = match self.at((i + n) as isize) {
                 Some(_) if escape[i + n] => Some('\\'),
                 other => other,
             };
             let first = i == self.start;
             let last = i + n == self.end;
-            // `--` is a dash, not an empty strikethrough: a delimiter followed
-            // by its own character does not open, here as in the reader.
+            // Jira draws `--` as a dash: a run neither opens nor closes a mark (SPEC-0009).
             let can_open = prev.is_none_or(|p| !p.is_alphanumeric())
                 && match next {
                     Some(c) => !c.is_whitespace() && c != delim[0],
                     None => self.open_after && last,
                 };
-            // Nor does one close straight after its own character, so the
-            // second hyphen of `--` is left for Jira to draw as a dash.
             let can_close = match prev {
                 Some(c) => !c.is_whitespace() && (c != delim[n - 1] || escape[i - 1]),
                 None => self.open_before && first,
@@ -1534,8 +1471,7 @@ fn escape_in_brackets(label: &str) -> String {
 fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
     let mut out = String::new();
     for (k, i) in inlines.iter().enumerate() {
-        // A partner can be anywhere on the line, not only next door: a `*`
-        // in bold text closes the bold even with a code span in between.
+        // A partner can be anywhere on the line, even past a code span (ADR-0041).
         let earlier = &inlines[..k];
         let later = &inlines[k + 1..];
         let here = Ctx {
@@ -1549,7 +1485,6 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
             },
             ..ctx
         };
-        // What follows a span decides whether its delimiters can be bare.
         let next = inlines.get(k + 1).and_then(|n| match n {
             Inline::Text(t) | Inline::IssueKey(t) => t.chars().next(),
             other => first_char(other, store),
@@ -1557,9 +1492,7 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
         match i {
             Inline::Text(t) => {
                 let mut escaped = escape_text(t, here);
-                // A delimiter against the same delimiter of the mark beside
-                // it makes a run, and a run neither opens nor closes: `*a*`
-                // then `*b` left the bold open.
+                // `*a*` then `*b` makes a run, which left the bold open (ADR-0041).
                 let first = t.chars().next();
                 if first.is_some_and(|c| PHRASE_MARKS.contains(&c))
                     && first == last_bare_char(&out)
@@ -1577,13 +1510,9 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
                 }
                 out.push_str(&escaped);
             }
-            // An empty mark has no wiki spelling: `**` or `__` re-parses as
-            // literal text, so a mark with no content is simply dropped.
             Inline::Strong(c) => push_mark(&mut out, '*', c, store, ctx, next),
             Inline::Emphasis(c) => push_mark(&mut out, '_', c, store, ctx, next),
             Inline::Strike(c) => push_mark(&mut out, '-', c, store, ctx, next),
-            // Against a word, padded the way Jira's editor pads it; see
-            // `code_span`.
             Inline::Code(c) if touches_word(&out, '{', next) => {
                 out.push_str("{{{}");
                 out.push_str(c);
@@ -1595,23 +1524,19 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
                 out.push_str("}}");
             }
             Inline::Link { text, href } => {
-                // Inside the brackets a `|` is escaped by the brackets' own
-                // rule, below, not by the table's.
+                // `escape_in_brackets` handles `|` here; the table rule would repeat it (ADR-0041).
                 let inner = Ctx {
                     in_table: false,
                     ..ctx.enclosed()
                 };
                 let label = render_inlines(text, store, inner);
                 let mut label = escape_in_brackets(&label);
-                // `[~name]` is mention syntax, so a label starting with `~`
-                // has to be escaped or the link comes back as a mention.
+                // `[~` opens a mention, so a label starting with `~` is escaped (SPEC-0010).
                 if label.starts_with('~') {
                     label.insert(0, '\\');
                 }
                 if href.is_empty() {
-                    // `[]` and `[label]` with no target are not links in wiki
-                    // markup; emitting them would re-parse as plain text and
-                    // make the conversion churn.
+                    // `[label]` reads as a link to `label`, so no target means no brackets (SPEC-0010).
                     out.push_str(&label);
                 } else if label.is_empty()
                     || label == *href
@@ -1624,10 +1549,7 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
             }
             Inline::Mention { id, display } => {
                 let user = if id.is_empty() { display } else { id };
-                // `[~name]` has no way to quote markup characters: a `*` in the
-                // name would close the surrounding mark before the bracket ends.
-                // Real Jira usernames never contain them, so an unrepresentable
-                // one degrades to text rather than corrupting the line.
+                // A name `[~name]` cannot spell goes as plain text (SPEC-0010).
                 if !is_representable_user(user) {
                     out.push_str(&escape_text(&format!("@{user}"), here));
                     continue;
@@ -1646,7 +1568,6 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
                     out.push_str(src);
                     out.push('!');
                 } else {
-                    // Not a name Jira can embed; the target survives as a link.
                     out.push_str(&format!("[{}]", escape_in_brackets(src)));
                 }
             }
@@ -1758,7 +1679,6 @@ mod escaping_tests {
         );
         assert_eq!(trip(server), server, "the server's bytes must come back");
 
-        // And through the file: what a push sends is what the server held.
         let mut store = RawStore::new();
         let md = crate::convert::markdown::render(&to_ast(server, &mut store), &store);
         assert!(md.contains("accepts:\\\\n"), "{md}");
@@ -1895,13 +1815,11 @@ mod escaping_tests {
         let back = markdown::parse(&md, &store);
         assert_eq!(from_ast(&back, &store), src);
 
-        // An image with parameters has no Markdown form and is kept as it is.
         let mut store = RawStore::new();
         let doc = to_ast("!shot.png|thumbnail!", &mut store);
         assert_eq!(store.blocks()[0].label, "image");
         assert_eq!(from_ast(&doc, &store), "!shot.png|thumbnail!");
 
-        // Two exclamation marks in a sentence are not an image.
         assert_eq!(ast_of("Wow!Great!"), para("Wow!Great!"));
     }
 
@@ -1980,7 +1898,6 @@ mod escaping_tests {
         let store = RawStore::new();
         let text = from_ast(&doc, &store);
         assert_eq!(text, "@a|b");
-        // And that form is stable rather than flipping back and forth.
         assert_eq!(ast_of(&text), ast_of(&from_ast(&ast_of(&text), &store)));
     }
 
@@ -2286,7 +2203,6 @@ mod tests {
             assert!(md.contains(&format!("`{code}`")), "{md}");
             assert!(!md.contains("{}"), "{md}");
         }
-        // Against a word it goes back padded, so Jira still draws it.
         assert_eq!(round_trip("x{{{}a{}}}y"), "x{{{}a{}}}y");
         assert_eq!(
             round_trip("run {{{}make build{}}} now"),
@@ -2311,12 +2227,10 @@ mod tests {
                 Inline::Strike(vec![text("gone")]),
             ])]
         );
-        // And written back braced where a bare delimiter would be text.
         assert_eq!(
             round_trip("a{*}bold{*}b {_}em{_}x y{-}gone{-}"),
             "a{*}bold{*}b {_}em{_}x y{-}gone{-}"
         );
-        // At the start of a line too, where `{-}` was read as a macro.
         let (doc, _) = parse("{-}gone{-}x");
         assert_eq!(
             doc.blocks,
@@ -2325,10 +2239,8 @@ mod tests {
                 text("x")
             ])]
         );
-        // Bare where a bare one works, as before.
         assert_eq!(round_trip("a {*}bold{*} b"), "a *bold* b");
 
-        // Underline and the rest stay read-only regions, verbatim.
         for src in ["a{+}u{+}b", "a{^}2{^}", "H{~}2{~}O", "a{??}c{??}"] {
             let (doc, store) = parse(src);
             assert!(
@@ -2338,8 +2250,6 @@ mod tests {
             assert_eq!(from_ast(&doc, &store), src);
         }
 
-        // A literal `{*}` in the file is still escaped on the way out, so it
-        // does not come back as a mark.
         let literal = Document::new(vec![Block::Paragraph(vec![text("x {*} and {*} y")])]);
         let sent = from_ast(&literal, &RawStore::new());
         assert_eq!(parse(&sent).0, literal, "{sent}");
@@ -2565,7 +2475,6 @@ mod review_cases {
         }
         assert_eq!(read_back("||h|a|").0, [true]);
         assert_eq!(read_back("|a|* x\n* y|\n|c|d|").0, [true]);
-        // Jira draws a `{code}` with no language as Java, and so does the file.
         assert_eq!(
             read_back("{code}\nx = 1\n{code}"),
             (vec![false], "{code:java}\nx = 1\n{code}".into())

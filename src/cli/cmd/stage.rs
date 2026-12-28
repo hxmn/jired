@@ -86,7 +86,6 @@ fn differs_from_base(ctx: &mut Context, key: &str, file: &str) -> Result<bool> {
     let base = engine.state.issue(key)?.and_then(|row| row.base);
     Ok(match base {
         Some(base) => engine.projector.hash_of(file).as_deref() != Some(base.md_hash.as_str()),
-        // Never synced: a `NEW-*` issue is all edit.
         None => true,
     })
 }
@@ -136,7 +135,6 @@ pub fn finish(
         dry_run,
         quiet,
     } = sending;
-    // `--dry-run` alone is a dry run of the push: the plan is what it is for.
     let push = push || dry_run;
     let changed: Vec<&Staged> = staged.iter().filter(|s| s.changed).collect();
 
@@ -196,12 +194,7 @@ pub fn finish(
         }
     }
 
-    // Said in the document as well as on stderr: an agent reading `--json`
-    // never sees the hint, took `"pushed": false` for a detail, and believed
-    // the issues had moved.
-    // Only what is still in the files and still different from the server:
-    // a dry run put the files back, and an edit that undid a staged one left
-    // nothing to send.
+    // In the document too: an agent on --json never sees the hint (ADR-0056).
     let waiting: Vec<String> = match &pushed {
         Some(r) if r.dry_run || r.results.iter().all(|x| x.ok) => Vec::new(),
         _ => changed

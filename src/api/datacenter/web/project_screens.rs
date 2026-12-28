@@ -155,8 +155,7 @@ pub(crate) fn parse(html: &str) -> Result<ScreenWiring, String> {
             .find(|t| t.has_class("project-config-screenscheme-name"))
             .map(|t| text(html, t))
             .ok_or_else(|| format!("screen scheme {id} without its name"))?;
-        // The header is what comes before the content: an issue type's own
-        // "Default" lozenge, inside the content, says nothing of the scheme.
+        // An issue type's own "Default" lozenge is inside the content (SPEC-0005).
         let content = item
             .iter()
             .position(|t| t.has_class("project-config-scheme-item-content"))
@@ -262,7 +261,6 @@ mod tests {
             ("10100", "10100", "10100")
         );
         let bug = &w.screen_schemes[1];
-        // The issue type's "Default" lozenge is not the scheme's.
         assert!(!bug.default);
         assert_eq!(bug.issue_types, ["Bug"]);
         assert_eq!((bug.create.as_str(), bug.edit.as_str()), ("10101", "10100"));
@@ -340,7 +338,6 @@ mod tests {
 
     #[test]
     fn a_cell_whose_class_starts_like_a_row_is_not_a_row() {
-        // Every `td` here has a class that begins `project-config-screens-screen`.
         let rows = format!(
             "{}{}{}",
             row("0", "7", "A"),

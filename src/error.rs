@@ -1,14 +1,14 @@
 //! Error taxonomy and the stable exit-code table [M1.2].
 //!
 //! Every failure path in jired maps to exactly one [`ExitCode`]. The mapping is a
-//! public contract documented in `docs/plan/commands.md` and consumed by agents,
+//! public contract documented in `docs/specs/SPEC-0001-commands.md` and consumed by agents,
 //! so it must never drift silently: [`ExitCode::ALL`] is the one table, the
 //! generated agent docs are rendered from it, and `tests/exit_codes.rs` holds
 //! the schema, the README and the specification to it.
 
 use std::fmt;
 
-/// Stable process exit codes (decision D15).
+/// Stable process exit codes (ADR-0015).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ExitCode {
@@ -226,8 +226,7 @@ impl JiredError {
             serde_json::Value::from(self.exit_code().as_i32()),
         );
         obj.insert("kind".into(), self.0.kind.as_str().into());
-        // The message as a person reads it, the cause appended: `i/o error`
-        // alone was all an agent was told when a file could not be written.
+        // Includes the cause: `i/o error` alone tells an agent nothing (ADR-0063).
         obj.insert("message".into(), self.to_string().into());
         let mut details = self.0.details.clone();
         if let (Some(source), serde_json::Value::Object(map)) = (&self.0.source, &mut details) {
@@ -311,17 +310,14 @@ pub fn io_ctx(
 
 impl From<std::io::Error> for JiredError {
     fn from(e: std::io::Error) -> Self {
-        // The message stays context-free: `Display` appends the source, and
-        // interpolating `{e}` here too would print the cause twice.
+        // `Display` appends the source; `{e}` here would print it twice (ADR-0063).
         JiredError::generic("i/o error").with_source(e)
     }
 }
 
 impl From<rusqlite::Error> for JiredError {
     fn from(e: rusqlite::Error) -> Self {
-        // Not every SQLite failure is corruption. A busy database means another
-        // process, a read-only one means the filesystem — telling the user their
-        // state is corrupt would send them to delete a database that is fine.
+        // People delete a database called corrupt, so only real damage says so (ADR-0063).
         use rusqlite::ffi::ErrorCode;
         let (kind, hint) = match &e {
             rusqlite::Error::SqliteFailure(f, _) => match f.code {
@@ -337,9 +333,6 @@ impl From<rusqlite::Error> for JiredError {
                     ErrorKind::CorruptState,
                     Some("run `jired doctor`; if it is state.db, deleting it and running `jired fetch` rebuilds it"),
                 ),
-                // Only the two codes above say the file is damaged; anything
-                // else called corrupt sent people to delete a database that
-                // was fine.
                 _ => (ErrorKind::Generic, None),
             },
             _ => (ErrorKind::Generic, None),
@@ -423,15 +416,13 @@ mod tests {
     #[test]
     fn sqlite_failures_keep_their_own_kinds() {
         let busy = rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error::new(5), // SQLITE_BUSY
+            rusqlite::ffi::Error::new(5),
             Some("database is locked".into()),
         );
         assert_eq!(JiredError::from(busy).exit_code(), ExitCode::Locked);
 
-        let corrupt = rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error::new(11), // SQLITE_CORRUPT
-            Some("malformed".into()),
-        );
+        let corrupt =
+            rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(11), Some("malformed".into()));
         let err = JiredError::from(corrupt);
         assert_eq!(err.exit_code(), ExitCode::CorruptState);
         assert!(err.hint.is_some(), "corruption must say how to recover");

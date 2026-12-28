@@ -28,9 +28,6 @@ pub struct FieldsArgs {
 }
 
 pub fn run(g: &GlobalArgs, args: &FieldsArgs, out: Out) -> Result<ExitCode> {
-    // A workspace has the definitions its last fetch cached. Outside one there
-    // is no cache to read, and the instance is asked instead, as the other
-    // instance listings ask it.
     let here = match &g.dir {
         Some(dir) => dir.clone(),
         None => std::env::current_dir()?,

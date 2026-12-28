@@ -121,8 +121,6 @@ fn not_kept(what: String) -> JiredError {
         .with_hint("the server accepted the request and kept something else; check it in Jira")
 }
 
-// ---- roles -----------------------------------------------------------------
-
 pub fn run_list(g: &GlobalArgs, _args: &RolesArgs, out: Out) -> Result<ExitCode> {
     let s = connect_instance(g, out)?;
     let roles = all(s.client.as_ref())?;
@@ -141,8 +139,6 @@ pub fn run_list(g: &GlobalArgs, _args: &RolesArgs, out: Out) -> Result<ExitCode>
     );
     Ok(ExitCode::Success)
 }
-
-// ---- create ----------------------------------------------------------------
 
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
@@ -184,8 +180,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     );
     Ok(ExitCode::Success)
 }
-
-// ---- edit ------------------------------------------------------------------
 
 fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
@@ -270,8 +264,6 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     );
     Ok(ExitCode::Success)
 }
-
-// ---- delete ----------------------------------------------------------------
 
 fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;

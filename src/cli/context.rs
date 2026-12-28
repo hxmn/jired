@@ -20,9 +20,7 @@ impl Context {
     /// Context for `init` and `doctor`, which may override the connection.
     pub fn open_with(g: &GlobalArgs, conn: &ConnectionArgs, out: Out) -> Result<Self> {
         let workspace = match &g.dir {
-            // An explicit `--dir` must still point at a workspace. Without this
-            // check the stores below would happily create `.jired/` inside a
-            // typo'd path and only then complain about missing credentials.
+            // Opening the stores would create `.jired/` inside a mistyped path (ADR-0064).
             Some(dir) => {
                 let ws = Workspace::at(dir);
                 if !ws.is_initialized() {
@@ -139,9 +137,7 @@ impl Context {
         let extra = load(g.config.clone())?;
         let global = load(crate::config::global_config_path())?;
 
-        // Two passes: whether we may prompt is itself a setting, so the chain has
-        // to be resolvable before it is answered. The first resolver is built
-        // non-interactive purely to read `ui.no_input`.
+        // Prompting is itself a setting, so `ui.no_input` is resolved first (ADR-0064).
         let mut probe = Resolver::builder()
             .flag_bool("ui.no_input", g.no_input)
             .env_from_process()
@@ -177,9 +173,7 @@ impl Context {
             .prompter(Box::new(crate::cli::cmd::prompt::TerminalPrompter))
             .build();
 
-        // The flag is warned about in `cli::run`, which fires even when the
-        // command never gets this far. This covers the case that flag cannot:
-        // `tls.insecure` set in a config file or the environment long ago.
+        // `cli::run` warns about the flag; this covers config and environment (ADR-0062).
         if !g.insecure && resolver.resolve_bool("tls.insecure")?.unwrap_or(false) {
             out.warn(crate::cli::INSECURE_TLS_WARNING);
         }

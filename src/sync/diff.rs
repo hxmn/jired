@@ -114,15 +114,7 @@ pub fn run(ctx: &mut Context, args: &DiffOptions) -> Result<DiffReport> {
         if !wanted.is_empty() && !wanted.contains(&row.key) {
             continue;
         }
-        // A file whose bytes are exactly what the last pull wrote holds no
-        // edit, whatever a re-render of base says: rendering changes between
-        // versions (a field the renderer has since learned) and between
-        // configurations (`ignored_custom_fields`), and reporting that drift
-        // as a sendable change contradicts `status` and `push`, which skip on
-        // this same hash. The three answer one question about one working
-        // copy. A pull rewrites the file in today's rendering only once the
-        // server changes the issue; a command that edits the file does it
-        // first (`sync::reset::refresh`).
+        // A re-render drifts between versions; only the hash shows an edit (ADR-0077).
         if args.mode == DiffMode::WorkingBase {
             if let (Some(base), Some(f)) = (&row.base, files.get(&row.key)) {
                 if engine.projector.hash_of(&f.relative).as_deref() == Some(base.md_hash.as_str()) {
@@ -176,10 +168,7 @@ pub fn run(ctx: &mut Context, args: &DiffOptions) -> Result<DiffReport> {
         issues.push(IssueDiff { file, ..diff });
     }
 
-    // A card dragged between board columns is a transition `status` lists and
-    // `push` sends, with the `.md` file untouched — so the loop above, which
-    // reads only files, would call the workspace clean while `status` called it
-    // staged. The three are meant to answer one question.
+    // A card move leaves the file untouched, but `push` sends it (ADR-0077).
     if args.mode == DiffMode::WorkingBase {
         let (moves, _) = crate::sync::group::detect_moves(&engine, engine.projector.root())?;
         for m in moves {
@@ -194,7 +183,7 @@ pub fn run(ctx: &mut Context, args: &DiffOptions) -> Result<DiffReport> {
                 origin: Some("board-move"),
             };
             match issues.iter_mut().find(|i| i.key == m.key) {
-                // An explicit `status:` edit wins over the board, as in `push`.
+                // An explicit `status:` edit wins over the board, as in `push` (ADR-0004).
                 Some(issue) if issue.fields.iter().any(|f| f.field == "status") => continue,
                 Some(issue) => issue.fields.push(row),
                 None => {
@@ -285,9 +274,6 @@ fn compare(
             for name in crate::doc::frontmatter::EDITABLE {
                 let (from, to) = (a.frontmatter.field(name), b.frontmatter.field(name));
                 if from != to {
-                    // Only against the working copy is sendability a question:
-                    // between two server snapshots every difference is real
-                    // history that a pull would bring in.
                     let sendable = !working
                         || *name != "sprint"
                         || !crate::doc::frontmatter::sprint_history_only(
@@ -329,8 +315,6 @@ fn compare(
                     sections.push(d);
                 }
             }
-            // A worklog's duration and start time are as much of the entry as
-            // its note, so the whole heading is what gets compared.
             let (wa, wb) = (worklog_text(a), worklog_text(b));
             if let Some(d) = unified("Worklogs", &wa, &wb) {
                 sections.push(d);
@@ -338,10 +322,7 @@ fn compare(
         }
     }
 
-    // An issue whose every difference is unsendable sprint history is not a
-    // difference anyone can do anything about, and listing it would bury the
-    // ones that are: `jired diff` before `jired push --dry-run` has to show the
-    // same set of issues the push will act on.
+    // Show only what a push would act on; sprint history alone is not (ADR-0077).
     let actionable = fields.iter().any(|f| f.sendable) || !sections.is_empty();
     actionable.then(|| IssueDiff {
         key: key.to_string(),
@@ -421,10 +402,7 @@ fn unified(section: &str, from: &str, to: &str) -> Option<SectionDiff> {
     if from == to {
         return None;
     }
-    // Every section is built with `join("\n")`, so its last line ends without
-    // one. Diffed as they come, appending an entry rewrites the line above it —
-    // it grew a line ending — and the reader is told they edited someone else's
-    // worklog note, in the one place they are looking for exactly that.
+    // With no final newline, appending marks the line above as edited (ADR-0077).
     let (from, to) = (line_terminated(from), line_terminated(to));
     let diff = TextDiff::from_lines(from.as_ref(), to.as_ref());
     let mut added = 0;
@@ -599,8 +577,6 @@ mod tests {
         b.frontmatter.sprint = vec!["Sprint 42".into()];
         assert!(compare("PROJ-1", Some(&a), Some(&b), "modified", true).is_none());
 
-        // Between two server snapshots there is nothing to push and nothing to
-        // hide: the history is what a pull would bring in.
         let d = compare("PROJ-1", Some(&a), Some(&b), "modified", false).unwrap();
         assert!(d.fields.iter().all(|f| f.sendable));
     }

@@ -417,7 +417,7 @@ impl<'a> Rows<'a> {
             return key.to_string();
         }
         let mut at = key.to_string();
-        // Bounded: a cycle in the data is not something to loop on for ever.
+        // Bounded, because the data may contain a cycle (ADR-0066).
         for _ in 0..32 {
             match self.outline(&at).and_then(|i| i.parent.clone()) {
                 Some(parent) if parent != at => at = parent,
@@ -449,8 +449,6 @@ impl TimeReport {
         let columns = window.days as usize;
         let rows = Rows::new(issues, lookup, rollup);
         let mut people: Vec<Person> = Vec::new();
-        // Every display name each person was seen under, with the latest entry
-        // that used it: the newest is what they are called now.
         let mut names: Vec<Vec<(String, DateTime<Utc>)>> = Vec::new();
         let mut skipped = 0;
 
@@ -459,8 +457,7 @@ impl TimeReport {
                 let staged = w.id == WorklogId::New;
                 let started = match crate::api::model::parse_local_timestamp(&w.started) {
                     Some(t) => t,
-                    // A staged entry that names no start is time booked now,
-                    // which is what pushing it will date it as.
+                    // No start means now, which is the date a push will give it (ADR-0066).
                     None if staged => window.taken_at,
                     None => {
                         skipped += 1;
@@ -470,10 +467,7 @@ impl TimeReport {
                 let Some(column) = window.column(started) else {
                     continue;
                 };
-                // The server's count where the entry is as the server has it:
-                // `1d` is a day of the instance's length, and taking it for 8h
-                // counted an 8-hour entry on a 7.5-hour instance as 8.5. Text
-                // is read only for time not pushed yet, or edited since.
+                // `1d` is a day of the instance's length, so prefer the server's count (ADR-0066).
                 let server = match &w.id {
                     WorklogId::Existing(id) => lookup
                         .seconds
@@ -503,8 +497,7 @@ impl TimeReport {
                     None if staged => lookup.me_id.clone(),
                     None => None,
                 };
-                // By account where there is one; by name only where nothing
-                // better is known, which is all a name ever stood in for.
+                // By name only where no account is known (ADR-0066).
                 let found = people
                     .iter()
                     .position(|p| match (&account_id, &p.account_id) {
@@ -680,10 +673,7 @@ impl TimeReport {
             return;
         }
 
-        // Padding is applied before painting: escape codes count towards a
-        // format width and would knock every following column out of line. The
-        // first column holds the issue labels too when they are being shown,
-        // or a breakdown would be a column of truncated keys.
+        // Pad before painting: escape codes count towards a format width (ADR-0065).
         let name_width = self
             .people
             .iter()
@@ -995,7 +985,6 @@ impl Table {
             format!("| {} |", cells.join(" | "))
         };
         let mut out = vec![line(&self.head)];
-        // The first column is labels; every other is a figure, so right-aligned.
         let rule: Vec<&str> = (0..self.head.len())
             .map(|i| if i == 0 { "---" } else { "---:" })
             .collect();
@@ -1319,7 +1308,6 @@ mod tests {
         assert_eq!(report.seconds, 27_000 + 5_400);
         assert_eq!(report.skipped, 0);
 
-        // Edited in the file since: the file's text is what will be pushed.
         entry.time_spent = "2h".into();
         let issues = vec![issue("PROJ-1", "s", vec![entry])];
         let report = TimeReport::build_with(&week(), "", &issues, &lookup, false);
@@ -1331,7 +1319,6 @@ mod tests {
     fn a_day_is_the_readers_day() {
         let west = FixedOffset::west_opt(5 * 3600).unwrap();
         let window = Window::last(7, at("2026-08-22T15:00:00Z"), west);
-        // 20:30 on Friday the 21st in UTC-5, the 22nd in UTC.
         let issues = vec![issue(
             "PROJ-1",
             "s",
@@ -1433,8 +1420,6 @@ mod tests {
         assert_eq!(report.seconds, 5 * 3600 + 9000);
         assert_eq!(report.entries, 3);
 
-        // Each person breaks down into the issues they booked against, biggest
-        // first, and only the issues they touched.
         let ilya = &report.people[0];
         assert_eq!(ilya.issues.len(), 2);
         assert_eq!(ilya.issues[0].key, "PROJ-150");
@@ -1465,7 +1450,6 @@ mod tests {
         let jane = report.people.iter().find(|p| p.name == "Jane D").unwrap();
         assert_eq!(jane.by_day, vec![0, 0, 0, 0, 9000, 0, 3600]);
         assert_eq!(jane.issues[0].by_day, jane.by_day);
-        // Column totals are what everyone booked that day.
         assert_eq!(report.by_day, vec![1800, 0, 0, 0, 9000, 0, 3600]);
         assert_eq!(report.by_day.iter().sum::<u64>(), report.seconds);
     }
@@ -1487,7 +1471,6 @@ mod tests {
         assert_eq!(report.people.len(), 1, "{:?}", report.people);
         assert_eq!(report.people[0].seconds, 3 * 3600);
 
-        // And a shorter window keeps only what falls inside it.
         let today = TimeReport::build(
             &Window::last(1, at("2026-08-22T10:00:00Z"), utc()),
             "",
@@ -1536,7 +1519,6 @@ mod tests {
         assert_eq!(report.people[0].staged_seconds, 2700);
         assert_eq!(report.staged_seconds, 2700);
 
-        // Without a name for the account it is still the reader's own time.
         let anonymous = TimeReport::build(&week(), "", &issues);
         assert_eq!(anonymous.people[0].name, "you");
     }
@@ -1551,7 +1533,6 @@ mod tests {
         assert_eq!(report.people[0].by_day[6], 2700, "today's column");
         assert_eq!(report.skipped, 0);
 
-        // A window that does not reach today does not reach it either.
         let earlier = TimeReport::build(
             &Window::ending(7, at("2026-08-22T10:00:00Z"), 7, utc()),
             "Ilya A",
@@ -1588,7 +1569,6 @@ mod tests {
         assert_eq!(w.dates().last().unwrap().to_string(), "2026-10-23");
         assert_eq!(w.back(now), Some(4));
         assert!(Window::between(day("2026-10-23"), day("2026-10-19"), now, utc()).is_none());
-        // A window reaching past today has nowhere for the screen to start.
         let ahead = Window::between(day("2026-10-26"), day("2026-10-30"), now, utc()).unwrap();
         assert_eq!(ahead.back(now), None);
     }
@@ -1708,7 +1688,6 @@ mod tests {
         assert_eq!(report.issues[1].seconds, 5400);
         assert_eq!(report.issues[1].rolled_up, ["PROJ-143"]);
 
-        // Without it, each issue is its own row and says where it hangs.
         let flat = TimeReport::build_with(&week(), "", &issues, &lookup, false);
         let sub = flat.issues.iter().find(|i| i.key == "PROJ-143").unwrap();
         assert_eq!(sub.parent.as_deref(), Some("PROJ-142"));
@@ -1754,7 +1733,6 @@ mod tests {
         assert_eq!(format_hm(2700), "45m");
         assert_eq!(format_hm(3600), "1h");
         assert_eq!(format_hm(9000), "2h 30m");
-        // A day is an instance setting, so 40 hours stay 40 hours.
         assert_eq!(format_hm(40 * 3600), "40h");
     }
 
@@ -1793,7 +1771,6 @@ mod tests {
         assert_eq!(bar(0.5, 0.0, 4), "██··");
         assert_eq!(bar(1.0, 0.0, 4), "████");
         assert_eq!(bar(1.4, 0.0, 4), "████", "rounding cannot overflow the bar");
-        // The staged part of the share is drawn hollow, inside it.
         assert_eq!(bar(1.0, 0.5, 4), "██▒▒");
         assert_eq!(bar(0.5, 1.0, 4), "▒▒··", "never more hollow than filled");
     }
@@ -1803,7 +1780,6 @@ mod tests {
         assert_eq!(pad("Jane", 8), "Jane    ");
         assert_eq!(pad("Jane Doe the Third", 8), "Jane Do…");
         assert_eq!(fit("Забота", 4), "Заб…");
-        // A wide character takes two cells, so only one fits beside the mark.
         assert_eq!(fit("日本語です", 4), "日…");
         assert_eq!(pad("日本語です", 4).width(), 4);
     }

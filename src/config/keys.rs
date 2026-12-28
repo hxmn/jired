@@ -150,10 +150,6 @@ pub const KEYS: &[KeyDef] = &[
         kind: Kind::Text,
         doc: "Default project key for fetch/pull scope",
     },
-    // `workspace.profile` used to live here. Nothing read it — the session store
-    // hardcodes the `default` profile — so advertising it as a setting, a flag
-    // and an env var promised a feature that did not exist. It comes back with
-    // multi-profile support, not before.
     KeyDef {
         key: "tls.ca_cert",
         env: "JIRED_CA_CERT",
@@ -268,8 +264,7 @@ pub const KEYS: &[KeyDef] = &[
         flag: None,
         sensitivity: Sensitivity::Plain,
         ask: false,
-        // A closed vocabulary, unlike the other list: a misspelt file name
-        // would otherwise be accepted and quietly sync nothing.
+        // A closed vocabulary: a misspelt name would quietly sync nothing (ADR-0064).
         kind: Kind::Shaped {
             check: admin_files,
             expected: "expected one or more of: roles, screens",
@@ -286,8 +281,6 @@ pub const KEYS: &[KeyDef] = &[
         flag: None,
         sensitivity: Sensitivity::Plain,
         ask: false,
-        // A list of field ids or names: anything is a legal element, so there is
-        // nothing for `canonicalize` to check beyond leaving it alone.
         kind: Kind::Text,
         doc: "Custom fields to keep out of issue files entirely, by id \
               (customfield_10000) or by the name the instance gives them. A \
@@ -329,8 +322,6 @@ pub const KEYS: &[KeyDef] = &[
         kind: Kind::Bool,
         doc: "Sync the project's permission scheme into permission-scheme.toml (default true)",
     },
-    // A team's sprint page has a house style for its worklog table; these let
-    // a workspace say it once rather than on every `report time`.
     KeyDef {
         key: "report.names",
         env: "JIRED_REPORT_NAMES",
@@ -382,8 +373,6 @@ pub const KEYS: &[KeyDef] = &[
         doc: "What report tables call the totals row and column (default \
               Total); report time --total-label overrides it",
     },
-    // Written by the issue picker itself as well as by hand: a sort order
-    // re-chosen on every run is not a preference, it is a chore.
     KeyDef {
         key: "ui.issues.sort",
         env: "JIRED_ISSUES_SORT",

@@ -1,4 +1,4 @@
-//! Credentials kept in the user configuration directory [M1.5, D11].
+//! Credentials kept in the user configuration directory [M1.5, ADR-0011].
 //!
 //! `$XDG_CONFIG_HOME/jired/credentials.toml` (`~/Library/Application Support` and
 //! `%APPDATA%` on the other platforms), keyed by the same `host:identity` string
@@ -74,13 +74,10 @@ pub fn save(name: &str, blob: &[u8], kdf: Option<&str>) -> Result<PathBuf> {
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
-        // The directory holds credentials even if other tools put files here.
         let _ = crate::workspace::restrict_dir_mode(parent);
     }
     crate::workspace::write_private(&path, render(&doc))
         .map_err(|e| JiredError::auth(format!("cannot write {}: {e}", path.display())))?;
-    // `write_private` keeps the mode it creates with; an older file that was
-    // looser is replaced, not reused.
     crate::workspace::restrict_file_mode(&path)?;
     Ok(path)
 }
@@ -90,7 +87,6 @@ pub fn load(name: &str) -> Result<Option<Entry>> {
     if !path.is_file() {
         return Ok(None);
     }
-    // A credential file readable by other users is a finding, not a detail.
     if let Ok(true) = crate::workspace::restrict_file_mode(&path) {
         tracing::warn!("fixed permissions on {} (now 0600)", path.display());
     }
@@ -223,7 +219,6 @@ mod tests {
         static LOCK: Mutex<()> = Mutex::new(());
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let previous = std::env::var_os("XDG_CONFIG_HOME");
-        // Safety-equivalent concern to any env test: serialized by LOCK above.
         std::env::set_var("XDG_CONFIG_HOME", dir);
         f();
         match previous {

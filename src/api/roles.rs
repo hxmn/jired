@@ -81,13 +81,6 @@ fn member_of(actor: &Value) -> Option<RoleMember> {
     }
 }
 
-// ---- The calls that change roles and who holds them ------------------------
-//
-// That a member is added by username in `{"user": [...]}` and taken out with
-// `?user=` is Atlassian's reference, not a recording: no write has been sent to
-// a live Jira yet. A push reads every role back afterwards, which is what would
-// catch it being wrong.
-
 pub fn create_role(d: Deployment, name: &str, description: Option<&str>) -> Call {
     let mut body = Map::new();
     body.insert("name".into(), json!(name));

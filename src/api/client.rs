@@ -187,7 +187,7 @@ pub trait Issues: Send + Sync {
     async fn transitions(&self, key: &str) -> Result<Vec<Transition>>;
 
     /// The server's current `updated` value — the optimistic-concurrency check
-    /// that immediately precedes every write (decision D8).
+    /// that immediately precedes every write (ADR-0008).
     async fn issue_updated(&self, key: &str) -> Result<DateTime<Utc>>;
 
     /// `notify: false` sends the edit with `notifyUsers=false`. Jira honours
@@ -674,7 +674,7 @@ pub(crate) fn next_page(
     last_token: &Option<String>,
 ) -> Page {
     match next_token {
-        // A token the server already gave is a walk that is not advancing.
+        // A token given before means the walk is not advancing (SPEC-0004).
         Some(next) if Some(&next) == last_token.as_ref() => Page::Short,
         Some(_) if count == 0 => Page::Short,
         Some(next) => Page::Next(Some(next)),

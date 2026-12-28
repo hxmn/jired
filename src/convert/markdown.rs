@@ -14,7 +14,7 @@
 //! pointer, so push can rebuild the original from `raw_block.node_json` rather
 //! than from file text.
 //!
-//! Decision D9: parsing goes through `comrak` because an *owned* AST is
+//! ADR-0009: parsing goes through `comrak` because an *owned* AST is
 //! required — the tool merges and then re-renders Markdown, which an
 //! event-only parser like `pulldown-cmark` cannot do. The renderer is
 //! hand-written rather than comrak's CommonMark formatter so that escaping,
@@ -142,8 +142,7 @@ pub fn render_with(doc: &Document, store: &RawStore, attachments: Option<&str>) 
 /// Parse Markdown back into the AST, turning marker pairs back into
 /// `Block::Raw` / `Inline::Raw` references.
 pub fn parse(md: &str, store: &RawStore) -> Document {
-    // The store is deliberately not consulted: an id can appear in a file
-    // before its `raw_block` row has been loaded, and it must still parse.
+    // Unused on purpose: an id can be in the file before its row is loaded (ADR-0039).
     let _ = store;
 
     let (prepared, regions) = prescan(md);
@@ -183,8 +182,6 @@ pub fn region_body(md: &str, id: &str) -> Option<String> {
     let end = start + md[start..].find(&close)?;
     let mut body = &md[start..end];
 
-    // An inline region has no lines of its own: what sits before it belongs to
-    // the surrounding paragraph, not to a container.
     let block = body.starts_with('\n') || body.starts_with("\r\n");
     if let Some(rest) = body.strip_prefix("\r\n") {
         body = rest;
@@ -195,7 +192,6 @@ pub fn region_body(md: &str, id: &str) -> Option<String> {
         return Some(body.to_string());
     }
 
-    // Whatever is left on the closing marker's own line is that line's indent.
     if let Some(nl) = body.rfind('\n') {
         if is_container_prefix(&body[nl + 1..]) {
             body = body[..nl].strip_suffix('\r').unwrap_or(&body[..nl]);
@@ -285,10 +281,7 @@ pub fn dedent_region(body: &str) -> String {
     let mut out = first.to_string();
     for line in rest {
         out.push('\n');
-        // A blank line does not carry the indent, and may hold whitespace of
-        // its own: cut at a byte count, a no-break space there was cut in two
-        // and the conversion panicked. Only as much of the indent as the line
-        // actually begins with comes off.
+        // Cut by characters: a byte count split a no-break space and panicked (ADR-0039).
         let cut = line
             .char_indices()
             .zip(indent.chars())
@@ -356,10 +349,6 @@ fn strip_container_prefix<'a>(line: &'a str, prefix: &str) -> &'a str {
     rest
 }
 
-// ---------------------------------------------------------------------------
-// Rendering
-// ---------------------------------------------------------------------------
-
 fn render_blocks(blocks: &[Block], store: &RawStore, ctx: Ctx<'_>) -> String {
     let mut parts: Vec<String> = Vec::with_capacity(blocks.len());
     let mut prev_kind: Option<u8> = None;
@@ -368,8 +357,7 @@ fn render_blocks(blocks: &[Block], store: &RawStore, ctx: Ctx<'_>) -> String {
             continue;
         };
         let kind = list_kind(block);
-        // Two lists of the same marker family separated only by a blank line
-        // would be re-parsed as one list; the comment breaks them apart.
+        // A blank line alone would merge two lists of one marker family (SPEC-0012).
         if kind.is_some() && kind == prev_kind {
             parts.push(HTML_GAP.to_string());
         }
@@ -394,11 +382,7 @@ fn render_block(block: &Block, store: &RawStore, ctx: Ctx<'_>) -> Option<String>
             let hashes = "#".repeat((*level).clamp(1, 6) as usize);
             let mut body = render_inlines(content, store, ctx.one_line());
             protect_trailing_hash(&mut body);
-            // The issue file ends a description or a comment at a `## ` heading
-            // named like one of its own sections, so a Jira heading called
-            // `Attachments` would cut the text there and the next push would
-            // send what was left. A closing `##` is not part of the heading's
-            // text in Markdown, but it is to the file's reader.
+            // A Jira heading `Attachments` would end the text here and cut the push (ADR-0040).
             if *level == 2 && crate::doc::is_file_section(&body) {
                 body.push_str(" ##");
             }
@@ -428,8 +412,7 @@ fn render_block(block: &Block, store: &RawStore, ctx: Ctx<'_>) -> Option<String>
                 .iter()
                 .map(|item| render_blocks(&item.content, store, ctx))
                 .collect();
-            // `- ---` is a thematic break, not an item holding a rule, so a
-            // list like that has to use the other bullet character.
+            // `- ---` reads as a thematic break, so such a list uses `*` (SPEC-0012).
             let marker = if bodies.iter().any(|b| starts_like_dash_rule(b)) {
                 "* "
             } else {
@@ -547,8 +530,6 @@ fn render_cell(cell: &[Block], store: &RawStore, ctx: Ctx<'_>) -> String {
 
 fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String {
     let mut out = String::new();
-    // What the *next* thing written has to start with for the thing just
-    // written to keep its meaning.
     let mut pending = Need::None;
 
     for inline in inlines {
@@ -559,9 +540,7 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String 
                 push_fragment(&mut out, &mut pending, &fragment, Need::None, Need::None);
             }
             Inline::LineBreak => {
-                // A hard break needs content before it on its line, and a
-                // heading or table cell cannot hold one at all. Two tags in a
-                // row also keep the line from becoming an HTML block.
+                // A hard break needs text before it on its line, else it takes a tag (SPEC-0012).
                 if ctx.one_line || out.is_empty() || out.ends_with('\n') || out.ends_with(BREAK_TAG)
                 {
                     out.push_str(BREAK_TAG);
@@ -584,8 +563,6 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String 
                 push_mark(&mut out, &mut pending, "*", Some("_"), content, store, ctx)
             }
             Inline::Strike(content) => {
-                // `~~` has no second spelling and nested strikethrough adds no
-                // meaning, so it collapses into the outer mark.
                 let flat = flatten_strike(content);
                 push_mark(&mut out, &mut pending, "~~", None, &flat, store, ctx)
             }
@@ -594,8 +571,6 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String 
                 push_fragment(&mut out, &mut pending, &fragment, Need::None, Need::None);
             }
             Inline::Link { text, href } => {
-                // Markdown forbids a link inside a link, so nested targets are
-                // dropped down to their text rather than corrupting the file.
                 let inner = render_inlines(text, store, ctx.inside_link());
                 let attachment = href.strip_prefix('^').filter(|n| !n.is_empty());
                 let fragment = if ctx.in_link {
@@ -611,8 +586,7 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String 
                     format!("[{label}]({})", render_href(&format!("{dir}/{name}"), ctx))
                 } else if (text.is_empty() || inline_text(text) == *href) && is_autolink(href, ctx)
                 {
-                    // `[href]` in Jira is a link that shows its target; `[](href)`
-                    // shows nothing at all.
+                    // `[](href)` would show nothing at all (ADR-0040).
                     format!("<{href}>")
                 } else {
                     format!("[{inner}]({})", render_href(href, ctx))
@@ -644,8 +618,6 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String 
                 };
                 push_fragment(&mut out, &mut pending, &fragment, Need::None, Need::None);
             }
-            // A key only auto-links on a word boundary, so it has to keep one
-            // on either side.
             Inline::IssueKey(key) => {
                 push_fragment(&mut out, &mut pending, key, Need::NonWord, Need::NonWord)
             }
@@ -662,7 +634,7 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String 
         }
     }
 
-    // A hard break at the very end of a block would be dropped by the parser.
+    // The parser drops a hard break that ends a block (SPEC-0012).
     if out.ends_with("  \n") {
         out.truncate(out.len() - "  \n".len());
         out.push_str(BREAK_TAG);
@@ -717,8 +689,7 @@ fn push_mark(
     }
     fragment.push_str(delim);
 
-    // `_` never works inside a word, so the alternate spelling always needs a
-    // boundary around it.
+    // `_` never works inside a word, so it always needs a boundary (SPEC-0012).
     let inside_open = flank_after(&fragment[delim.len()..]);
     let inside_close = flank_before(&fragment[..fragment.len() - delim.len()]);
     let before = need_for_flank(alternate_used || inside_open.is_some_and(is_punctuation));
@@ -872,8 +843,7 @@ fn render_code_span(code: &str, ctx: Ctx<'_>) -> String {
         code.to_string()
     };
     let fence = "`".repeat(longest_run(&body, '`') + 1);
-    // CommonMark strips one space from each end of a code span that has them
-    // both, so content with edge spaces or backticks needs a padding pair.
+    // CommonMark strips a space from each end, so edge spaces need a pair (SPEC-0012).
     let all_spaces = body.chars().all(|c| c == ' ');
     let needs_pad = !all_spaces
         && (body.starts_with(' ')
@@ -902,8 +872,7 @@ fn render_href(href: &str, ctx: Ctx<'_>) -> String {
                 out.push('\\');
                 out.push(c);
             }
-            // Only where it would read as an entity: `&amp;` in a target came
-            // back as `&`, and `?a=1&b=2` is common enough to keep readable.
+            // Only where it reads as an entity, so `?a=1&b=2` stays readable (ADR-0040).
             '&' if starts_entity(&href[at..]) => out.push_str("&amp;"),
             '|' if ctx.in_table => out.push_str("\\|"),
             '\n' | '\r' => out.push(' '),
@@ -975,8 +944,6 @@ fn attachment_name(url: &str) -> Option<&str> {
 fn escape_text(out: &mut String, text: &str, at_line_start: bool) {
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
-    // A newline inside literal text is written as a character reference, so
-    // only the very first character can sit at the start of a line.
     let mut line_start = at_line_start;
     while i < chars.len() {
         let c = chars[i];
@@ -984,7 +951,7 @@ fn escape_text(out: &mut String, text: &str, at_line_start: bool) {
         line_start = false;
         if at_start {
             match c {
-                // A leading space would be stripped, or start indented code.
+                // A leading space would be stripped, or start indented code (SPEC-0012).
                 ' ' => {
                     out.push_str("&#32;");
                     i += 1;
@@ -1108,10 +1075,6 @@ fn indent_item(body: &str, marker: &str, indent: &str) -> String {
     }
     out
 }
-
-// ---------------------------------------------------------------------------
-// Parsing
-// ---------------------------------------------------------------------------
 
 /// A marker region found by the pre-scan.
 struct Region {
@@ -1289,8 +1252,7 @@ fn convert_blocks<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Block> {
                     .filter(|s| !s.is_empty())
                     .map(str::to_string);
                 let mut code = restore(&c.literal, regions);
-                // comrak always terminates a fenced block's literal with a
-                // newline; the AST stores code without it.
+                // comrak ends every fenced literal with a newline of its own (SPEC-0012).
                 if code.ends_with('\n') {
                     code.pop();
                     if code.ends_with('\r') {
@@ -1299,14 +1261,10 @@ fn convert_blocks<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Block> {
                 }
                 out.push(Block::CodeBlock { language, code });
             }
-            // A break tag alone on its line is an HTML *block*, which is how a
-            // paragraph holding nothing but a hard break comes back.
             NodeValue::HtmlBlock(html) if is_break_tag(&html.literal) => {
                 out.push(Block::Paragraph(vec![Inline::LineBreak]))
             }
-            // An HTML block other than a comment is text someone wrote: a
-            // `<details>` went missing whole. Jira has no HTML, so it goes as
-            // the text it is, a line at a time.
+            // HTML someone typed is text: skipped, a `<details>` went missing whole (ADR-0042).
             NodeValue::HtmlBlock(html) if !html.literal.trim_start().starts_with("<!--") => {
                 let mut inlines = Vec::new();
                 for (n, line) in html.literal.trim_end().lines().enumerate() {
@@ -1350,8 +1308,6 @@ fn convert_list<'a>(
                 TaskItem {
                     checked,
                     content: normalize_inlines(first_paragraph_inlines(item, regions)),
-                    // Markdown has nowhere to keep the ADF task id, and ADF
-                    // requires one: the ADF writer derives it from the list.
                     id: None,
                 }
             })
@@ -1404,8 +1360,6 @@ fn convert_table<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Block {
             })
             .collect();
         if is_header {
-            // GFM always has a header row; an all-empty one is how a headerless
-            // table is written, so it maps back to `None`.
             if cells.iter().any(|c| !c.is_empty()) {
                 table.header = Some(cells);
             }
@@ -1418,7 +1372,6 @@ fn convert_table<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Block {
 
 fn convert_inlines<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Inline> {
     let kids: Vec<&'a AstNode<'a>> = node.children().collect();
-    // Text up to the last gap comment, keys already split out of it.
     let mut done: Vec<Inline> = Vec::new();
     let mut out: Vec<Inline> = Vec::new();
 
@@ -1426,8 +1379,6 @@ fn convert_inlines<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Inline>
         let value = child.data.borrow().value.clone();
         match value {
             NodeValue::Text(text) => push_text(&mut out, &text, regions),
-            // A wrapped source line is a space, not a break: Markdown reflow
-            // must not change what gets pushed.
             NodeValue::SoftBreak => out.push(Inline::Text(" ".to_string())),
             NodeValue::LineBreak => out.push(Inline::LineBreak),
             NodeValue::Code(code) => out.push(Inline::Code(restore(&code.literal, regions))),
@@ -1438,15 +1389,11 @@ fn convert_inlines<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Inline>
             }
             NodeValue::Escaped => out.extend(convert_inlines(child, regions)),
             NodeValue::HtmlInline(html) if is_break_tag(&html) => out.push(Inline::LineBreak),
-            // A comment is a gap — this module writes `<!-- -->` to keep text
-            // apart, a key from the word beside it among other things — so the
-            // text on either side is not merged.
+            // A comment is a gap: merged across it, a key would join the next word (ADR-0040).
             NodeValue::HtmlInline(html) if html.starts_with("<!--") => done.extend(
                 split_issue_keys(normalize_inlines(std::mem::take(&mut out))),
             ),
-            // Anything else in angle brackets is what was typed: dropped as a
-            // tag, `http://<host>:<port>/api` came back `http://:/api`, and
-            // `Vec<String>` came back `Vec`.
+            // Dropped as a tag, `Vec<String>` came back as `Vec` (ADR-0042).
             NodeValue::HtmlInline(html) => push_text(&mut out, &html, regions),
             NodeValue::Image(link) => out.push(Inline::Image {
                 src: attachment_name(&restore(&link.url, regions))
@@ -1487,9 +1434,7 @@ fn convert_inlines<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Inline>
             _ => {}
         }
     }
-    // Keys are found in the merged text, not node by node: comrak splits text
-    // at every escape, and `A\_PROJ-1` read the key as standing alone after
-    // the `_`, which the server does not.
+    // Keys are split after merging: comrak cuts text at every escape (SPEC-0012).
     done.extend(split_issue_keys(normalize_inlines(out)));
     done
 }
@@ -2044,7 +1989,6 @@ mod tests {
             "curl http://<host>:<port>/api"
         );
         assert_eq!(text("a Vec<String> here"), "a Vec<String> here");
-        // A line break stands between the lines of a block.
         assert_eq!(
             text("<details>\n<summary>More</summary>\n</details>"),
             "<details> <summary>More</summary> </details>"

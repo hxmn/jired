@@ -51,36 +51,25 @@ pub async fn move_subtask_parent(
     parent: &str,
 ) -> Result<()> {
     let mut page = http.get_page(&format!("{WIZARD_ENTRY}{issue_id}")).await?;
-    // The first reply has to be the wizard. Only once a step has been posted
-    // does a page without a form mean the wizard is over — before that it means
-    // jired never reached one, and 0.4.0 read the difference the wrong way
-    // round: an unauthenticated request lands on the session-timeout page,
-    // Jira serves it as HTTP 200, and "no form here" was taken for "finished".
+    // A sign-in page is a 200 with no form, so it must not read as finished (SPEC-0005).
     if Form::find(&page.html, WIZARD).is_none() {
         return Err(not_the_wizard(key, &page.url));
     }
 
-    // The new parent goes in on the step that asks for it; the steps after it
-    // are confirmations, which carry the answer along in their hidden fields.
     let mut answer = Some(parent);
     let mut posted: Vec<String> = Vec::new();
 
     for _ in 0..MAX_STEPS {
         let Some(form) = Form::find(&page.html, WIZARD) else {
-            // No wizard form left on the page: Jira has sent us back to the
-            // issue, which is what finishing looks like.
             return Ok(());
         };
-        // A step that answers with itself is Jira re-rendering the form around
-        // its own complaint — the parent it will not accept, most often.
+        // Jira answers a refused step with the same form again (SPEC-0005).
         if posted.contains(&form.action) {
             return Err(refused(key, parent, complaint(&page.html)));
         }
         let fields = form.submission(answer.take().map(|p| (PARENT_FIELD, p)));
         posted.push(form.action.clone());
-        // The action is the form's, relative to the page it is on: joined to
-        // the configured URL instead, `MoveSubTaskParent.jspa` named a host
-        // `jira.corp.exampleMoveSubTaskParent.jspa`.
+        // The action is relative to the page it is on, not to `server.url` (SPEC-0005).
         let target = reqwest::Url::parse(&page.url)
             .and_then(|at| at.join(&form.action))
             .map_err(|e| {
@@ -184,8 +173,6 @@ mod tests {
         assert!(e.message.contains("web pages"), "{e}");
         assert!(e.hint.as_deref().unwrap().contains("--auth basic"), "{e}");
 
-        // Anything else that is not the wizard is a different problem, and
-        // guessing "sign in again" at it would send the reader the wrong way.
         let other = not_the_wizard("TSK-148", "https://jira.example/browse/TSK-148");
         assert_eq!(other.kind.as_str(), "unsupported_server");
         assert!(other.message.contains("/browse/TSK-148"), "{other}");

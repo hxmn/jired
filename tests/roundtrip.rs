@@ -106,8 +106,6 @@ fn leaf_block() -> impl Strategy<Value = Block> {
     prop_oneof![
         6 => inlines().prop_map(Block::Paragraph),
         2 => (1u8..=6, inlines()).prop_map(|(level, content)| Block::Heading { level, content }),
-        // Named like the issue file's own sections, which is what a Jira
-        // template's headings often are.
         1 => (
             1u8..=3,
             prop::sample::select(vec![
@@ -243,9 +241,7 @@ proptest! {
             &RawStore::new(),
         );
         let mut store = RawStore::new();
-        // ADF folds a mark set into one order, and takes an image as a link
-        // to it, so on Cloud what has to hold is the table's shape, and that
-        // a second trip changes nothing.
+        // ADF reorders marks and links images, so only the shape must hold (SPEC-0017).
         let shape = |d: &Document| match &d.blocks[..] {
             [Block::Table(t)] => Some((t.header.as_ref().map(Vec::len), t.rows.iter().map(Vec::len).collect::<Vec<_>>())),
             _ => None,
@@ -254,8 +250,7 @@ proptest! {
         prop_assert_eq!(shape(&via_adf), shape(&doc));
         let again = adf::to_ast(&adf::from_ast(&via_adf, &store), &mut store);
         prop_assert_eq!(&again, &via_adf);
-        // Wiki gives the table back as it was, but for a mention, which wiki
-        // carries as the user and not the name shown for them.
+        // Wiki carries a mention's user, not the name shown for it (SPEC-0017).
         let text = wiki::from_ast(&doc, &store);
         let via_wiki = wiki::to_ast(&text, &mut store);
         if format!("{doc:?}").contains("Mention") {
@@ -297,7 +292,6 @@ proptest! {
         let once = markdown::parse(&markdown::render(&doc, &store), &store);
         let text = markdown::render(&once, &store);
         assert_idempotent(once.clone(), markdown::parse(&text, &store), &text)?;
-        // The serialized form must be stable too, not just the AST.
         prop_assert_eq!(markdown::render(&once, &store), text);
     }
 
@@ -320,7 +314,6 @@ proptest! {
         let once = adf::to_ast(&adf::from_ast(&doc, &store), &mut store);
         let value = adf::from_ast(&once, &store);
         assert_idempotent(once, adf::to_ast(&value, &mut store), &value.to_string())?;
-        // Byte-level stability is what makes an unchanged issue push as a no-op.
         prop_assert_eq!(
             serde_json::to_string(&adf::from_ast(&adf::to_ast(&value, &mut store), &store)).unwrap(),
             serde_json::to_string(&value).unwrap()
@@ -351,7 +344,7 @@ proptest! {
             }
             inlines.push(Inline::Text(line));
         }
-        // Bare issue keys are linked by Jira and read back as keys.
+        // Jira links bare issue keys, so they read back as keys (SPEC-0017).
         let doc = Document::new(vec![Block::Paragraph(inlines)]);
         let doc = markdown::parse(&markdown::render(&doc, &RawStore::new()), &RawStore::new());
         let mut store = RawStore::new();
@@ -365,7 +358,6 @@ proptest! {
     #[test]
     fn an_untouched_issue_pushes_back_unchanged_on_cloud(doc in document()) {
         let mut store = RawStore::new();
-        // What the server would hold after one jired-mediated write.
         let stored = adf::from_ast(&adf::to_ast(&adf::from_ast(&doc, &store), &mut store), &store);
 
         let md = markdown::render(&adf::to_ast(&stored, &mut store), &store);
@@ -420,8 +412,6 @@ fn a_preserved_region_is_reassembled_verbatim() {
     let ast = adf::to_ast(&original, &mut store);
     assert_eq!(store.blocks().len(), 1, "the panel must be preserved");
 
-    // Ten cycles: an id that drifted or an approximation that leaked into the
-    // AST would show up as divergence rather than staying stable.
     let mut current = ast;
     let mut text = String::new();
     for _ in 0..10 {
@@ -467,7 +457,6 @@ fn an_edited_region_is_detected_as_edited() {
         vec![raw[0].id.clone()],
     );
 
-    // Deleting the block entirely also counts: pushing would drop content.
     assert_eq!(
         jired::convert::edited_regions("nothing here", &raw),
         vec![raw[0].id.clone()],

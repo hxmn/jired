@@ -57,8 +57,7 @@ pub fn sanitize(summary: &str) -> String {
             last_was_space = false;
         }
     }
-    // Windows silently strips trailing dots and spaces, which would make the
-    // name jired writes differ from the one it later looks for.
+    // Windows strips trailing dots and spaces, so the name would differ (SPEC-0020).
     out.trim().trim_end_matches('.').trim().to_string()
 }
 
@@ -187,7 +186,6 @@ pub fn key_from_file_name(name: &str) -> Option<String> {
     if crate::doc::is_temp_key(candidate) {
         return Some(candidate.to_string());
     }
-    // Padded or not, the file names the same issue.
     crate::doc::is_issue_key(candidate).then(|| unpadded_key(candidate))
 }
 
@@ -229,7 +227,6 @@ pub fn key_from_input(input: &str) -> crate::error::Result<String> {
 /// The keys an argument holds when it is nothing but keys, two or more of them.
 fn crammed_keys(input: &str) -> Option<Vec<String>> {
     let input = input.trim().trim_matches('"');
-    // A path or a file name is one issue, whatever its summary says.
     if input.contains(['/', '\\']) || input.ends_with(".md") {
         return None;
     }
@@ -245,7 +242,6 @@ fn crammed_keys(input: &str) -> Option<Vec<String>> {
 
 fn key_of(input: &str) -> String {
     let input = input.trim().trim_matches('"');
-    // A path from tab-completion; the last component is the file name.
     let tail = input.rsplit(['/', '\\']).next().unwrap_or(input);
     let candidate = key_from_file_name(tail)
         .unwrap_or_else(|| tail.strip_suffix(".md").unwrap_or(tail).to_string());
@@ -262,7 +258,7 @@ fn key_of(input: &str) -> String {
 }
 
 /// Grouping folders are visible and fixed, so they can never collide with the
-/// dot-prefixed attachment folders (decision D13).
+/// dot-prefixed attachment folders (ADR-0013).
 pub const GROUP_PARENT: &str = "by-parent";
 pub const GROUP_SPRINTS: &str = "sprints";
 pub const GROUP_BOARDS: &str = "boards";
@@ -307,7 +303,6 @@ mod tests {
         assert!(attachment_dir("PROJ-1", &summary).len() < 255);
         assert!(name.starts_with("PROJ-0001. 日本語"), "{name}");
         assert!(name.ends_with("….md"), "{name}");
-        // An ASCII summary is cut at the character cap as before.
         let ascii = file_stem("PROJ-1", &"a".repeat(300));
         assert_eq!(ascii.chars().count(), MAX_STEM);
     }
@@ -379,10 +374,8 @@ mod tests {
         assert_eq!(padded_key("PROJ-12345"), "PROJ-12345");
         assert_eq!(unpadded_key("PROJ-0009"), "PROJ-9");
         assert_eq!(unpadded_key("PROJ-12345"), "PROJ-12345");
-        // A hex temp key is not a number and must survive untouched.
         assert_eq!(padded_key("NEW-0052"), "NEW-0052");
         assert_eq!(unpadded_key("NEW-0052"), "NEW-0052");
-        // Not a key at all.
         assert_eq!(padded_key("notes"), "notes");
     }
 
@@ -414,12 +407,10 @@ mod tests {
             key_from_file_name("PROJ-0142. Fix login flow.md").as_deref(),
             Some("PROJ-142")
         );
-        // Files written before the padding convention still resolve.
         assert_eq!(
             key_from_file_name("PROJ-142. Fix login flow.md").as_deref(),
             Some("PROJ-142")
         );
-        // A hand-renamed file still resolves, because only the prefix matters.
         assert_eq!(
             key_from_file_name("PROJ-142. totally different name.md").as_deref(),
             Some("PROJ-142")

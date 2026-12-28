@@ -33,9 +33,6 @@ pub fn doc(engine: &Engine, key: &str) -> Result<(crate::doc::IssueDoc, Source)>
     }
 
     let row = row(engine, key)?;
-    // Prefer the remote snapshot over base: it is the newer of the two, and a
-    // reader asking about an issue with no file wants what the server last
-    // said, not what it said at the last sync.
     let raw = row
         .remote
         .as_ref()

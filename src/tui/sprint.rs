@@ -64,7 +64,6 @@ pub struct NewSprint {
     pub goal: String,
 }
 
-// Field order is the tab order, and the order they are drawn in.
 const NAME: usize = 0;
 const BOARD: usize = 1;
 const START: usize = 2;
@@ -92,8 +91,7 @@ impl SprintScreen {
         now: DateTime<Utc>,
         seed: &Seed,
     ) -> Self {
-        // A project with no boards cannot be corrected by a list, so that case
-        // gets a field the board can simply be typed into.
+        // With no boards a list could not be corrected, so type one (ADR-0067).
         let board = if boards.is_empty() {
             Field::line(BOARD_LABEL, "the board the sprint belongs to").required()
         } else {
@@ -119,15 +117,12 @@ impl SprintScreen {
         fields[START].set(seed.start.as_deref());
         fields[END].set(seed.end.as_deref());
         fields[GOAL].set(seed.goal.as_deref());
-        // A choice only takes a seed when there is one: setting `None` would
-        // clear the first board, which is the sensible default it starts on.
+        // Setting `None` would clear the first board (ADR-0067).
         if let Some(b) = &seed.board {
             fields[BOARD].set(Some(b));
         }
 
         let mut form = FormController::new(fields, Some(GOAL));
-        // Start on the first thing still missing: with the name already on the
-        // command line, the board is what is being asked for.
         form.focus = if seed.name.is_some() { BOARD } else { NAME };
         let mut screen = Self {
             form,
@@ -137,9 +132,6 @@ impl SprintScreen {
             offered_name: String::new(),
             now,
         };
-        // Prefilled rather than left empty, so the name that will be created is
-        // on screen: for the usual sprint after the last one it is also right,
-        // and a value nobody had to type is still a value worth correcting.
         if seed.name.is_none() {
             screen.offer_name();
         }
@@ -197,10 +189,7 @@ impl SprintScreen {
             }
         }
 
-        // A date with no zone means the reader's own — the one every other
-        // screen prints — and only that case is rewritten, with the offset
-        // spelled out so what goes to the server names one instant rather than
-        // one per machine.
+        // No zone means the reader's own; only then is the date rewritten (ADR-0069).
         for index in [START, END] {
             let Some(typed) = self.form.fields[index].filled().map(str::to_string) else {
                 continue;
@@ -216,8 +205,7 @@ impl SprintScreen {
         }
 
         match (self.at(START), self.at(END)) {
-            // Jira takes both dates or neither: an end on its own is silently
-            // dropped, which is worse than being asked for the other half.
+            // Jira silently drops an end date sent without a start date (SPEC-0017).
             (None, Some(_)) => {
                 return self.refuse(START, "an end date needs a start date".to_string())
             }
@@ -252,9 +240,7 @@ impl SprintScreen {
     }
 
     fn dispatch(&mut self, key: KeyEvent) -> Flow<NewSprint> {
-        // The end dates worth offering depend on the start, which may have
-        // been typed since the screen opened, so they are built as the list
-        // is asked for.
+        // The end dates on offer depend on the start typed so far (ADR-0067).
         let asks_for_list = key.code == KeyCode::F(2)
             || (key.code == KeyCode::Char('l') && key.modifiers.contains(KeyModifiers::CONTROL));
         if asks_for_list && self.form.overlay.is_none() && self.form.focus == END {
@@ -275,8 +261,7 @@ impl Screen for SprintScreen {
 
     fn handle(&mut self, key: KeyEvent) -> Flow<NewSprint> {
         let flow = self.dispatch(key);
-        // A board change renumbers the offered name, so the name on screen is
-        // always the one that board is due rather than the first board's.
+        // A board change renumbers the offered name (ADR-0067).
         if matches!(flow, Flow::Continue) {
             self.offer_name();
         }
@@ -284,8 +269,6 @@ impl Screen for SprintScreen {
     }
 
     fn render(&mut self, frame: &mut Frame) {
-        // Each field says what it points at, which is the check the user
-        // actually wants: the right board, and the dates they meant.
         self.form.fields[NAME].detail = self.name_detail();
         self.form.fields[BOARD].detail = self.board_detail();
         self.form.fields[START].detail = self.date_detail(START);
@@ -415,8 +398,7 @@ impl SprintScreen {
         } else {
             keys.push(("⏎", "create"));
         }
-        // The end dates are built when the list opens, so this field offers one
-        // even before it has any items to show.
+        // The end dates are built on opening, so there are no items yet (ADR-0067).
         if self.form.fields[self.form.focus].openable() || self.form.focus == END {
             keys.push(("^l", "list"));
         } else if matches!(self.form.fields[self.form.focus].value, Value::Choice(_)) {
@@ -444,8 +426,6 @@ fn next_name(existing: &[&str]) -> Option<String> {
         Some((number.parse::<u64>().ok()?, prefix.to_string(), digits))
     });
     let (highest, prefix, width) = numbered.max_by_key(|(n, _, _)| *n)?;
-    // Padding is part of the name a team chose: `Sprint 09` is followed by
-    // `Sprint 10`, not `Sprint 010`.
     Some(format!("{prefix}{:0width$}", highest + 1))
 }
 
@@ -455,7 +435,6 @@ fn start_presets(now: DateTime<Utc>) -> Vec<Item> {
     for (days, what) in [(1, "tomorrow"), (7, "in a week")] {
         out.push(preset(at_nine(now + Duration::days(days)), what));
     }
-    // The Monday after this one, which is when a sprint usually starts.
     let local = now.with_timezone(&Local);
     let ahead = 7 - local.weekday().num_days_from_monday() as i64;
     out.push(preset(at_nine(now + Duration::days(ahead)), "next Monday"));
@@ -497,7 +476,6 @@ mod tests {
     use crate::tui::render_lines;
 
     fn now() -> DateTime<Utc> {
-        // A Friday, so "next Monday" is three days away.
         crate::api::model::parse_timestamp("2026-08-21T13:00:00Z").expect("a fixed clock")
     }
 
@@ -574,7 +552,6 @@ mod tests {
         assert_eq!(screen.form.fields[BOARD].text(), "Support Board");
         assert_eq!(screen.form.fields[NAME].text(), "Support 8");
 
-        // Once it has been typed over it is the user's, not the form's.
         screen.form.focus = NAME;
         screen.form.fields[NAME].set(Some("Hardening week"));
         screen.form.focus = BOARD;
@@ -591,7 +568,6 @@ mod tests {
         screen.form.focus = GOAL;
         typed(&mut screen, "Ship SSO.");
 
-        // The goal keeps Enter for itself, so ^s is the way out from it.
         assert!(matches!(screen.handle(key(KeyCode::Enter)), Flow::Continue));
         let sprint = done(screen.handle(ctrl('s')));
         assert_eq!(sprint.name, "Sprint 43");
@@ -639,8 +615,6 @@ mod tests {
             Some("`tuesday` is not a date")
         );
 
-        // Jira takes both dates or neither, so an end on its own is asked about
-        // rather than sent and silently dropped.
         screen.form.fields[END].set(Some("2026-09-15"));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.form.focus, START);
@@ -659,14 +633,11 @@ mod tests {
 
         screen.form.fields[START].set(Some("2026-09-01"));
         let sprint = done(screen.handle(key(KeyCode::Enter)));
-        // A date with no zone is read in the reader's own and written back with
-        // the offset spelled out, so what goes to Jira names one instant.
         assert_eq!(
             sprint.start.as_deref(),
             Some(shown(crate::api::model::parse_local_timestamp("2026-09-01").unwrap()).as_str())
         );
 
-        // Typing clears the complaint rather than leaving it up to argue with.
         screen.form.error = Some("stale".into());
         screen.form.focus = NAME;
         typed(&mut screen, "x");
@@ -697,7 +668,6 @@ mod tests {
         let lines = render_lines(&mut screen, 80, 24).join("\n");
         assert!(lines.contains("next Monday"), "{lines}");
 
-        // A date is optional, so the list leads with the row that clears it.
         screen.handle(key(KeyCode::Down));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.form.fields[START].text(), shown(now()));
@@ -714,7 +684,6 @@ mod tests {
         let lines = render_lines(&mut screen, 80, 24).join("\n");
         assert!(lines.contains("two weeks"), "{lines}");
 
-        // Past the clear row and the one-week row to the fortnight.
         for _ in 0..2 {
             screen.handle(key(KeyCode::Down));
         }
@@ -727,7 +696,6 @@ mod tests {
     #[test]
     fn escape_asks_before_throwing_away_typed_input() {
         let mut screen = screen();
-        // Only the offered name: nobody typed that, so escape means escape.
         assert!(matches!(screen.handle(key(KeyCode::Esc)), Flow::Cancel));
 
         typed(&mut screen, "x");
@@ -762,7 +730,6 @@ mod tests {
         for label in ["Name", "Board", "Start", "End", "Goal"] {
             assert!(lines.contains(label), "{label} is missing from\n{lines}");
         }
-        // The board says which one it is, and a date says what day it lands on.
         assert!(lines.contains("board 12"), "{lines}");
         assert!(lines.contains("September"), "{lines}");
         assert!(
@@ -789,15 +756,12 @@ mod tests {
             next_name(&["Sprint 41", "Sprint 42"]).as_deref(),
             Some("Sprint 43")
         );
-        // Padding is part of the name a team chose.
         assert_eq!(next_name(&["Sprint 09"]).as_deref(), Some("Sprint 10"));
         assert_eq!(next_name(&["2026 Q3.7"]).as_deref(), Some("2026 Q3.8"));
-        // The highest, not the last seen: sprints come back in board order.
         assert_eq!(
             next_name(&["Sprint 9", "Sprint 10"]).as_deref(),
             Some("Sprint 11")
         );
-        // Guessing at an unnumbered scheme is worse than an empty field.
         assert_eq!(next_name(&["Hardening week"]), None);
         assert_eq!(next_name(&[]), None);
     }

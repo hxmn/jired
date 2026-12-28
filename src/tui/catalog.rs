@@ -101,8 +101,6 @@ impl Catalog {
         let mut issues = Vec::new();
 
         for row in rows {
-            // A `NEW-*` issue has no server key yet, so it can be neither a
-            // parent nor evidence of what a project uses.
             if row.key.starts_with("NEW-") {
                 continue;
             }
@@ -138,8 +136,6 @@ impl Catalog {
                     people.add(&mention);
                 }
             }
-            // `updated` off the snapshot rather than out of `fields`: it is the
-            // same instant, already parsed, and it is what `is_behind` compares.
             let updated = row
                 .remote
                 .as_ref()
@@ -166,8 +162,6 @@ impl Catalog {
             ));
         }
 
-        // Most recently touched first: the issue someone is filing a subtask
-        // under is usually the one they were just looking at.
         issues.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.key.cmp(&b.1.key)));
 
         let mut projects = projects.ranked();
@@ -204,8 +198,6 @@ impl Catalog {
     /// the difference is on screen rather than left to be remembered.
     pub fn with_sprints(mut self, sprints: &[crate::store::state::SprintRow]) -> Self {
         let mut all: Vec<&crate::store::state::SprintRow> = sprints.iter().collect();
-        // The one running, then the ones queued behind it, then the finished
-        // ones newest first — a sprint that just ended is the likeliest of them.
         all.sort_by(|a, b| {
             a.state
                 .rank()
@@ -216,8 +208,7 @@ impl Catalog {
                 })
                 .then_with(|| a.name.cmp(&b.name))
         });
-        // A name can belong to both a closed sprint and an open one; the list
-        // holds names, so the higher-ranked of the two is the one to keep.
+        // A closed and an open sprint may share a name; keep the higher ranked (ADR-0068).
         let mut seen = std::collections::HashSet::new();
         self.sprints = all
             .into_iter()
@@ -348,7 +339,6 @@ mod tests {
         assert_eq!(catalog.types, vec!["Task", "Story"]);
         assert_eq!(catalog.priorities, vec!["High"]);
         assert_eq!(catalog.labels, vec!["auth", "backend"]);
-        // Two projects, PROJ ahead of OPS because it has more issues.
         assert_eq!(catalog.projects, vec!["PROJ", "OPS"]);
     }
 
@@ -356,7 +346,6 @@ mod tests {
     fn the_workspaces_own_project_leads_the_list() {
         let catalog = Catalog::from_rows(&fixture(), Some("ops"));
         assert_eq!(catalog.projects, vec!["OPS", "PROJ"]);
-        // A project the snapshot has never seen is still offered first.
         let fresh = Catalog::from_rows(&[], Some("NEW1"));
         assert_eq!(fresh.projects, vec!["NEW1"]);
     }
@@ -384,7 +373,6 @@ mod tests {
 
     #[test]
     fn a_snapshot_that_was_never_fetched_still_contributes_what_it_has() {
-        // A pulled-then-never-refetched issue only has a base snapshot.
         let mut only_base = row("PROJ-9", "2026-08-01T00:00:00Z", serde_json::json!({}));
         only_base.base = Some(BaseSnapshot {
             raw: serde_json::json!({"fields": {"summary": "From base", "issuetype": {"name": "Bug"}}}),

@@ -27,7 +27,7 @@ pub use crate::tui::catalog::KnownIssue;
 ///
 /// Deliberately short: it is a shortcut for the common bookings, not a menu
 /// anyone has to read to the end of. Anything else is typed.
-const COMMON: &[(&str, &str)] = &[
+const DURATIONS: &[(&str, &str)] = &[
     ("15m", "a quarter of an hour"),
     ("30m", "half an hour"),
     ("1h", "an hour"),
@@ -55,7 +55,6 @@ pub struct Booking {
     pub note: String,
 }
 
-// Field order is the tab order, and the order they are drawn in.
 const ISSUE: usize = 0;
 const TIME: usize = 1;
 const STARTED: usize = 2;
@@ -96,7 +95,7 @@ impl LogworkScreen {
             Field::line(TIME_LABEL, "2h 30m")
                 .required()
                 .with_items(
-                    COMMON
+                    DURATIONS
                         .iter()
                         .map(|(value, what)| Item::new(*value).with_detail(*what))
                         .collect(),
@@ -111,8 +110,6 @@ impl LogworkScreen {
         fields[ISSUE].set(seed.issue.as_deref());
         fields[TIME].set(seed.time.as_deref());
         fields[NOTE].set(seed.note.as_deref());
-        // Prefilled rather than left empty, so what will be recorded is on
-        // screen: "now" is a value, and one worth being able to correct.
         fields[STARTED].set(Some(
             seed.started
                 .clone()
@@ -120,13 +117,7 @@ impl LogworkScreen {
                 .as_str(),
         ));
 
-        // Tab completes the issue before it moves on: on a field whose values
-        // are keys nobody remembers in full, finishing what was typed is what
-        // tab is for.
         let mut form = FormController::new(fields, Some(NOTE)).completing();
-        // Start on the first thing still missing: with the issue already named
-        // on the command line, the duration is what is being asked for and the
-        // first keystroke should land there.
         form.focus = if seed.issue.is_some() { TIME } else { ISSUE };
         Self {
             form,
@@ -153,9 +144,7 @@ impl LogworkScreen {
     /// Every complaint here is one the command would otherwise make after the
     /// screen had already closed, taking the half-filled form with it.
     fn submit(&mut self) -> Flow<Booking> {
-        // Enter on a half-typed key takes the suggestion that is on screen
-        // rather than refusing it: the completion was already being offered,
-        // and refusing what the form just proposed is only annoying.
+        // Enter takes the suggestion on screen instead of refusing it (ADR-0067).
         self.form.fields[ISSUE].complete();
 
         for (index, what) in [(ISSUE, "an issue"), (TIME, "a length of time")] {
@@ -169,11 +158,7 @@ impl LogworkScreen {
             return self.refuse(TIME, format!("`{time}` is not a length of time"));
         }
 
-        // A start time with no zone means the reader's own — the one the field
-        // was showing them — and only that case is rewritten, with the offset
-        // spelled out so the issue file names one instant rather than one per
-        // machine. A time that already says which zone it is in is left in the
-        // words it was typed in.
+        // No zone means the reader's own; only then is the time rewritten (ADR-0069).
         if let Some(started) = self.form.fields[STARTED].filled() {
             let named_a_zone = crate::api::model::names_a_zone(started);
             match crate::api::model::parse_local_timestamp(started) {
@@ -186,8 +171,6 @@ impl LogworkScreen {
             }
         }
 
-        // The workspace's own issues are the only ones with a file to stage
-        // this in, so a key that names none of them is a typo, not a discovery.
         let issue = self.form.fields[ISSUE].text().trim().to_string();
         if !self.form.fields[ISSUE].items.is_empty() && self.known(&issue).is_none() {
             return self.refuse(ISSUE, format!("`{issue}` is not in this workspace"));
@@ -233,8 +216,6 @@ impl Screen for LogworkScreen {
     }
 
     fn render(&mut self, frame: &mut Frame) {
-        // Each field says what it points at, which is the check the user
-        // actually wants: the right issue, and the time they meant.
         self.form.fields[ISSUE].detail = self.issue_detail();
         self.form.fields[STARTED].detail = self.started_detail();
 
@@ -445,7 +426,6 @@ mod tests {
         screen.form.focus = NOTE;
         typed(&mut screen, "Traced the redirect loop.");
 
-        // The note keeps Enter for itself, so ^s is the way out from it.
         assert!(matches!(screen.handle(key(KeyCode::Enter)), Flow::Continue));
         let booking = done(screen.handle(ctrl('s')));
         assert_eq!(booking.issue, "PROJ-142");
@@ -473,8 +453,6 @@ mod tests {
         assert_eq!(screen.form.fields[ISSUE].text(), "PROJ-142");
         assert_eq!(screen.form.focus, ISSUE, "completing is not moving on");
 
-        // With nothing left to complete, tab is a tab again — and the hint that
-        // said so is gone with it.
         assert!(!screen.key_hints().contains(&("tab", "complete")));
         screen.handle(key(KeyCode::Tab));
         assert_eq!(screen.form.focus, TIME);
@@ -517,7 +495,6 @@ mod tests {
             Some("`a while` is not a length of time")
         );
 
-        // A bare number means minutes only because of an instance setting.
         screen.form.fields[TIME].set(Some("90"));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(
@@ -553,7 +530,6 @@ mod tests {
             Some("`PROJ-999` is not in this workspace")
         );
 
-        // Typing clears the complaint rather than leaving it up to argue with.
         typed(&mut screen, "x");
         assert_eq!(screen.form.error, None);
     }
@@ -596,7 +572,6 @@ mod tests {
     #[test]
     fn escape_asks_before_throwing_away_typed_input() {
         let mut screen = screen();
-        // Only the prefilled clock: nobody typed that, so escape means escape.
         assert!(matches!(screen.handle(key(KeyCode::Esc)), Flow::Cancel));
 
         typed(&mut screen, "PROJ-1");
@@ -631,8 +606,6 @@ mod tests {
         for label in ["Issue", "Time", "Started", "Note"] {
             assert!(lines.contains(label), "{label} is missing from\n{lines}");
         }
-        // The issue field says what it points at, and the start time says what
-        // it means — an ISO string on its own tells nobody anything.
         assert!(lines.contains("Fix login flow"), "{lines}");
         assert!(lines.contains("just now"), "{lines}");
         assert!(

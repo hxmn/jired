@@ -132,8 +132,6 @@ impl Picker {
             Some(at) => {
                 ticked.remove(at);
             }
-            // Kept in the order they were ticked, which for sprints is the
-            // order they happened.
             None => ticked.push(value),
         }
     }
@@ -219,7 +217,6 @@ impl Picker {
     }
 
     pub fn handle(&mut self, key: KeyEvent) -> Outcome {
-        // A multi-select answers with everything ticked, and space is what ticks.
         if let Some(ticked) = &self.ticked {
             match key.code {
                 KeyCode::Esc => return Outcome::Cancel,
@@ -229,8 +226,7 @@ impl Picker {
                     return Outcome::Continue;
                 }
                 KeyCode::Tab => {
-                    // With a filter typed, space belongs to the filter; tab is
-                    // the way to tick without clearing what was typed.
+                    // Space belongs to a typed filter, so Tab ticks too (ADR-0068).
                     self.toggle();
                     return Outcome::Continue;
                 }
@@ -243,8 +239,7 @@ impl Picker {
                 return match self.matches.get(self.selected) {
                     Some(&CLEAR) => Outcome::Chose(None),
                     Some(&i) => Outcome::Chose(Some(self.items[i].value.clone())),
-                    // Nothing matched, so the filter itself is the best guess
-                    // at what the user meant.
+                    // An unmatched filter is the answer, such as a key not held here (ADR-0068).
                     None if !self.filter.is_empty() => {
                         Outcome::Chose(Some(self.filter.value().trim().to_string()))
                     }
@@ -270,7 +265,6 @@ impl Picker {
         }
         let last = self.matches.len() as isize - 1;
         let next = self.selected as isize + delta;
-        // Wrap at the ends for single steps; a page jump just clamps.
         self.selected = if delta.abs() == 1 {
             next.rem_euclid(last + 1) as usize
         } else {
@@ -292,8 +286,6 @@ impl Picker {
                 .map(|s| (s, i))
             })
             .collect();
-        // Sort by score, then by original order so equal matches keep the
-        // order the caller chose to present them in.
         scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         self.matches = scored.into_iter().map(|(_, i)| i).collect();
         if self.clearable && needle.is_empty() {
@@ -323,8 +315,7 @@ pub fn best_match<'a>(items: &'a [Item], needle: &str) -> Option<&'a Item> {
             )
             .map(|s| (s, item))
         })
-        // `max_by_key` keeps the last of equal scores; the first is the one the
-        // caller ordered highest, so the comparison is reversed here.
+        // `max_by_key` keeps the last of equal scores; the first ranks higher (ADR-0068).
         .fold(None, |best: Option<(i32, &Item)>, (s, item)| match best {
             Some((top, _)) if top >= s => best,
             _ => Some((s, item)),
@@ -350,12 +341,9 @@ fn score(haystack: &str, needle: &str) -> Option<i32> {
         }
         wanted.next();
         total += match previous {
-            // Adjacent to the last match: this is a real substring, not a
-            // scattering of letters that happen to be in order.
             Some(p) if p + 1 == i => 8,
             _ => 0,
         };
-        // The start of a word, which is where people aim.
         if i == 0 || hay[i - 1].chars().all(|c| !c.is_alphanumeric()) {
             total += 4;
         }
@@ -364,7 +352,6 @@ fn score(haystack: &str, needle: &str) -> Option<i32> {
     if wanted.peek().is_some() {
         return None;
     }
-    // Shorter haystacks matched the same way are the tighter match.
     Some(total - (hay.len() as i32 / 8))
 }
 
@@ -408,7 +395,6 @@ mod tests {
         typed(&mut picker, "short");
         assert_eq!(picker.label_width(), 5, "the filter narrows the column too");
 
-        // The clear row is chrome, not a label, and an empty list has no width.
         assert_eq!(Picker::new("When", Vec::new(), true).label_width(), 0);
     }
 
@@ -441,7 +427,6 @@ mod tests {
             "nothing typed, nothing meant"
         );
 
-        // Equal scores keep the caller's order, which is the list's order.
         let same = vec![Item::new("Ilya A"), Item::new("Ilya B")];
         assert_eq!(
             best_match(&same, "ilya").map(|i| i.value.as_str()),
@@ -484,7 +469,6 @@ mod tests {
         assert!(picker.is_ticked(&Item::new("Sprint 42")));
         assert!(!picker.is_ticked(&Item::new("Sprint 43")));
 
-        // Space ticks the selected row; the list stays open.
         picker.handle(key(KeyCode::Down));
         assert!(matches!(
             picker.handle(key(KeyCode::Char(' '))),
@@ -495,7 +479,6 @@ mod tests {
             _ => panic!("a multi-select answers with every ticked value"),
         }
 
-        // Ticking something already ticked takes it off again.
         picker.handle(key(KeyCode::Up));
         picker.handle(key(KeyCode::Char(' ')));
         match picker.handle(key(KeyCode::Enter)) {
@@ -530,7 +513,6 @@ mod tests {
 
     #[test]
     fn an_unmatched_filter_is_taken_at_face_value() {
-        // Parent keys that are not in the workspace still have to be typeable.
         let mut picker = Picker::new("Parent", issues(), false);
         typed(&mut picker, "ZZZ-9");
         assert!(picker.is_empty());
@@ -546,7 +528,6 @@ mod tests {
         picker.handle(key(KeyCode::Up));
         assert_eq!(picker.selected, 2, "up from the top wraps to the end");
 
-        // With room for two rows, the third selection scrolls the window.
         picker.scroll_to_fit(2);
         let rows = picker.visible(2);
         assert_eq!(rows.len(), 2);

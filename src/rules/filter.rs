@@ -103,8 +103,7 @@ pub(crate) fn not_found(client: &dyn JiraApi, wanted: &str) -> JiredError {
 pub(crate) fn check_jql(client: &dyn Issues, jql: &str) -> Result<usize> {
     match crate::api::block_on(client.count(jql)) {
         Ok(total) => Ok(total),
-        // A 400 from search is the query, and the query is the user's input:
-        // exit 2, with nothing saved.
+        // A 400 from search is the user's JQL, so it is a usage error (SPEC-0017).
         Err(e) if status(&e) == Some(400) => Err(JiredError::usage(format!(
             "Jira refused the JQL — {}",
             e.message
@@ -149,8 +148,7 @@ pub(crate) fn resolve(client: &dyn JiraApi, spec: &Spec) -> Result<ShareInput> {
         Spec::Group(name) => ShareInput::Group(name.clone()),
         Spec::User(query) => {
             let found = crate::api::block_on(client.search_users(query, UserScope::Any))?;
-            // The id or the full name, exactly, before anything looser: `ann`
-            // is a prefix of `anna`, and sharing with the wrong one is a leak.
+            // `ann` is a prefix of `anna`: sharing with the wrong one is a leak (ADR-0063).
             let exact: Vec<_> = found
                 .iter()
                 .filter(|u| u.id == *query || u.display_name.eq_ignore_ascii_case(query))
@@ -218,8 +216,7 @@ impl Spec {
             "group" => Spec::Group(value.to_string()),
             "user" if value.is_empty() => return Err(needs("user")),
             "user" => Spec::User(value.to_string()),
-            // Jira's own name for it, on the way out of the API, is accepted
-            // too: it is what a payload read elsewhere would say.
+            // `loggedin` is what Jira's own API calls it (SPEC-0017).
             "authenticated" | "loggedin" if value.is_empty() => Spec::Authenticated,
             "global" if value.is_empty() => Spec::Global,
             _ => return Err(

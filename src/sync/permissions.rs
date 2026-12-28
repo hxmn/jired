@@ -178,7 +178,6 @@ pub fn refresh(engine: &Engine, client: &dyn JiraApi, project: &str) -> Result<S
             });
         }
     };
-    // The catalog only names permissions; a stale one still names them.
     match crate::api::block_on(client.permission_catalog()) {
         Ok(defs) if !defs.is_empty() => engine.state.save_permission_catalog(&defs)?,
         Ok(_) => {}
@@ -248,8 +247,7 @@ pub fn pull(
     };
     let catalog = engine.state.permission_catalog()?;
     let (remote_doc, notes) = to_doc(&remote, &catalog, &project);
-    // A base of another scheme says nothing about this one's edits: the
-    // project was given a different scheme since the last pull.
+    // A base of another scheme says nothing about this one's edits (ADR-0081).
     let base_doc = stored(engine, &project, SchemeSide::Base)?
         .filter(|b| b.id == remote.id)
         .map(|b| to_doc(&b, &catalog, &project).0);
@@ -266,7 +264,6 @@ pub fn pull(
         removed: Vec::new(),
         local_edits: 0,
     };
-    // What the pull writes, if anything, and whether base moves to remote.
     let mut write: Option<SchemeDoc> = None;
     let mut settle = true;
 
@@ -321,9 +318,6 @@ pub fn pull(
                     result.outcome = "updated";
                     write = Some(remote_doc.clone());
                 }
-                // Nothing to merge against: the file stands, and the server's
-                // copy becomes the base it differs from, as an issue file's
-                // does after a rebuilt `state.db`.
                 Strategy::Ours | Strategy::Merge => {
                     result.local_edits = diff(&remote_doc, &working).len();
                 }
@@ -409,8 +403,7 @@ pub fn validate(working: &SchemeDoc, base: &SchemeDoc, catalog: &[PermissionDef]
         .collect();
     for (key, holders) in &working.permissions {
         let known = catalog.iter().any(|d| &d.key == key) || base.permissions.contains_key(key);
-        // An empty catalog is one that could not be read, not a server with
-        // no permissions: unknown is not "no".
+        // An empty catalog is one that could not be read: unknown, not "no" (ADR-0081).
         if !known && !catalog.is_empty() {
             p.errors
                 .push(format!("`{key}` is not a permission this Jira defines"));
@@ -615,8 +608,7 @@ impl Resolver<'_> {
             "group" => match crate::api::block_on(self.client.find_group(name)) {
                 Ok(Some(group)) => {
                     input.parameter = Some(group.name);
-                    // Cloud names a group by id too, and prefers it: a name can
-                    // be changed under a grant, an id cannot.
+                    // Cloud prefers the group id: a name can change under a grant (SPEC-0019).
                     if self.engine.account.deployment == crate::api::Deployment::Cloud {
                         input.value = group.id;
                     }
@@ -630,8 +622,7 @@ impl Resolver<'_> {
                 )),
             },
             "user" => match crate::api::block_on(self.client.find_user(name)) {
-                // Data Center stores a user grant by key, which is not the
-                // username anybody types.
+                // Data Center stores a user grant by key, not by username (SPEC-0019).
                 Ok(Some(user)) => input.parameter = Some(user.key.unwrap_or(user.id)),
                 Ok(None) => return Err(format!("`{permission}`: there is no user `{name}`")),
                 Err(e) => warnings.push(format!(
@@ -689,8 +680,7 @@ pub fn push(
     };
     let catalog = engine.state.permission_catalog()?;
     let Some(base) = usable_base(engine, &project)? else {
-        // A file that is the server's scheme has nothing to send, synced copy
-        // or not: the copy is what a rebuilt `state.db` lost.
+        // A rebuilt `state.db` has no base; an equal file has nothing to send (ADR-0081).
         let remote = stored(engine, &project, SchemeSide::Remote)?;
         if remote.is_some_and(|r| to_doc(&r, &catalog, &project).0.grants() == working.grants()) {
             return Ok(None);
@@ -741,9 +731,6 @@ pub fn push(
         );
     }
 
-    // What the server knows now, for the permissions an addition names. The
-    // cached list stands in when it cannot be read; with neither, nothing is
-    // refused on its account.
     let live_catalog = match crate::api::block_on(client.permission_catalog()) {
         Ok(defs) if !defs.is_empty() => defs,
         _ => catalog.clone(),
@@ -785,8 +772,7 @@ pub fn push(
     if !errors.is_empty() {
         return refused(invalid(&errors));
     }
-    // Revokes after every grant, so that swapping one administrator for
-    // another never leaves the project with none in between.
+    // After every grant, so the project always has an administrator (ADR-0081).
     for change in &delta.removed {
         for grant in live
             .grants
@@ -851,7 +837,7 @@ pub fn push(
         }
     }
 
-    // A 2xx is not taken on trust: what the scheme holds afterwards is.
+    // A 2xx is not proof; the scheme read back is (ADR-0072).
     let after = match crate::api::block_on(client.permission_scheme(&project)) {
         Ok(after) => after,
         Err(e) => {
@@ -890,9 +876,7 @@ pub fn push(
         }
     }
 
-    // Settled the same way whatever happened: what the server holds now, with
-    // whatever the file still asks for on top. After a full success that is
-    // the server's scheme; after a partial one the next push plans the rest.
+    // After a partial push the file still asks for the rest (ADR-0081).
     let settled = merge(&base_doc, &after_doc, &working);
     crate::workspace::write_atomic(&path, settled.render(&notes))
         .map_err(|e| crate::error::io_error("write", &path, e))?;
@@ -982,12 +966,10 @@ mod tests {
             &[("A", "reporter"), ("A", "group:qa"), ("B", "assignee")],
             &[],
         );
-        // The server dropped A/group:qa and gained B/anyone.
         let remote = doc(
             &[("A", "reporter"), ("B", "assignee"), ("B", "anyone")],
             &["C"],
         );
-        // The file dropped A/reporter and gained C/projectLead.
         let working = doc(
             &[("A", "group:qa"), ("B", "assignee"), ("C", "projectLead")],
             &[],
@@ -1001,7 +983,6 @@ mod tests {
             )
             .grants()
         );
-        // The server's keys stand, held by nobody or not.
         assert!(merged.permissions.contains_key("A"));
         assert!(merged.permissions["A"].is_empty());
     }
@@ -1011,12 +992,9 @@ mod tests {
         let base = doc(&[("A", "reporter")], &[]);
         let both = doc(&[("A", "anyone")], &[]);
         assert_eq!(merge(&base, &both, &both).grants(), both.grants());
-        // Untouched on both sides: nothing moves.
         assert_eq!(merge(&base, &base, &base).grants(), base.grants());
-        // Only the file moved: the file stands.
         let working = doc(&[("A", "reporter"), ("B", "group:qa")], &[]);
         assert_eq!(merge(&base, &base, &working).grants(), working.grants());
-        // Only the server moved: the server's comes in.
         assert_eq!(merge(&base, &both, &base).grants(), both.grants());
     }
 
@@ -1073,7 +1051,6 @@ mod tests {
             p.errors[0].contains("`EDIT_ISUES` is not a permission"),
             "{p:?}"
         );
-        // With no catalog to go by, nothing is refused on its account.
         let mut working = base();
         grant(&mut working, "EDIT_ISUES", "reporter");
         assert!(validate(&working, &base(), &[]).errors.is_empty());
@@ -1105,7 +1082,6 @@ mod tests {
     fn an_unknown_holder_type_is_an_error_unless_the_scheme_already_has_it() {
         let p = only_problem(|d| grant(d, "EDIT_ISSUES", "grup:qa"));
         assert!(p.errors[0].contains("`grup:qa` is not a holder"), "{p:?}");
-        // One the server itself wrote, which jired has simply not heard of.
         let mut working = base();
         grant(&mut working, "BROWSE_PROJECTS", "app:other");
         assert!(validate(&working, &base(), &catalog()).errors.is_empty());

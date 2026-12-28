@@ -77,7 +77,7 @@ impl Scrubber {
         match field {
             "emailAddress" => format!("{assigned}@example.invalid"),
             "displayName" => format!("Person {}", &assigned[6..]),
-            // Issue keys are structural, not identifying: PROJ-1 must stay PROJ-1.
+            // A key is structure, not identity: `PROJ-1` stays `PROJ-1` (ADR-0035).
             "key" if is_issue_key(original) => original.to_string(),
             _ => assigned,
         }
@@ -104,7 +104,7 @@ impl Scrubber {
             }
             Value::String(s) => {
                 let mut out = s.clone();
-                // Longest first, so a full name goes before a part of it.
+                // Longest first, so a full name goes before a part of it (ADR-0035).
                 let mut known: Vec<(&String, &String)> = self
                     .people
                     .iter()
@@ -131,7 +131,7 @@ impl Scrubber {
                     if DROPPED_FIELDS.contains(&k.as_str()) {
                         continue;
                     }
-                    // A Data Center user key names a person wherever it is.
+                    // A Data Center user key names a person wherever it is (ADR-0035).
                     let user_key = v.as_str().is_some_and(|s| s.starts_with("JIRAUSER"));
                     let identity = IDENTITY_FIELDS.contains(&k.as_str())
                         && (is_user || user_key || !USER_ONLY_FIELDS.contains(&k.as_str()));
@@ -184,23 +184,17 @@ mod tests {
         });
         let out = s.scrub(&input);
 
-        // No original value survives anywhere.
         let text = out.to_string();
         for original in ["5b10a2real", "Ilya Ashbourne", "ilya@corp.example"] {
             assert!(!text.contains(original), "{original} survived in {text}");
         }
 
-        // A fixture has to stay internally coherent: the same person must be
-        // the same pseudonym in every place they appear, or a test asserting
-        // "the assignee is the reporter" would break for the wrong reason.
         assert_eq!(out["assignee"]["accountId"], out["reporter"]["accountId"]);
         assert_eq!(
             out["assignee"]["displayName"],
             out["reporter"]["displayName"]
         );
 
-        // Shapes are preserved so downstream parsing still exercises the real
-        // code: an email still looks like an email.
         assert!(out["assignee"]["emailAddress"]
             .as_str()
             .unwrap()

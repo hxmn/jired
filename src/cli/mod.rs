@@ -360,8 +360,7 @@ pub const INSECURE_TLS_WARNING: &str =
      traffic can be intercepted";
 
 pub fn run(cli: Cli) -> ExitCode {
-    // `--quiet` drops narration, and the output of a command that only reads
-    // is not narration but the answer: `jired schema push -q` printed nothing.
+    // A reading command's output is its answer, not narration (ADR-0062).
     let quiet = cli.global.quiet && !prints_its_answer(&cli.command);
     let out = match cli.global.silent {
         true => Out::silent(cli.global.json),
@@ -379,17 +378,12 @@ pub fn run(cli: Cli) -> ExitCode {
         json_panic_hook();
     }
 
-    // Warned here as well as in `Context` so it still appears when the command
-    // fails before a context exists. `Context` covers the other half: the same
-    // setting coming from the config file or the environment, months later.
+    // Warned here too: a command may fail before a `Context` exists (ADR-0062).
     if cli.global.insecure {
         out.warn(INSECURE_TLS_WARNING);
     }
 
-    // A reader that closed the pipe (`jired status | head`) only stops what
-    // goes to stdout: the writes after it are dropped, and the command's own
-    // result stands. Turning it into success hid `jired push | head` failing
-    // on a later issue, with nothing on stderr, which was still open.
+    // A closed pipe must not turn a later failure into success (ADR-0062).
     let result = dispatch(&cli, out);
 
     match result {
@@ -462,8 +456,6 @@ fn prints_its_answer(command: &Command) -> bool {
 fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
     let g = &cli.global;
     match &cli.command {
-        // The same order as the enum above: alphabetical, so a reader
-        // looking for one command does not read the other thirty-nine.
         Command::Assign(a) => cmd::assign::run(g, a, out),
         Command::Attach(a) => cmd::attach::run(g, a, out),
         Command::Attachments(a) => cmd::attach::run_attachments(g, a, out),
@@ -530,10 +522,7 @@ fn init_tracing(verbose: u8, silent: bool, json: bool) {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
     use tracing_subscriber::EnvFilter;
-    // In `--json` mode stderr is the structured error and nothing else, so a
-    // warning — the retry on a 429 is the common one — goes into the
-    // document's `warnings` instead. Asked for by `-v` or `JIRED_LOG`, logs
-    // are what was asked for, and go to stderr as ever.
+    // With `--json`, stderr holds only the error, so warnings are parked (ADR-0062).
     let asked = verbose > 0 || std::env::var_os("JIRED_LOG").is_some();
     if json && !asked {
         let _ = tracing_subscriber::registry()
@@ -543,10 +532,7 @@ fn init_tracing(verbose: u8, silent: bool, json: bool) {
         return;
     }
     let default = log_filter(verbose, silent);
-    // `JIRED_LOG` still wins: somebody who set it asked for those logs by name,
-    // and a flag about chatter should not overrule an instruction about logging.
     let filter = EnvFilter::try_from_env("JIRED_LOG").unwrap_or_else(|_| EnvFilter::new(default));
-    // Logs always go to stderr so `--json` stdout stays parseable.
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
@@ -674,7 +660,6 @@ mod tests {
         assert!(globals.contains(&"fields"), "{globals:?}");
 
         fn walk(cmd: &clap::Command, path: &str, globals: &[&str], missing: &mut Vec<String>) {
-            // clap's generated `help` takes a command name and nothing else.
             for sub in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
                 let path = format!("{path} {}", sub.get_name());
                 for long in globals {

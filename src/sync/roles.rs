@@ -202,8 +202,6 @@ pub fn pull(
         return Ok(None);
     };
     let (remote_doc, notes) = to_doc(&remote, &project);
-    // Usable whenever there is one: unlike a scheme, the roles have no
-    // identity that could have changed under the file.
     let base_doc = stored(engine, &project, SchemeSide::Base)?.map(|b| to_doc(&b, &project).0);
 
     let theirs = strategy == Strategy::Theirs;
@@ -242,8 +240,7 @@ pub fn pull(
         Some(Ok(working)) => match &base_doc {
             Some(base) => {
                 let (server_added, server_removed) = diff(base, &remote_doc);
-                // A role added or removed on the server moves the file even
-                // when no member did: its key appears or goes.
+                // A role added or removed changes the file even with no members (ADR-0081).
                 let moved = !server_added.is_empty()
                     || !server_removed.is_empty()
                     || base.roles.keys().ne(remote_doc.roles.keys());
@@ -272,8 +269,6 @@ pub fn pull(
                     result.outcome = "updated";
                     write = Some(remote_doc.clone());
                 }
-                // Nothing to merge against: the file stands, and the server's
-                // copy becomes the base it differs from.
                 Strategy::Ours | Strategy::Merge => {
                     let (a, r) = diff(&remote_doc, &working);
                     result.local_edits = a.len() + r.len();
@@ -338,8 +333,7 @@ pub fn validate(working: &RolesDoc, base: &RolesDoc) -> Problems {
     }
     for (role, members) in &base.roles {
         match working.roles.get(role) {
-            // Read as "take every member away", a deleted line would be the
-            // largest change the file can make, from the smallest edit.
+            // "Remove everyone" is too large a change to read from a lost line (ADR-0081).
             None if !members.is_empty() => p.errors.push(format!(
                 "`{role}` is missing from the file: write `{} = []` to leave it to nobody",
                 crate::doc::holders::bare_or_quoted(role)
@@ -421,8 +415,6 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<RolesStatus>> 
     Ok(Some(status(state, delta, errors)))
 }
 
-// ---- push ------------------------------------------------------------------
-
 /// One planned call on a role's members.
 struct MemberOp {
     kind: &'static str,
@@ -472,7 +464,7 @@ fn resolve_member(
             Ok(Some(group)) => {
                 return Ok(RoleMember {
                     kind: RoleMemberKind::Group,
-                    // Cloud names a group by id too, and prefers it.
+                    // Cloud prefers the group id over its name (SPEC-0019).
                     group_id: group.id.filter(|_| deployment == Deployment::Cloud),
                     name: group.name,
                     label: None,
@@ -526,8 +518,7 @@ pub fn push(
         Err(e) => return refused(e),
     };
     let Some(base) = stored(engine, &project, SchemeSide::Base)? else {
-        // A file that is the server's roles has nothing to send, synced copy
-        // or not: the copy is what a rebuilt `state.db` lost.
+        // A rebuilt `state.db` has no base; an equal file has nothing to send (ADR-0081).
         let remote = stored(engine, &project, SchemeSide::Remote)?;
         if remote.is_some_and(|r| to_doc(&r, &project).0.memberships() == working.memberships()) {
             return Ok(None);
@@ -607,8 +598,7 @@ pub fn push(
     if !errors.is_empty() {
         return refused(invalid(&errors));
     }
-    // Removals after every addition, so that handing a role from one person to
-    // another never leaves it with nobody in between.
+    // After every addition, so a role handed over is never empty (ADR-0081).
     for c in &removed {
         let Some(role) = live.iter().find(|r| r.role.name == c.role) else {
             continue;
@@ -669,7 +659,7 @@ pub fn push(
         }
     }
 
-    // A 2xx is not taken on trust: what the roles hold afterwards is.
+    // A 2xx is not proof; the roles read back are (ADR-0072).
     let after = match read_all(client, &project) {
         Ok(after) => after,
         Err(e) => {
@@ -706,8 +696,6 @@ pub fn push(
         }
     }
 
-    // Settled the same way whatever happened: what the server holds now, with
-    // whatever the file still asks for on top.
     let settled = merge(&base_doc, &after_doc, &working);
     crate::workspace::write_atomic(&path, settled.render(&notes))
         .map_err(|e| crate::error::io_error("write", &path, e))?;
@@ -784,7 +772,6 @@ mod tests {
         let p = only_problem(doc(&[("Users", &[])]));
         assert_eq!(p.errors.len(), 1, "{p:?}");
         assert!(p.errors[0].contains("`Developers = []`"), "{p:?}");
-        // An empty role may go: it says nothing either way.
         assert!(
             only_problem(doc(&[("Developers", &["group:dc-ops", "user:jane"])]))
                 .errors

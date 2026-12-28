@@ -1,4 +1,4 @@
-//! Credential storage [M1.5, D11].
+//! Credential storage [M1.5, ADR-0011].
 //!
 //! Two independent questions, kept apart on purpose:
 //!
@@ -217,7 +217,6 @@ pub fn store(
                 kdf,
             })
         }
-        // Unset: prefer the keychain, fall back to this workspace.
         None => match keychain(entry_user, token) {
             Ok(stored) => Ok(stored),
             Err(e) => {
@@ -308,9 +307,7 @@ pub fn existing(entry_user: &str, want: Option<CredStore>) -> Option<SecretStrin
             blob: None,
             kdf: None,
         };
-        // Only a credential that can actually be read back counts: an entry we
-        // cannot decrypt is worse than no entry, because it would be reported
-        // as reuse and then fail at the first request.
+        // An entry we cannot decrypt would be reused, then fail at first request (ADR-0061).
         if *store == CredStore::UserConfig
             && matches!(user_store::load(entry_user), Ok(None) | Err(_))
         {
@@ -337,7 +334,6 @@ pub fn load(stored: &StoredSecret) -> Result<SecretString> {
         return Ok(SecretString::from(value));
     }
 
-    // A user-config credential lives in the file; the row only points at it.
     let from_file = match (stored.store, &stored.reference) {
         (CredStore::UserConfig, Some(name)) => user_store::load(name)?.ok_or_else(|| {
             JiredError::auth(format!(

@@ -14,14 +14,7 @@ pub fn client(http: HttpClient) -> Rest {
     Rest::new(http)
 }
 
-// The routes Cloud has and Data Center does not.
-//
-// They are `Route`s so that Cloud's paths are built the same way as everything
-// else, and they are here rather than in the shared table because the contract
-// test would look for them in a Data Center description and not find them.
-// Nothing checks these: Cloud publishes no description a test could read — see
-// `PUBLISHED_OPENAPI`, a document Atlassian hosts rather than one the site
-// serves.
+// Not in the route table: its test reads a Data Center description (SPEC-0004).
 
 /// Cloud's issue search. The offset-paged `search` it shares with Data
 /// Center is being withdrawn on Cloud; this one pages by token and reports

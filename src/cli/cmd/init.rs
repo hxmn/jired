@@ -111,15 +111,11 @@ pub struct WorkspaceReport {
 
 pub fn run(g: &GlobalArgs, args: &InitArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open_uninitialized_with(g, &args.conn, out)?;
-    // Noted before anything is written, so a failed run can take back exactly
-    // what it made: an exit-7 init used to leave `.jired/logs` and
-    // `.jired/templates` behind, and a directory that looks like a workspace
-    // to every later command without being one.
+    // Taken before any write, so undo removes only what this run made (ADR-0057).
     let made = Created::before(&ctx.workspace);
     let result = set_up(g, args, out, &mut ctx);
     if result.is_err() {
-        // The run lock is a file in `.jired/`, and Windows will not delete a
-        // file that is still open.
+        // Windows cannot delete the lock file while it is open (SPEC-0016).
         drop(ctx);
         made.undo();
     }
@@ -190,17 +186,13 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
         None => None,
     };
 
-    // 1. Find a server that answers, with credentials it accepts — before the
-    // workspace exists, so that a missing URL or a rejected token leaves the
-    // directory as it was. `--force` means "authenticate again", so it never
-    // reuses a stored token.
+    // Connect before the workspace exists, so a failure leaves no trace (ADR-0057).
     default_server(ctx, &ui)?;
     let conn = connect(ctx, &ui, wanted_store, !args.force)?;
 
     ctx.workspace.create()?;
     ctx.lock()?;
 
-    // 2. Persist the account and its secret.
     let session = SessionStore::open(&ctx.workspace)?;
     let account = session.upsert_account(NewAccount {
         base_url: conn.base_url.clone(),
@@ -240,10 +232,8 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
         _ => ui.detail(format!("token stored encrypted in {}", location.describe())),
     }
 
-    // 3. Choose what this workspace tracks.
     let project = choose_project(ctx, &ui, &account)?;
 
-    // 4. Write a config file that answers every later question.
     let mut cfg = ctx.local_config()?;
     cfg.set_documented("server.url", &conn.base_url)?;
     cfg.set_documented("server.deployment", conn.probe.deployment.as_str())?;
@@ -257,17 +247,11 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     if let Some(ca) = &conn.tls.ca_path {
         cfg.set_documented("tls.ca_cert", &ca.display().to_string())?;
     }
-    // Record where the credential actually went, not where it was asked to go:
-    // with the setting unset that is the only place the answer is written down,
-    // and `doctor` compares against it later.
+    // Where the secret went, not where it was asked to go; doctor compares it (ADR-0057).
     cfg.set_documented("creds.storage", account.secret_location().as_str())?;
-    // Here rather than with `config set` afterwards: `init` pulls, and a pull
-    // that has already downloaded is what the setting exists to prevent.
     if args.attachless {
         cfg.set_documented("attachments.mode", "attachless")?;
     }
-    // Everything else lands at its default, spelled out and commented, so the
-    // file is the whole picture rather than a fragment plus hidden behaviour.
     for (key, value) in crate::config::DEFAULTS {
         if cfg.get(key).is_none() {
             cfg.set_documented(key, value)?;
@@ -275,9 +259,7 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     }
     cfg.save_to(&ctx.workspace.config_path())?;
 
-    // The resolver read its config file before this one existed, so tell it what
-    // was just decided; otherwise the initial pull would go looking for a
-    // project nobody had told it about.
+    // The resolver loaded before this file existed; the first pull needs these (ADR-0057).
     ctx.resolver.set_resolved("server.url", &conn.base_url);
     ctx.resolver
         .set_resolved("server.deployment", conn.probe.deployment.as_str());
@@ -302,23 +284,14 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
             agents::write_managed_block(&ctx.workspace.root().join(name), &docs)?;
             agent_files.push((*name).to_string());
         }
-        // An agent that has to ask before every `jired status` is an agent
-        // nobody lets near the workspace; granting the commands that cannot
-        // change anything is part of setting one up.
         agents::write_permissions(ctx.workspace.root())?;
         agent_files.push(agents::CLAUDE_SETTINGS.to_string());
         agent_files.push(agents::CODEX_RULES.to_string());
     }
 
-    // Creating the state database now means every later command can assume it.
     crate::store::state::StateStore::open(&ctx.workspace)?;
 
-    // The root docs list the workspaces beside this one; a pair jired wrote
-    // is kept in step with them. One without jired's block is somebody
-    // else's file. Done after everything that can fail, so a failed init —
-    // which takes back what it made — leaves no table naming a workspace that
-    // is gone; and a refresh that fails is no reason to undo a workspace that
-    // is ready.
+    // After all that can fail, or the root docs name an undone workspace (ADR-0057).
     let root_agent_files = if args.no_agents {
         Vec::new()
     } else {
@@ -328,7 +301,6 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
         })
     };
 
-    // 5. Report what was set up, then optionally fill the workspace.
     out.say("");
     out.say(format!(
         "workspace ready: {}",
@@ -367,8 +339,6 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
         out.say(format!("  root docs  {}", root_agent_files.join(", ")));
     }
 
-    // Pulling needs a scope; without a project there is nothing to ask the
-    // server for, and failing here would undo an otherwise finished setup.
     let pulled = if args.no_pull || project.is_none() {
         if project.is_none() && !args.no_pull {
             out.say("");
@@ -378,10 +348,7 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     } else {
         out.say("");
         let pull_args = crate::sync::pull::PullOptions::default();
-        // Setup succeeded whatever the network did next. Propagating this error
-        // would report a failed `init` for a workspace that is fully configured
-        // — and remove it again, which is what a failed `init` now does — and
-        // would swallow the closing hint that says how to retry.
+        // Not propagated: `run` would undo a workspace that is ready (ADR-0057).
         match crate::sync::pull::run(ctx, &pull_args) {
             Ok(report) => {
                 report.render(out);
@@ -399,8 +366,6 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
         }
     };
 
-    // End on what `status` would say rather than on an instruction to go and
-    // run it: "next: jired status" was followed, every time, by exactly that.
     let state = match &pulled {
         Some(report) => crate::cli::cmd::pull::closing_state(ctx, report),
         None => crate::sync::status::WorkspaceState::now(ctx)
@@ -532,7 +497,6 @@ fn default_server(ctx: &mut Context, ui: &Ui) -> Result<()> {
     }
     let known = neighbours(ctx.workspace.root());
     let chosen = match known.as_slice() {
-        // Nothing to go on: `connect` asks, or fails on the missing URL.
         [] => return Ok(()),
         [only] if !ui.interactive() => only.clone(),
         _ if !ui.interactive() => {
@@ -555,8 +519,6 @@ fn default_server(ctx: &mut Context, ui: &Ui) -> Result<()> {
             .with_detail("servers", listed)
             .with_hint("pass --url with one of them"));
         }
-        // Interactively the neighbours are offered rather than taken: the
-        // wizard is where someone may be setting up a second Jira.
         _ => {
             let mut options: Vec<String> = known
                 .iter()
@@ -577,9 +539,6 @@ fn default_server(ctx: &mut Context, ui: &Ui) -> Result<()> {
         chosen.workspaces.join(", ")
     ));
     ctx.resolver.set_resolved("server.url", &chosen.url);
-    // The rest of what those workspaces agree on comes along, but never over
-    // anything this run was told: a flag, the environment or a config file is
-    // an instruction, and a neighbour is only a guess.
     for (key, value) in [
         ("server.deployment", &chosen.deployment),
         ("auth.kind", &chosen.auth_kind),
@@ -617,8 +576,6 @@ fn connect(
     reuse_stored: bool,
 ) -> Result<Connected> {
     let mut tls = crate::cli::context::tls_options(&mut ctx.resolver)?;
-    // A certificate trusted during an earlier init stays trusted; that decision
-    // was made once and does not need making again.
     if tls.ca_path.is_none() && ctx.workspace.trusted_ca_path().is_file() {
         tls.ca_path = Some(ctx.workspace.trusted_ca_path());
         ui.detail(format!(
@@ -681,9 +638,6 @@ fn connect(
             });
         }
         if token.is_none() && reuse_stored {
-            // A keychain entry or the shared credential file may already hold
-            // this account's token from another workspace; asking again for
-            // something the machine can already produce is busywork.
             let entry = crate::auth::keyring_user(&base_url, identity.as_deref());
             if let Some(found) = crate::auth::existing(&entry, store) {
                 ui.good(format!("using the credential already stored for {entry}"));
@@ -737,8 +691,6 @@ fn connect(
             return Err(err);
         }
 
-        // An unknown certificate is the server's situation, not a mistake the
-        // user made, so it gets its own question before the generic menu.
         if !certificate_offered
             && !tls.insecure
             && tls.ca_path.is_none()
@@ -758,8 +710,6 @@ fn connect(
             ui.detail(hint);
         }
 
-        // Whatever the user picks, the next attempt asks rather than reusing:
-        // a stored credential that just failed is not worth trying twice.
         reuse_stored = false;
         match recovery(ui, &err, deployment)? {
             Recovery::Credentials => token = None,
@@ -803,8 +753,6 @@ fn recovery(ui: &Ui, err: &JiredError, deployment: Deployment) -> Result<Recover
         "Use a different Jira URL".to_string(),
         "Stop here".to_string(),
     ];
-    // A rejected credential is a token problem; anything else is more often the
-    // address being wrong.
     let default = if err.kind == crate::error::ErrorKind::Auth {
         0
     } else {
@@ -938,8 +886,6 @@ fn offer_certificate(ctx: &Context, ui: &Ui, base_url: &str) -> Result<Option<(P
     ui.blank();
     ui.detail(cert.summary());
 
-    // Pinning fixes an unknown issuer. It cannot fix a certificate that is
-    // expired or issued for someone else, so do not pretend otherwise.
     if cert.expired || !cert.covers_host {
         ui.caution(if cert.expired {
             "trusting it would not help: the certificate is outside its validity period"
@@ -953,15 +899,11 @@ fn offer_certificate(ctx: &Context, ui: &Ui, base_url: &str) -> Result<Option<(P
     }
 
     ui.detail("check the fingerprint against what your Jira administrator publishes");
-    // Deliberately not honouring `--yes`: pinning a certificate is a trust
-    // decision about a fingerprint a person has to have looked at. "Assume yes
-    // for confirmations" must not silently mean "trust any certificate".
+    // Never honours --yes: a person must have looked at the fingerprint (ADR-0057).
     if !ui.confirm_deliberate("Trust this certificate for this workspace?", false)? {
         return Ok(None);
     }
 
-    // The one thing connecting writes, and the reason the workspace is made
-    // here rather than waited for: the pinned bundle lives in `.jired/`.
     ctx.workspace.create()?;
     let path = ctx.workspace.trusted_ca_path();
     std::fs::write(&path, cert.pem())
@@ -1035,9 +977,7 @@ fn pick_project(ui: &Ui, projects: &[crate::api::Project]) -> Result<Option<Stri
             ));
         }
 
-        // Enter must not mean "every project": that leaves a workspace whose
-        // plain `jired pull` fails with "no project or query to fetch". The
-        // no-project route stays available, but has to be asked for by name.
+        // Enter must not mean every project: a plain pull would then fail (ADR-0057).
         let answer = ui.ask(
             "Which project should this workspace track?",
             Some(
@@ -1066,8 +1006,6 @@ fn pick_project(ui: &Ui, projects: &[crate::api::Project]) -> Result<Option<Stri
         {
             return Ok(Some(p.key.clone()));
         }
-        // Anything else is a search: it is what someone types when the list is
-        // long, and guessing wrong costs them nothing.
         filter = answer.to_lowercase();
     }
 }
@@ -1126,7 +1064,6 @@ fn default_auth(deployment: Deployment, has_email: bool) -> AuthKind {
 }
 
 fn host_and_port(url: &str) -> Option<(String, u16)> {
-    // Only https has a certificate to look at.
     let rest = url.strip_prefix("https://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
     let authority = authority.rsplit('@').next()?;
@@ -1157,8 +1094,7 @@ fn normalize_url(url: &str) -> String {
     let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
     let host = authority.to_ascii_lowercase();
     let cloud = host.ends_with(".atlassian.net") || host.ends_with(".jira.com");
-    // Cloud answers plain http only with a redirect to https, which drops the
-    // credential — after it has already crossed the network in the clear.
+    // Cloud redirects http only after the token has crossed in the clear (SPEC-0015).
     let scheme = match cloud {
         true => "https".to_string(),
         false => scheme,
@@ -1166,7 +1102,6 @@ fn normalize_url(url: &str) -> String {
     let path = match cloud {
         true => "",
         false => {
-            // Pages of Jira's own, which a context path never contains.
             const PAGES: [&str; 9] = [
                 "browse",
                 "secure",
@@ -1257,7 +1192,6 @@ mod tests {
                 "{pasted}"
             );
         }
-        // A Data Center context path stays; Jira's own pages under it go.
         assert_eq!(
             normalize_url("https://Jira.Corp.example/jira/browse/DC-77"),
             "https://jira.corp.example/jira"
@@ -1283,7 +1217,6 @@ mod tests {
         assert!(!sends_in_the_clear(&normalize_url(
             "http://acme.atlassian.net"
         )));
-        // A server of one's own may really be plain http.
         assert_eq!(
             normalize_url("http://jira.corp/jira"),
             "http://jira.corp/jira"
@@ -1322,7 +1255,6 @@ mod tests {
         assert_eq!(dc, Deployment::DataCenter);
         assert_eq!(default_auth(dc, false), AuthKind::Pat);
         assert!(!needs_email(default_auth(dc, false)));
-        // An email in the environment means API-token auth wherever it points.
         assert_eq!(default_auth(dc, true), AuthKind::ApiToken);
     }
 
@@ -1336,7 +1268,6 @@ mod tests {
             host_and_port("https://jira.corp.example:8443"),
             Some(("jira.corp.example".into(), 8443))
         );
-        // Plain http has no certificate to show.
         assert_eq!(host_and_port("http://jira.corp.example"), None);
     }
 
@@ -1368,7 +1299,6 @@ mod tests {
              [auth]\nkind = \"basic\"\nemail = \"robot\"\n",
         );
         config("CLOUD", "[server]\nurl = \"acme.atlassian.net\"\n");
-        // Not a workspace, and the new directory itself: neither counts.
         std::fs::create_dir_all(parent.path().join("notes")).unwrap();
         config("DELTA", "[server]\nurl = \"https://elsewhere.example\"\n");
 

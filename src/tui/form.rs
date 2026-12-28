@@ -113,7 +113,6 @@ fn plan(fields: &[Field], card: &Card<'_>) -> (Vec<(usize, u16, u16)>, u16) {
         if card.gaps.contains(&index) {
             y += 1;
         }
-        // A body carries its label on the row above its text.
         let height = field.height + u16::from(card.body == Some(index));
         rows.push((index, y, height));
         y += height;
@@ -153,8 +152,6 @@ fn render_fields(
     let scroll = scroll_for(&rows, total, focus, area.height);
 
     for (index, top, height) in rows {
-        // Anything above the scroll or past the bottom edge is not drawn; a
-        // field straddling the edge is clipped rather than dropped.
         if top < scroll || top >= scroll + area.height {
             continue;
         }
@@ -190,7 +187,6 @@ fn render_field(
     body_scroll: &mut usize,
     area: Rect,
 ) {
-    // Read out of the field before anything borrows it mutably.
     let label = fields[index].label;
     let placeholder = fields[index].placeholder;
     let detail = fields[index].detail.clone();
@@ -214,8 +210,6 @@ fn render_field(
         Span::styled(if fields[index].changed { " •" } else { "" }, theme::key()),
     ]);
 
-    // The body's label sits on its own row with the text beneath it;
-    // everything else shares one row with its label.
     if card.body == Some(index) {
         frame.render_widget(Paragraph::new(heading), Rect { height: 1, ..area });
         let body = Rect {
@@ -270,12 +264,9 @@ fn render_field(
         }
     }
 
-    // A field that points at something else shows what: the check the user
-    // actually wants is "did I pick the right issue?".
     if let Some(detail) = detail {
         let text = fields[index].text().chars().count() as u16;
-        // Two columns of gap after the value — and after the `‹ ` and ` ›` a
-        // choice is drawn between, which are part of the value on screen.
+        // Two columns of gap, plus the `‹ ` and ` ›` around a choice (ADR-0067).
         let used = match &fields[index].value {
             Value::Choice(_) => text + 6,
             _ => text + 2,
@@ -402,8 +393,7 @@ fn card_area(area: Rect, wanted_height: u16) -> Rect {
 
 /// Draw a list over the card.
 pub fn render_picker(frame: &mut Frame, card: Rect, picker: &mut Picker) {
-    // Sit above the footer rather than across it: the key hints are what tell
-    // the user how to get out of the list they just opened.
+    // Leave the footer visible: its hints say how to close the list (ADR-0067).
     let over = Rect {
         height: card.height.saturating_sub(3).max(3),
         ..card
@@ -438,8 +428,6 @@ pub fn render_picker(frame: &mut Frame, card: Rect, picker: &mut Picker) {
         return;
     }
 
-    // The filter is the top row and always has the cursor: typing is the
-    // primary way to drive a list.
     let (text, col) = picker
         .filter()
         .line_view(inner.width.saturating_sub(2) as usize);
@@ -472,10 +460,7 @@ pub fn render_picker(frame: &mut Frame, card: Rect, picker: &mut Picker) {
         );
         return;
     }
-    // The label column is as wide as the widest label the filter left, so a
-    // long value — an issue key, a timestamp — cannot run into its own detail.
-    // Measured across every match rather than the visible ones, or the column
-    // would shift under the cursor while scrolling.
+    // Measured over every match, or the column shifts while scrolling (ADR-0068).
     let label_width = picker.label_width().clamp(MIN_LABEL, MAX_LABEL);
 
     for (offset, (item, selected)) in picker.visible(list.height as usize).iter().enumerate() {
@@ -638,7 +623,6 @@ mod tests {
         assert_eq!(rows[1], (1, 2, 1), "a gap pushes the second field down");
         assert_eq!(rows[2], (2, 3, 5), "the body is its label plus its height");
         assert_eq!(total, 8);
-        // The card asks for the fields, the gap, the body label, footer, border.
         assert_eq!(needed_height(&fields, &card), 6 + 1 + 1 + FOOTER + BORDER);
     }
 }

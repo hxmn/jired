@@ -41,8 +41,6 @@ impl PushReport {
             if let Some(e) = &r.error {
                 lines.push(format!("   {} {e}", style::out(RED, "error:")));
             }
-            // The hint is the actionable half of a failure; the report used to
-            // keep only the message and throw this away.
             if let Some(h) = &r.hint {
                 lines.push(format!("   {} {h}", style::out(DIM, "hint:")));
             }
@@ -127,7 +125,6 @@ impl PushReport {
             return;
         }
 
-        // A count is the one thing a partial failure has to say plainly.
         let failed = self.results.iter().filter(|r| !r.ok).count();
         let total = self.results.len();
         if total > 0 {

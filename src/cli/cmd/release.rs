@@ -154,17 +154,12 @@ pub fn run(g: &GlobalArgs, cmd: &ReleaseCmd, out: Out) -> Result<ExitCode> {
     }
 }
 
-// ---- releases ------------------------------------------------------------
-
 pub fn run_list(g: &GlobalArgs, args: &ReleasesArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     let client = api_client(&mut ctx)?;
     let project = project(&mut ctx)?;
     let versions = listing(&ctx, client.as_ref(), &project, out)?;
 
-    // Released ones are hidden the way `sprints` hides closed sprints: a
-    // project that ships every fortnight has more history than plans, and the
-    // plans are what the list is opened for.
     let shown: Vec<&Version> = versions
         .iter()
         .filter(|v| args.all || (!v.released && !v.archived))
@@ -225,8 +220,6 @@ fn version_row(v: &Version, width: usize) -> String {
     .to_string()
 }
 
-// ---- create --------------------------------------------------------------
-
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let name = checked_name(&args.name)?;
     let start = checked_day(args.start.as_deref(), "--start")?;
@@ -239,9 +232,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let project = project(&mut ctx)?;
     let existing = listing(&ctx, client.as_ref(), &project, out)?;
 
-    // Jira refuses a second version of one name in a project, and says so in a
-    // 400; saying it here names the one already there, which is usually the
-    // version that was wanted.
     if let Some(there) = existing.iter().find(|v| v.name.eq_ignore_ascii_case(&name)) {
         return Err(JiredError::usage(format!(
             "{project} already has a version called `{}`",
@@ -256,9 +246,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
         )));
     }
 
-    // Any version the project already has carries its id, which saves asking
-    // for the project; the first version of a project has nobody to ask but
-    // the project itself.
     let project_id = match existing.iter().find_map(|v| v.project_id.clone()) {
         Some(id) => id,
         None => crate::api::block_on(client.project(&project))?.id,
@@ -278,8 +265,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
 
     if args.dry_run {
         say_request(&request, out)?;
-        // Named, not staged: the version does not exist, so there is nothing
-        // for `fix_versions:` to name yet.
         for issue in &args.issues {
             out.say(format!(
                 "would add it to the fix versions of {}",
@@ -304,9 +289,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     out.say(version_row(&version, version.name.len()));
     out.say(format!("created in {project}"));
 
-    // Making a version is almost always followed by putting issues in it, and
-    // those are file edits: they stage, and go out with the next push or
-    // straight away with --push.
     let target = version.name.clone();
     let staged = stage::stage(&mut ctx, &args.issues, out, move |doc| {
         Ok(add_version(&mut doc.frontmatter.fix_versions, &target))
@@ -359,8 +341,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     Ok(exit)
 }
 
-// ---- edit, archive -------------------------------------------------------
-
 fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let update = VersionUpdate {
         name: match args.name.as_deref().map(str::trim) {
@@ -370,15 +350,12 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
             }
             other => other.map(str::to_string),
         },
-        // `--description ''` is how a description comes back off, so it is
-        // sent as given rather than filtered for emptiness.
+        // Kept when empty: `--description ''` clears it (ADR-0055).
         description: args.description.clone(),
         start: checked_day(args.start.as_deref(), "--start")?,
         release: checked_day(args.release_date.as_deref(), "--release-date")?,
         ..Default::default()
     };
-    // Checked before anything is opened: no flags is a mistake about the
-    // command, and a listing fetched to find that out is a wasted trip.
     if update.is_empty() {
         return Err(JiredError::missing_value("nothing to change").with_hint(
             "pass --name, --description, --start or --release-date — \
@@ -420,9 +397,7 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
         out,
     );
     if renamed && !args.dry_run && exit.is_ok() {
-        // Issue files spell a version by name, and renaming it does not touch
-        // the issues, so an ordinary fetch — which asks for what changed — does
-        // not see it either.
+        // A rename does not touch the issues, so a plain fetch misses it (SPEC-0015).
         out.hint(
             "run `jired fetch --full`, then `jired pull`, to bring `fix_versions:` \
              in the issue files up to the new name",
@@ -501,8 +476,6 @@ fn send(
     Ok(ExitCode::Success)
 }
 
-// ---- ship ----------------------------------------------------------------
-
 fn ship(g: &GlobalArgs, args: &ShipArgs, out: Out) -> Result<ExitCode> {
     let date = checked_day(args.date.as_deref(), "--date")?;
 
@@ -527,8 +500,6 @@ fn ship(g: &GlobalArgs, args: &ShipArgs, out: Out) -> Result<ExitCode> {
         .map(|wanted| carry_target(&project, &versions, wanted, &version))
         .transpose()?;
 
-    // Read off the working copy, not the snapshot: these are the files a
-    // carry-over edits, so the set that moves is the set that is listed.
     let unfinished = unfinished_where(&mut ctx, |fm| {
         fm.fix_versions
             .iter()
@@ -536,9 +507,6 @@ fn ship(g: &GlobalArgs, args: &ShipArgs, out: Out) -> Result<ExitCode> {
     })?;
     let keys: Vec<String> = unfinished.iter().map(|i| i.key.clone()).collect();
 
-    // The day it went out: the one given, else the one it was planned for, else
-    // today — which is what Jira's own release dialog offers. Only sent when
-    // it differs from what the version already holds.
     let release_date = date.or(version.release_date).unwrap_or_else(today);
     let update = VersionUpdate {
         released: Some(true),
@@ -546,9 +514,6 @@ fn ship(g: &GlobalArgs, args: &ShipArgs, out: Out) -> Result<ExitCode> {
         ..Default::default()
     };
     let request = update_request(client.as_ref(), &version, &update);
-    // Said before anything moves or is released, in both paths: which issues a
-    // release ships unfinished is the thing worth reading, and reading it
-    // afterwards is reading it too late.
     report_unfinished(&unfinished, carry_to.as_ref(), out);
 
     let doc = |released: bool,
@@ -582,9 +547,7 @@ fn ship(g: &GlobalArgs, args: &ShipArgs, out: Out) -> Result<ExitCode> {
         return Ok(ExitCode::Success);
     }
 
-    // Moved first, and the release abandoned if the move fails: the issues
-    // are what the release is about, and a version that shipped with work
-    // still pointing at it is the state this flag exists to prevent.
+    // Move first: a failed move must leave the version unreleased (ADR-0055).
     let mut moved: Vec<Staged> = Vec::new();
     let mut pushed = None;
     if let (Some(target), false) = (&carry_to, keys.is_empty()) {
@@ -648,8 +611,6 @@ fn report_unfinished(unfinished: &[Incomplete], moved_to: Option<&Version>, out:
     }
 }
 
-// ---- shared --------------------------------------------------------------
-
 /// The project these commands act on: `--project`, else the workspace's.
 fn project(ctx: &mut Context) -> Result<String> {
     let project: Option<String> = ctx.resolver.resolve_quiet("workspace.project")?;
@@ -685,9 +646,6 @@ fn remember(ctx: &Context, project: &str, version: &Version, out: Out) {
     let saved = crate::store::state::StateStore::open(&ctx.workspace)
         .and_then(|state| state.save_versions(project, std::slice::from_ref(version)));
     if let Err(e) = saved {
-        // The server has the change either way, so this is a stale cache and
-        // not a failed command; saying which is the difference between running
-        // `fetch` and running the whole thing again.
         out.warn(format!(
             "{}: the change went through, but the local version cache could not be \
              updated ({e}) — run `jired fetch` to refresh it",
@@ -753,17 +711,14 @@ mod tests {
         assert!(!add_version(&mut list, "0.5.0"));
         assert_eq!(list, ["0.4.0", "0.5.0"]);
 
-        // A fix that also went into a maintenance line keeps that line.
         let mut list = vec!["0.3.2".to_string(), "0.4.0".to_string()];
         assert!(move_version(&mut list, "0.4.0", "0.5.0"));
         assert_eq!(list, ["0.3.2", "0.5.0"]);
 
-        // Already in the target: the released one goes and nothing doubles.
         let mut list = vec!["0.4.0".to_string(), "0.5.0".to_string()];
         assert!(move_version(&mut list, "0.4.0", "0.5.0"));
         assert_eq!(list, ["0.5.0"]);
 
-        // Not in the version at all is not a change.
         let mut list = vec!["0.3.2".to_string()];
         assert!(!move_version(&mut list, "0.4.0", "0.5.0"));
     }
@@ -780,14 +735,12 @@ mod tests {
 
         let err = pick("TSK", &versions, "0.9.0").unwrap_err();
         assert_eq!(err.exit_code().as_i32(), 2);
-        // Only what could still be planned into is offered.
         assert_eq!(err.hint.as_deref(), Some("one of: 0.5.0 (11)"));
     }
 
     #[test]
     fn a_version_due_before_it_starts_is_refused() {
         assert!(check_order(d("2026-10-15"), d("2026-10-29")).is_ok());
-        // One day long is a real release: the dates are days, not instants.
         assert!(check_order(d("2026-10-15"), d("2026-10-15")).is_ok());
         assert!(check_order(d("2026-10-29"), d("2026-10-15")).is_err());
         assert!(check_order(None, d("2026-10-15")).is_ok());

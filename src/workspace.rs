@@ -1,6 +1,6 @@
 //! Workspace layout, the run lock, and `.gitignore` upkeep [M1.4].
 //!
-//! All machine state lives in `.jired/` at the workspace root (decision D1):
+//! All machine state lives in `.jired/` at the workspace root (ADR-0001):
 //! one gitignore entry, one 0700 boundary, and nothing scattered among the
 //! user's issue files.
 
@@ -179,12 +179,7 @@ impl WorkspaceLock {
             .open(path)?;
 
         if let Err(reason) = file.try_lock() {
-            // The holder records its pid; a dead pid means a crashed run, and
-            // the OS has already released the advisory lock for us, so a stale
-            // lock *file* never blocks anyone.
-            // The pid and start time go in the *message*: they used to be
-            // details only, which the human renderer never prints, so the hint
-            // told people to go and check something they could not see.
+            // In the message, because the human renderer never prints details (ADR-0063).
             let holder = read_holder(path);
             let who = match &holder {
                 Some((pid, since)) if since.is_empty() => format!(" (pid {pid})"),
@@ -194,10 +189,7 @@ impl WorkspaceLock {
             let mut err = JiredError::locked(format!(
                 "another jired process{who} is using this workspace"
             ))
-            // Not "delete the lock file": the OS releases an advisory lock when
-            // its holder dies, so being blocked means that process is genuinely
-            // still running, and deleting the file would only lose the record of
-            // who holds it.
+            // Not "delete the lock file": the OS frees a dead holder's lock (SPEC-0018).
             .with_hint("wait for it to finish — the lock is released automatically")
             .with_detail("reason", reason.to_string());
             if let Some((pid, since)) = holder {
@@ -335,8 +327,7 @@ fn write_replacing(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Res
         let _ = fs::remove_file(&temp);
         return written;
     }
-    // The rename is durable only once the directory entry is; a directory
-    // that cannot be opened for this (Windows) has nothing to sync.
+    // A rename is durable only once its directory is synced (SPEC-0018).
     if let Ok(d) = File::open(dir) {
         let _ = d.sync_all();
     }
@@ -389,7 +380,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.md");
         fs::write(&path, "kept").unwrap();
-        // A directory where the file is cannot be renamed over.
         let blocked = dir.path().join("sub");
         fs::create_dir(&blocked).unwrap();
         fs::write(blocked.join("x"), "x").unwrap();
@@ -442,8 +432,7 @@ mod tests {
         let _held = ws.lock().unwrap();
         let err = ws.lock().unwrap_err();
         assert_eq!(err.exit_code().as_i32(), 8);
-        // Windows does not let another handle read a file locked this way,
-        // so there the holder's pid cannot be told.
+        // Windows blocks reading a locked file, so no pid there (SPEC-0018).
         #[cfg(not(windows))]
         assert_eq!(err.details["pid"], std::process::id());
     }
@@ -475,7 +464,6 @@ mod tests {
 
     #[test]
     fn stale_lock_file_from_a_dead_process_is_reusable() {
-        // A crashed run leaves the file behind but not the advisory lock.
         let dir = tempfile::tempdir().unwrap();
         let ws = Workspace::at(dir.path());
         ws.create().unwrap();

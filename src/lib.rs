@@ -1,6 +1,6 @@
 //! jired — offline-first Jira issues as Markdown files.
 //!
-//! Module map (see `docs/plan/architecture.md`):
+//! Module map (see `docs/architecture.md`):
 //!
 //! | module | role |
 //! |---|---|

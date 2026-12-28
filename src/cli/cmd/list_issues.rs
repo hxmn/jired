@@ -123,20 +123,13 @@ pub fn run(g: &GlobalArgs, args: &ListArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     let engine = Engine::open(&mut ctx)?;
 
-    // Only built when asked for: `--category` is the one filter the files
-    // cannot answer alone, because the bucket behind a status name is the
-    // server's classification, not anything the frontmatter carries.
     let categories = match args.category {
         Some(_) => status_categories(&engine.state.issues()?),
         None => std::collections::BTreeMap::new(),
     };
 
     let mut matched: Vec<Match> = Vec::new();
-    // Sorted by key, because `scan` returns a map keyed by it — a listing that
-    // reshuffles between runs cannot be diffed against the last one.
     for (key, file) in engine.projector.scan()? {
-        // A file that will not parse is not a match and not a reason to fail:
-        // `doctor` and `diff` are where a broken file gets reported.
         let Ok(doc) = engine.projector.read(&file.relative) else {
             continue;
         };
@@ -164,8 +157,6 @@ pub fn run(g: &GlobalArgs, args: &ListArgs, out: Out) -> Result<ExitCode> {
     }
 
     if args.keys {
-        // Nothing but the keys, so the output is an argument list: no heading,
-        // no count, no colour — `jired list --keys | xargs jired label add x`.
         for m in &matched {
             out.say(&m.key);
         }
@@ -174,8 +165,7 @@ pub fn run(g: &GlobalArgs, args: &ListArgs, out: Out) -> Result<ExitCode> {
         for line in rows(&matched, &args.columns, tabs) {
             out.say(line);
         }
-        // The note that nothing matched is for a person, and a person is at a
-        // terminal — into a pipe it would be a row `cut` cannot tell from data.
+        // In a pipe this line would read as a data row (ADR-0056).
         if matched.is_empty() && !tabs {
             out.say("no issue in this workspace matches");
         }
@@ -222,16 +212,12 @@ fn cell(m: &Match, column: Column) -> String {
         Column::Key => m.key.clone(),
         Column::Type => m.issue_type.clone(),
         Column::Status => m.status.clone(),
-        // The name, out of the file's `@[Name](id)`: this is the column a
-        // person reads, and `--json` still carries the id for addressing them.
         Column::Assignee => m
             .assignee
             .as_deref()
             .map(crate::doc::frontmatter::display_name)
             .unwrap_or_default(),
         Column::Summary => m.summary.clone(),
-        // Where it is now, which is the last of the ones it has been in: a cell
-        // wide enough for a whole history is a cell nobody can read across.
         Column::Sprint => m.sprint.last().cloned().unwrap_or_default(),
         Column::Labels => m.labels.join(","),
         Column::Parent => m.parent.clone().unwrap_or_default(),
@@ -258,8 +244,7 @@ fn rows(matched: &[Match], columns: &[Column], tabs: bool) -> Vec<String> {
 /// Shared with `search --columns`, so the two listings — one of the working
 /// copy, one of the server — read and pipe the same way.
 pub(crate) fn layout(cells: Vec<Vec<String>>, keyed: &[bool], tabs: bool) -> Vec<String> {
-    // A tab or a newline inside a summary would forge a column boundary in the
-    // output, which is worse than losing it.
+    // A tab or newline inside a cell would forge a column (ADR-0056).
     let cells: Vec<Vec<String>> = cells
         .into_iter()
         .map(|row| {
@@ -272,8 +257,7 @@ pub(crate) fn layout(cells: Vec<Vec<String>>, keyed: &[bool], tabs: bool) -> Vec
     if tabs {
         return cells.iter().map(|row| row.join("\t")).collect();
     }
-    // Measured in characters rather than bytes: a Cyrillic summary is half as
-    // many characters as it is bytes, and a byte width would over-pad it.
+    // Count characters, not bytes: names may be Cyrillic (ADR-0056).
     let widths: Vec<usize> = (0..width)
         .map(|i| {
             cells
@@ -289,9 +273,7 @@ pub(crate) fn layout(cells: Vec<Vec<String>>, keyed: &[bool], tabs: bool) -> Vec
             let mut line = String::new();
             for (i, value) in row.iter().enumerate() {
                 let last = i + 1 == row.len();
-                // Padded before painting, like the default listing: an escape
-                // counts towards a format width and would knock the following
-                // columns out of line. The last column is not padded at all.
+                // Pad before painting: escape codes count towards the width (ADR-0056).
                 let text = match last {
                     true => value.clone(),
                     false => format!("{value:<width$}", width = widths[i]),
@@ -304,8 +286,6 @@ pub(crate) fn layout(cells: Vec<Vec<String>>, keyed: &[bool], tabs: bool) -> Vec
                     line.push(' ');
                 }
             }
-            // An empty trailing cell leaves the separator behind it, and a line
-            // ending in spaces is invisible until something copies it back out.
             line.trim_end().to_string()
         })
         .collect()
@@ -377,8 +357,6 @@ fn matches(fm: &Frontmatter, args: &ListArgs, category: Option<&str>) -> bool {
         return false;
     }
     if let Some(wanted) = &args.category {
-        // A status jired has never seen on a snapshot has no known category,
-        // and claiming it for any bucket would be a guess.
         if category != Some(wanted.as_str()) {
             return false;
         }
@@ -389,8 +367,6 @@ fn matches(fm: &Frontmatter, args: &ListArgs, category: Option<&str>) -> bool {
         }
     }
     if let Some(sprint) = &args.sprint {
-        // The sprint it is *in* is the last entry; the earlier ones are where
-        // it has been, and matching those would answer a different question.
         match fm.sprint.last() {
             Some(current) => {
                 if !same(current, sprint) {
@@ -401,8 +377,6 @@ fn matches(fm: &Frontmatter, args: &ListArgs, category: Option<&str>) -> bool {
         }
     }
     if let Some(user) = &args.assignee {
-        // The file spells an assignee `@[Ilya A](5b10a2ilya)`, so a substring
-        // matches either half — the name a person reads or the id a script has.
         match &fm.assignee {
             Some(mention) => {
                 if !contains(mention, user) {
@@ -520,7 +494,6 @@ mod tests {
         let mut a = args();
         a.sprint = Some("TSK Спринт 6".into());
         assert!(matches(&issue(), &a, None));
-        // It has been in 5; it is not in 5.
         a.sprint = Some("TSK Спринт 5".into());
         assert!(!matches(&issue(), &a, None));
     }
@@ -576,8 +549,6 @@ mod tests {
         let columns = [Column::Key, Column::Type, Column::Assignee];
         let lines = rows(&found(), &columns, true);
         assert_eq!(lines[0], "TSK-1\tTask\tMaria Nilsson");
-        // An issue with nothing there keeps its cell: a row of a fixed width is
-        // what makes the field after it addressable by number.
         assert_eq!(lines[1], "TSK-102\tSub-task\t");
     }
 

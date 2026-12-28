@@ -17,7 +17,7 @@ pub struct TerminalPrompter;
 
 impl Prompter for TerminalPrompter {
     fn prompt(&mut self, key: &str, doc: &str, secret: bool) -> Result<Option<String>> {
-        // Prompts go to stderr so `--json` stdout is never polluted.
+        // On stderr, so prompts never mix into `--json` stdout (ADR-0056).
         let mut err = std::io::stderr();
         writeln!(err, "{doc}")?;
         write!(err, "{key}: ")?;
@@ -108,8 +108,6 @@ const CYAN: &str = "\x1b[36m";
 
 impl Ui {
     pub fn new(interactive: bool, decorate: bool) -> Self {
-        // Colour is a per-stream decision made once at startup; this asks the
-        // same authority the reports do, so `--color` governs the wizard too.
         let color = decorate && crate::style::stderr_color();
         Self {
             interactive,
@@ -249,8 +247,6 @@ impl Ui {
         let mut buf = String::new();
         let read = std::io::stdin().lock().read_line(&mut buf)?;
         if read == 0 {
-            // stdin closed mid-wizard: nothing is going to arrive, so say so
-            // instead of spinning on empty reads.
             return Err(JiredError::missing_value(format!(
                 "input ended while asking for {label}"
             )));

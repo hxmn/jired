@@ -8,17 +8,13 @@ use crate::rules::sprint::pick_board;
 use crate::style::{self, CYAN, DIM};
 use clap::Args;
 
-// These three always query the server: there is no cached list to fall back on,
-// so the `--refresh` flag they used to carry meant nothing and is gone.
-
 #[derive(Args, Debug, Clone, Default)]
 pub struct ProjectsArgs {}
 
 #[derive(Args, Debug, Clone, Default)]
 pub struct BoardsArgs {
     /// Only boards for this project (defaults to the workspace project)
-    // Not `project`: that id is the global `--project`, which this would
-    // replace, leaving `boards --project` refused.
+    // The id `project` would replace the global --project (SPEC-0016).
     #[arg(long = "for-project", id = "for_project", value_name = "KEY")]
     pub project: Option<String>,
 }
@@ -41,8 +37,7 @@ pub fn run_projects(g: &GlobalArgs, _args: &ProjectsArgs, out: Out) -> Result<Ex
     }
     let width = column(projects.iter().map(|p| p.key.len()), 12);
     for p in &projects {
-        // Padded before painting: escape codes count towards a format width
-        // and would knock every following column out of line.
+        // Pad before painting: escape codes count towards the width (ADR-0056).
         out.say(format!(
             "{} {}",
             style::out(CYAN, format!("{:<width$}", p.key)),
@@ -72,19 +67,12 @@ pub fn run_boards(g: &GlobalArgs, args: &BoardsArgs, out: Out) -> Result<ExitCod
             None => "no boards visible to this account".to_string(),
         });
     }
-    // Data Center leaves the project out of the board listing, which makes a
-    // board impossible to place from `--json` alone. It is in the board's own
-    // configuration, so the ones that arrived unlabelled are asked directly —
-    // a request each, and only for this command, which exists to be read.
-    // Best-effort: a board that will not say stays null rather than failing a
-    // listing that is otherwise correct.
+    // Data Center leaves the project out of the board listing (SPEC-0015).
     for b in boards.iter_mut().filter(|b| b.project_key.is_none()) {
         if let Ok(key) = crate::api::block_on(client.board_project(&b.id)) {
             b.project_key = key;
         }
     }
-    // The project is what tells two similarly named boards apart, so it gets a
-    // column of its own — and none at all when nothing knows it.
     let key_width = boards
         .iter()
         .filter_map(|b| b.project_key.as_ref().map(|k| k.len()))
@@ -141,10 +129,6 @@ fn sprint_ids(sprints: &[crate::api::Sprint]) -> Vec<&str> {
 pub fn run_sprints(g: &GlobalArgs, args: &SprintsArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     let client = ctx.client()?;
-    // An id is what the sprint endpoint takes and may name a board outside this
-    // project, so it goes straight through. Anything else — a name, or nothing
-    // at all — only means something against the project's own boards, and that
-    // is what costs the extra request.
     let (sprints, source) = match &args.board {
         Some(b) if b.chars().all(|c| c.is_ascii_digit()) && !b.is_empty() => (
             crate::api::block_on(client.sprints(b))?,
@@ -158,10 +142,6 @@ pub fn run_sprints(g: &GlobalArgs, args: &SprintsArgs, out: Out) -> Result<ExitC
                     crate::api::block_on(client.sprints(&board.id))?,
                     format!("board {}", board.id),
                 ),
-                // Several boards and none named. Boards over one project's
-                // backlog often share a sprint pool, and then every answer to
-                // "which board?" is the same answer: ask them, and only insist
-                // on the flag when it would actually change what comes back.
                 Err(e) if wanted.is_none() => match shared_sprints(client.as_ref(), &boards) {
                     Some(sprints) => (
                         sprints,

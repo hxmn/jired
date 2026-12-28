@@ -14,8 +14,6 @@ use chrono::{DateTime, Utc};
 pub fn ago(now: DateTime<Utc>, when: DateTime<Utc>) -> String {
     let minutes = (now - when).num_minutes();
     match minutes {
-        // A start time in the future is a mistake worth naming rather than
-        // describing as "in -3 hours".
         m if m < -1 => "in the future".to_string(),
         m if m < 5 => "just now".to_string(),
         m if m < 60 => format!("{m} minutes ago"),

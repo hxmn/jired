@@ -89,8 +89,7 @@ impl TextInput {
         let rows = self.rows();
         for (i, row) in rows.iter().enumerate() {
             let last = i + 1 == rows.len();
-            // A caret sitting exactly on a soft wrap belongs to the start of
-            // the next row — that is where the next character will appear.
+            // A caret on a soft wrap belongs to the start of the next row (ADR-0067).
             if self.cursor < row.end || (self.cursor == row.end && (row.hard || last)) {
                 return (i, self.value[row.start..self.cursor].width());
             }
@@ -103,8 +102,7 @@ impl TextInput {
     pub fn line_view(&self, width: usize) -> (&str, usize) {
         let width = width.max(1);
         let before = self.value[..self.cursor].width();
-        // Keep one cell for the caret itself, so typing at the end of a full
-        // field still shows where the next character goes.
+        // One cell is kept for the caret at the end of a full field (ADR-0067).
         let skip = before.saturating_sub(width.saturating_sub(1));
         let mut start = 0;
         let mut skipped = 0;
@@ -283,8 +281,7 @@ fn wrap(value: &str, width: usize) -> Vec<Row> {
     let width = width.max(1);
     let mut rows = Vec::new();
     let mut line_start = 0;
-    // `split_inclusive` would keep the newline inside the row; ranges here
-    // exclude it so a caret before and after a break are distinguishable.
+    // Rows exclude the newline, so a caret before and after it differ (ADR-0067).
     for line in value.split('\n') {
         let line_end = line_start + line.len();
         let mut start = line_start;
@@ -353,8 +350,6 @@ mod tests {
 
     #[test]
     fn editing_moves_by_grapheme_not_by_byte() {
-        // A family emoji is several code points; one backspace must remove all
-        // of it rather than leaving a fragment behind.
         let mut input = TextInput::line("ok 👨‍👩‍👧");
         input.handle(key(KeyCode::Backspace));
         assert_eq!(input.value(), "ok ");
@@ -388,7 +383,6 @@ mod tests {
         assert!(!input.handle(key(KeyCode::Tab)));
         assert_eq!(input.value(), "x");
 
-        // A body does claim enter: that is how a paragraph gets a second line.
         let mut body = TextInput::body("x");
         assert!(body.handle(key(KeyCode::Enter)));
         assert_eq!(body.value(), "x\n");
@@ -405,11 +399,9 @@ mod tests {
         assert!(!rows[0].hard, "the first row wrapped rather than ended");
         assert!(rows[1].hard);
 
-        // A word longer than the row has to be cut somewhere.
         let long = wrap("supercalifragilistic", 8);
         assert_eq!(long.len(), 3);
 
-        // An empty logical line is still a row, or the caret has nowhere to sit.
         let blank = wrap("a\n\nb", 10);
         assert_eq!(blank.len(), 3);
         assert_eq!(blank[1].start, blank[1].end);
@@ -419,7 +411,6 @@ mod tests {
     fn the_caret_lands_on_the_row_the_next_character_would() {
         let mut body = TextInput::body("the quick brown fox");
         body.set_width(10);
-        // End of the value: last row, after "fox".
         assert_eq!(body.cursor_at(), (1, 9));
 
         body.set_value("ab\ncd");
@@ -428,7 +419,6 @@ mod tests {
         body.move_up();
         assert_eq!(body.cursor_at(), (0, 0));
         body.move_end();
-        // A hard break keeps the caret at the end of its own row.
         assert_eq!(body.cursor_at(), (0, 2));
     }
 
@@ -461,7 +451,6 @@ mod tests {
     #[test]
     fn wide_characters_are_measured_in_cells() {
         let input = TextInput::line("日本語");
-        // Three characters, six cells.
         assert_eq!(input.line_view(10).1, 6);
     }
 }

@@ -100,11 +100,8 @@ pub fn run(g: &GlobalArgs, args: &AttachArgs, out: Out) -> Result<ExitCode> {
     std::fs::create_dir_all(&dir)?;
 
     let mut staged = Vec::new();
-    // What each name held before, for a dry run to put back.
     let mut replaced: Vec<(String, Option<Vec<u8>>)> = Vec::new();
     for source in &args.files {
-        // Read through the size check first: copying a file the server will
-        // reject just leaves rubbish in the folder.
         let bytes = attachments::check_upload_size(source, max_upload)?;
         let name = source
             .file_name()
@@ -122,8 +119,7 @@ pub fn run(g: &GlobalArgs, args: &AttachArgs, out: Out) -> Result<ExitCode> {
     let pushed = if args.push || args.dry_run {
         let report =
             crate::cli::cmd::edit::push_one(&mut ctx, &key, args.dry_run, args.notify.no_notify);
-        // The copies existed only for the dry run to plan the uploads from;
-        // left in the folder, the next plain `push` uploaded them.
+        // The copies must not outlive the dry run, or the next push uploads them (ADR-0053).
         if args.dry_run {
             for (name, previous) in replaced.iter().rev() {
                 let path = dir.join(name);
@@ -217,9 +213,6 @@ fn list(g: &GlobalArgs, args: &AttachmentsListArgs, out: Out) -> Result<ExitCode
         for a in engine.state.attachments(&row.key)? {
             let path = dir.join(&a.filename);
             let present = path.is_file();
-            // Three answers, not two: in an attachless workspace there is no
-            // stub, and calling the absence one told the reader to look for a
-            // file that was never written.
             let held = if present {
                 "downloaded"
             } else if attachments::stub_path(&dir, &a.filename).is_file() {
@@ -277,9 +270,6 @@ fn pull(g: &GlobalArgs, args: &AttachmentsPullArgs, out: Out) -> Result<ExitCode
                 .with_hint("jired attachments pull PROJ-142 --name trace.har"),
         );
     }
-    // A workspace that asked to hold no content should not be filled by a
-    // bare command that used to mean "everything": the whole workspace has to
-    // be asked for in so many words.
     if args.issues.is_empty() && !args.all && mode == attachments::Mode::Attachless {
         return Err(JiredError::usage(
             "this workspace is attachless: name the issues to download for, or pass --all",
@@ -295,8 +285,6 @@ fn pull(g: &GlobalArgs, args: &AttachmentsPullArgs, out: Out) -> Result<ExitCode
 
     let engine = Engine::open(&mut ctx)?;
     let files = engine.projector.scan()?;
-    // A key the workspace does not have has always downloaded nothing, and
-    // still does; `--name` is new, and a typo there is answered.
     let wanted = if args.names.is_empty() {
         args.issues
             .iter()
@@ -305,9 +293,7 @@ fn pull(g: &GlobalArgs, args: &AttachmentsPullArgs, out: Out) -> Result<ExitCode
     } else {
         wanted_keys(&args.issues, &files)?
     };
-    // No ceiling by default. `attachments.auto_download_max` governs what a
-    // *pull* grabs eagerly; asking for attachments by name is an explicit
-    // request, and silently skipping the big ones is the opposite of the answer.
+    // No auto_download_max: that limit is only for a pull's eager downloads (ADR-0059).
     let max = args.max_size.unwrap_or(u64::MAX);
     let root = engine.projector.root().to_path_buf();
 
@@ -387,13 +373,9 @@ fn pull(g: &GlobalArgs, args: &AttachmentsPullArgs, out: Out) -> Result<ExitCode
     }
 
     let mut downloaded = Vec::new();
-    // Only now, and only with something to fetch: a run with nothing missing
-    // needs no server at all.
     if !plan.is_empty() {
         let client = engine.client(&mut ctx)?;
         for w in &plan {
-            // The folder is made by the download that fills it, so a failure
-            // leaves no empty one behind.
             attachments::download_one(
                 &engine.state,
                 client.as_ref(),
@@ -401,7 +383,6 @@ fn pull(g: &GlobalArgs, args: &AttachmentsPullArgs, out: Out) -> Result<ExitCode
                 &w.attachment,
                 &w.dir,
             )?;
-            // The stub has served its purpose once the content is there.
             let _ = std::fs::remove_file(attachments::stub_path(&w.dir, &w.attachment.filename));
             out.say(format!("{:<14} {}", w.key, w.attachment.filename));
             downloaded.push(row_of(w));
@@ -519,8 +500,6 @@ fn prune(g: &GlobalArgs, args: &AttachmentsPruneArgs, out: Out) -> Result<ExitCo
                 continue;
             }
             let Some(a) = live.iter().find(|a| a.filename == name) else {
-                // Not staged and not live: jired's own copy of an attachment
-                // the server dropped, which the next pull removes.
                 if tombstones.iter().any(|t| t.filename == name) {
                     keep("deleted in Jira");
                 } else {
@@ -528,8 +507,7 @@ fn prune(g: &GlobalArgs, args: &AttachmentsPruneArgs, out: Out) -> Result<ExitCo
                 }
                 continue;
             };
-            // Removed only on a hash match with what jired fetched or sent:
-            // the size alone cannot tell an edit that kept the length.
+            // Compare hashes, not sizes: an edit can keep the length (ADR-0059).
             let Some(expected) = hashes.get(&a.id) else {
                 unverified += 1;
                 keep("unverified");
@@ -559,7 +537,6 @@ fn prune(g: &GlobalArgs, args: &AttachmentsPruneArgs, out: Out) -> Result<ExitCo
             })
         })
         .collect();
-    // Listed before the question, so what is agreed to is on screen.
     for f in &freed {
         out.say(format!(
             "  remove  {:<14} {:<28} {:>10}",
@@ -614,9 +591,8 @@ fn prune(g: &GlobalArgs, args: &AttachmentsPruneArgs, out: Out) -> Result<ExitCo
     for f in &freed {
         std::fs::remove_file(&f.path).map_err(crate::error::io_ctx("remove", &f.path))?;
         match mode {
-            // The folder goes on telling the truth about what the issue has.
             attachments::Mode::Lazy => attachments::write_stub(&f.dir, &f.attachment)?,
-            // Fails, as it should, while anything else is left in it.
+            // Only an empty folder goes: remove_dir fails while anything is left (ADR-0059).
             attachments::Mode::Attachless => {
                 let _ = std::fs::remove_dir(&f.dir);
             }

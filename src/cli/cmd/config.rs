@@ -108,8 +108,6 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
             check_key(&a.key)?;
             match ctx.resolver.get(&a.key)? {
                 Some((v, src)) if !keys::is_secret(&a.key) => {
-                    // Bare value for scripts that just want it; in JSON mode
-                    // stdout is reserved for the one result document.
                     out.say(&v);
                     out.emit(
                         "config",
@@ -117,7 +115,6 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
                     );
                 }
                 Some((_, src)) => {
-                    // A secret's presence is reportable; its value is not.
                     out.say("<set>");
                     out.emit(
                         "config",
@@ -133,8 +130,6 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
         }
         ConfigCmd::Set(a) => {
             check_key(&a.key)?;
-            // Settings with a fixed vocabulary are checked here, where the typo
-            // is still on screen, rather than at the next command that reads them.
             let value = keys::canonicalize(&a.key, &a.value)?;
             let ctx = Context::open_optional(g, out)?;
             let (mut file, path) = target_file(&ctx, a.global)?;
@@ -144,9 +139,6 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
             if a.key == "creds.storage" {
                 out.hint("run \"jired doctor\" to move the stored credential there");
             }
-            // The setting changes what the next pull does, not what is already
-            // on disk; what is there is the user's to keep or free, so it is
-            // counted and the two commands that deal with it are named.
             if a.key == "attachments.mode" && ctx.workspace.is_initialized() {
                 let held = crate::sync::attachments::Held::survey(ctx.workspace.root());
                 if value == "attachless" && held.stubs + held.files > 0 {
@@ -188,8 +180,7 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
             );
         }
         ConfigCmd::Path(a) => {
-            // Lenient: a file that does not parse is what this is asked
-            // about, and refusing to say where it is locked people out.
+            // Lenient: a config that does not parse must still be found (ADR-0058).
             let ctx = Context::open_optional_lenient(g, out)?;
             let path = target_path(&ctx, a.global)?;
             out.say(path.display().to_string());
@@ -210,8 +201,6 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
                 std::fs::write(&path, "").map_err(crate::error::io_ctx("create", &path))?;
             }
             open_editor(&path)?;
-            // Reading it back turns a typo into an error now rather than at the
-            // next command, which is the whole reason to validate at write time.
             let reloaded = crate::config::file::ConfigFile::load(&path)?;
             for def in keys::KEYS {
                 if let Some(v) = reloaded.get(def.key) {
@@ -234,9 +223,6 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
                 .filter(|(_, v, _)| a.all || v.is_some())
                 .map(|(key, value, source)| {
                     let def = keys::lookup(key).expect("described keys are defined");
-                    // Which *file* to edit is the question `config list` is
-                    // usually asked; the source kind alone does not answer it
-                    // when a workspace, a global config and --config are in play.
                     let file = match source {
                         keys::Source::LocalConfig => Some(local.display().to_string()),
                         keys::Source::ExtraConfig => {
@@ -264,8 +250,6 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
                     s.value.as_deref().unwrap_or("-"),
                     s.source
                 ));
-                // `--all` is what someone runs to find out what a setting is
-                // for, so that listing carries the documentation with it.
                 if a.all {
                     for line in wrap(s.doc, 72) {
                         out.say(format!("    {line}"));
@@ -325,7 +309,6 @@ fn edit_list(g: &GlobalArgs, out: Out, a: &AddArgs, add: bool) -> Result<()> {
                 .with_hint("add one value per command"),
         );
     }
-    // A list with a vocabulary checks each value as `config set` would.
     let value = keys::canonicalize(&a.key, &value)?;
 
     let ctx = Context::open_optional(g, out)?;
@@ -368,10 +351,7 @@ fn edit_list(g: &GlobalArgs, out: Out, a: &AddArgs, add: bool) -> Result<()> {
         });
     }
 
-    // The ignore list decides what a file is written with, and a file that
-    // disagrees with it is one a push misreads, so the files are brought into
-    // line here rather than left for a `jired doctor` nobody may run. A global
-    // edit reaches workspaces this command is not in, so those are told.
+    // Push misreads a file that disagrees with the ignore list (ADR-0058).
     let mut rewritten = Vec::new();
     if changed && a.key == "ignored_custom_fields" {
         let workspace = ctx.workspace.is_initialized();
@@ -508,7 +488,6 @@ mod tests {
             "symlink"
         );
         assert_eq!(keys::canonicalize("tls.insecure", "yes").unwrap(), "true");
-        // A number key used to accept anything and fail at the next pull.
         assert!(keys::canonicalize("attachments.max_upload", "lots").is_err());
     }
 }

@@ -59,7 +59,7 @@ fn format_utc(epoch: i64) -> String {
     let (days, secs) = (epoch.div_euclid(86_400), epoch.rem_euclid(86_400));
     let (hour, minute, second) = (secs / 3600, (secs % 3600) / 60, secs % 60);
 
-    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
+    // `civil_from_days`: https://howardhinnant.github.io/date_algorithms.html
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);

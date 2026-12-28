@@ -104,9 +104,6 @@ impl Projector {
         let path = self.path_of(relative);
         let text = std::fs::read_to_string(&path).map_err(crate::error::io_ctx("read", &path))?;
         IssueDoc::parse(&text).map_err(|e| {
-            // Name the file: a parse error is almost always one bad edit, and
-            // the underlying message does not say which file it was in. The
-            // kind is preserved so a hand-edit stays a usage error.
             JiredError::new(e.kind, format!("{}: {}", relative, e.message))
                 .with_details(e.details.clone())
                 .with_detail("file", relative)
@@ -132,12 +129,7 @@ impl Projector {
         let text = doc.render()?;
         let hash = content_hash(&text);
 
-        // The content goes in before the name changes, never after. Renamed
-        // first, a process stopped in between left `PROJ-0171. …md` holding
-        // the `NEW-` file's frontmatter: nothing claimed it, and `doctor`,
-        // going by that frontmatter, renamed it back into a new issue that
-        // the next push created twice. Written first, the worst a stop leaves
-        // is the right text under the old name, which the next write renames.
+        // Content before the rename: a stop in between made a second issue (ADR-0073).
         let moving = previous.filter(|prev| *prev != target);
         let written = moving
             .filter(|prev| self.path_of(prev).exists())

@@ -124,7 +124,6 @@ fn lender(root: &Path, named: bool) -> Result<Account> {
         match SessionStore::open(&ws).and_then(|s| s.account()) {
             Ok(Some(account)) => found.push((member.name, account)),
             Ok(None) => {}
-            // One unreadable workspace is no reason to refuse the others.
             Err(e) => tracing::warn!("{}: {}", member.dir.display(), e.message),
         }
     }

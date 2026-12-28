@@ -27,8 +27,7 @@ impl Default for KdfParams {
     fn default() -> Self {
         Self {
             algorithm: "scrypt-xchacha20poly1305".into(),
-            // ~16 MiB of memory: enough to make offline guessing costly without
-            // making a CI run feel stalled.
+            // 16 MiB: costly to guess offline, without stalling a CI run (ADR-0061).
             log_n: 14,
             r: 8,
             p: 1,

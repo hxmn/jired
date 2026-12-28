@@ -19,8 +19,7 @@ pub enum ColorChoice {
     Never,
 }
 
-// 0 = undecided, 1 = off, 2 = on. Atomics rather than a OnceLock because the
-// tests set this per-case and the cost is a relaxed load.
+// Not a `OnceLock`: the tests set this per case (ADR-0065).
 static STDOUT_COLOR: AtomicU8 = AtomicU8::new(0);
 static STDERR_COLOR: AtomicU8 = AtomicU8::new(0);
 
@@ -31,7 +30,7 @@ pub fn init(choice: ColorChoice) {
         ColorChoice::Always => (true, true),
         ColorChoice::Never => (false, false),
         ColorChoice::Auto => {
-            // NO_COLOR is honoured whatever its value; see no-color.org.
+            // NO_COLOR counts whatever its value: https://no-color.org
             let allowed = std::env::var_os("NO_COLOR").is_none()
                 && std::env::var("TERM").as_deref() != Ok("dumb");
             (
@@ -118,11 +117,8 @@ mod tests {
         assert!(stdout_color() && stderr_color());
         assert_eq!(out(RED, "boom"), format!("{RED}boom{RESET}"));
 
-        // An escape pair around nothing is invisible noise in a diff.
         assert_eq!(paint(true, RED, ""), "");
 
-        // Statuses read by category, and an unplaceable one is left alone
-        // rather than dressed up as one of the three that were placed.
         init(ColorChoice::Always);
         assert_eq!(status("Done", "done"), format!("{GREEN}Done{RESET}"));
         assert_eq!(

@@ -59,7 +59,6 @@ impl Choice {
             return;
         }
         let len = self.options.len() as isize;
-        // The empty value sits at -1, before the first option.
         let first = if self.optional { -1 } else { 0 };
         let current = self.index.map_or(-1, |i| i as isize);
         let span = len - first;
@@ -283,9 +282,7 @@ impl Field {
                     c.step(true);
                     true
                 }
-                // Typing a letter jumps to the first option starting with it,
-                // the way a native select does. Chords are left for the screen:
-                // ^l means "open the list", not "jump to Labels".
+                // Chords belong to the screen: ^l opens the list (ADR-0067).
                 KeyCode::Char(ch)
                     if !ch.is_control()
                         && !key.modifiers.intersects(
@@ -351,7 +348,6 @@ mod tests {
         c.set(Some("Spike"));
         assert_eq!(c.selected(), Some("Spike"));
         assert_eq!(c.options().len(), 2);
-        // A known option is matched rather than duplicated, case-insensitively.
         c.set(Some("task"));
         assert_eq!(c.selected(), Some("Task"));
         assert_eq!(c.options().len(), 2);

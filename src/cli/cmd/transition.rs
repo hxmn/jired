@@ -28,9 +28,7 @@ pub struct TransitionArgs {
     #[arg(long)]
     pub list: bool,
     /// Fields required by the transition screen, as key=value
-    // An id of its own: clap names an argument after its field, and `fields`
-    // is the global `--fields` too — whose definition this one replaced, so
-    // `transition --fields` was refused while every other command took it.
+    // The id `fields` would replace the global --fields (SPEC-0016).
     #[arg(long = "field", id = "transition_field", value_name = "KEY=VALUE")]
     pub fields: Vec<String>,
     /// Apply immediately instead of leaving the change staged
@@ -67,8 +65,6 @@ pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> 
         .collect::<crate::error::Result<_>>()?;
 
     if args.list {
-        // The listing is one issue's position in its workflow; a combined list
-        // for several would name transitions that exist for none of them.
         let [key] = &keys[..] else {
             return Err(JiredError::usage("--list reads one issue at a time")
                 .with_hint("run `jired transition <issue> --list` for each"));
@@ -83,9 +79,6 @@ pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> 
     }
 
     let Some(to) = args.to.as_deref() else {
-        // Only one document may reach stdout, so the options go to stderr as
-        // part of the error rather than as a second result document. The first
-        // issue's options: with no target named there is nothing to loop over.
         let available = available_transitions(&mut ctx, &engine, &keys[0], out)?;
         for t in &available {
             out.warn(format!("available: {} → {}", t.name, t.to_status));
@@ -100,8 +93,6 @@ pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> 
     };
 
     ctx.lock()?;
-    // A dry run stages to have something to plan from, and puts the files
-    // back afterwards: left in place, the next plain `push` sent them.
     let before = match args.dry_run {
         true => Some(crate::cli::cmd::edit::Snapshot::take(&mut ctx, &keys)?),
         false => None,
@@ -111,9 +102,6 @@ pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> 
     for key in &keys {
         match stage_one(&mut ctx, &engine, key, to, args, out) {
             Ok(row) => staged.push(row),
-            // One issue that cannot move must not stop the others — the
-            // promise `push` makes — but with a single issue the full error is
-            // better than a warning followed by a restatement of it.
             Err(e) if keys.len() == 1 => return Err(e),
             Err(e) => {
                 out.warn(format!("{key}: {}", e.message));
@@ -237,8 +225,6 @@ fn stage_one(
                 .with_hint("run `jired transition <issue> --list` to see the options")
         })?;
 
-    // Surfacing this before anything is written is the point of validating
-    // here rather than letting push discover it.
     if !target.required_fields.is_empty() && args.fields.is_empty() {
         return Err(
             JiredError::usage(format!("the transition to `{to}` requires fields"))
@@ -284,7 +270,7 @@ fn render_list(available: &[crate::api::Transition], out: Out) {
         } else {
             format!("  (requires {})", t.required_fields.join(", "))
         };
-        // Padded before painting: escape codes count towards a format width.
+        // Pad before painting: escape codes count towards the width (ADR-0056).
         out.say(format!(
             "{} {} {}{}",
             style::out(CYAN, format!("{:<width$}", t.name)),

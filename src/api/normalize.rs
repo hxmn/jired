@@ -86,7 +86,7 @@ impl FieldMap {
             }
             let name = f.name.trim().to_ascii_lowercase();
             match name.as_str() {
-                // Company-managed and team-managed projects name this differently.
+                // Company-managed and team-managed projects name it differently (SPEC-0008).
                 "story points" | "story point estimate" => {
                     map.story_points.push(f.id.clone());
                 }
@@ -99,12 +99,7 @@ impl FieldMap {
                 "checklist progress" | "smart checklist progress" => {
                     map.checklist_progress.get_or_insert(f.id.clone());
                 }
-                // Which of the plugin's two fields this is cannot be read off
-                // the name: one instance calls them `Checklist` and `Checklist
-                // Text`, another `Smart Checklist` and `Checklists`. The schema
-                // does say — the text mirror is a `string`, the plugin's own
-                // field is `any` — and getting it wrong means writing the
-                // syntax into a field that does not read it.
+                // Only the schema tells the plugin's two fields apart (SPEC-0007).
                 name if CHECKLIST_NAMES.contains(&name) => {
                     match f.schema_type.as_deref() {
                         Some("string") => map.checklist_text.get_or_insert(f.id.clone()),
@@ -115,10 +110,7 @@ impl FieldMap {
             }
             map.names.insert(f.id.clone(), f.name.clone());
         }
-        // `Story Points` first: a field missing from a project's screens can
-        // never hold a value there, so preferring it costs a team-managed
-        // project nothing, and where both hold one it is the board's. Stable,
-        // so two fields of the same name keep the server's order.
+        // `Story Points` first: where both hold a value, it is the board's (SPEC-0008).
         let rank = |id: &String| {
             map.names
                 .get(id)
@@ -182,8 +174,7 @@ impl FieldMap {
                     })
                     .map(|(id, _)| id.clone()),
             );
-            // An id the instance never reported is still worth honouring: the
-            // field metadata may simply be older than the config.
+            // An unknown id counts: the metadata may be older than the config (ADR-0036).
             if entry.starts_with("customfield_") {
                 self.ignored.insert(entry.to_string());
             }
@@ -211,9 +202,7 @@ impl FieldMap {
             .iter()
             .find(|(id, name)| id.as_str() == entry || name.trim().eq_ignore_ascii_case(entry))
             .map(|(id, _)| id.clone());
-        // An id the instance never reported is still honoured, for the same
-        // reason `ignore` honours one: the field metadata may be older than the
-        // config, and a field jired cannot see is one it also cannot refuse.
+        // An unknown id counts: the metadata may be older than the config (ADR-0036).
         if let Some(id) =
             by_name.or_else(|| entry.starts_with("customfield_").then(|| entry.to_string()))
         {
@@ -242,8 +231,7 @@ pub fn issue_from_json(v: &Value, markup: Markup, map: &FieldMap) -> Result<Remo
     let key = str_at(v, "key")
         .ok_or_else(|| JiredError::generic("issue payload has no key"))?
         .to_string();
-    // The key names the issue's file and its attachment folder; one the
-    // server made up — `../x`, `/etc` — would be a path, not a name.
+    // The key names files, so `../x` from a server must not pass (ADR-0036).
     if !crate::value::is_issue_key(&key) {
         return Err(JiredError::generic(format!(
             "the server sent an issue whose key `{key}` is not a Jira key"
@@ -305,10 +293,6 @@ pub fn issue_from_json(v: &Value, markup: Markup, map: &FieldMap) -> Result<Remo
             .chain(web_links(v))
             .collect(),
         story_points: map.story_points_of(f),
-        // A system field, so it is read by name rather than through the map —
-        // and read at all, which `custom:` never did: `custom_fields` only
-        // collects `customfield_*`, so a due date set on the server reached no
-        // file and could be written but never seen.
         due_date: f
             .get("duedate")
             .and_then(Value::as_str)
@@ -338,20 +322,12 @@ pub fn issue_from_json(v: &Value, markup: Markup, map: &FieldMap) -> Result<Remo
     })
 }
 
-pub fn rich_text(v: Option<&Value>, markup: Markup) -> RichText {
+pub fn rich_text(v: Option<&Value>, _markup: Markup) -> RichText {
     match v {
         None | Some(Value::Null) => RichText::Empty,
         Some(Value::String(s)) if s.trim().is_empty() => RichText::Empty,
         Some(Value::String(s)) => RichText::Wiki(s.clone()),
-        Some(obj) => {
-            if markup == Markup::Adf {
-                RichText::Adf(obj.clone())
-            } else {
-                // A DC instance behind an unexpected proxy could still send an
-                // object; keep it rather than dropping the content.
-                RichText::Adf(obj.clone())
-            }
-        }
+        Some(obj) => RichText::Adf(obj.clone()),
     }
 }
 
@@ -431,8 +407,7 @@ pub fn one_worklog(w: &Value, markup: Markup) -> Option<RemoteWorklog> {
             .get("updated")
             .and_then(Value::as_str)
             .and_then(parse_timestamp),
-        // Older Data Center payloads omit the rendered form; the seconds are
-        // always there, so the duration is rebuilt from them rather than lost.
+        // Older Data Center payloads omit `timeSpent`, never the seconds (SPEC-0008).
         time_spent: str_at(w, "timeSpent")
             .map(str::to_string)
             .unwrap_or_else(|| {
@@ -500,8 +475,7 @@ pub fn attachments_from(v: Option<&Value>) -> Vec<RemoteAttachment> {
 }
 
 fn epic_key(f: &Value, map: &FieldMap) -> Option<String> {
-    // Cloud team-managed projects model epics as the parent; company-managed
-    // projects and Data Center use the Epic Link custom field.
+    // A team-managed epic is the parent; elsewhere it is Epic Link (SPEC-0008).
     if let Some(id) = &map.epic_link {
         if let Some(k) = f.get(id).and_then(Value::as_str) {
             return Some(k.to_string());
@@ -569,7 +543,7 @@ fn issue_links(v: Option<&Value>) -> Vec<IssueLink> {
                 .collect()
         })
         .unwrap_or_default();
-    // Deterministic ordering keeps diffs free of server-side reshuffling.
+    // Sorted, so the server's own reordering makes no diff (ADR-0036).
     out.sort_by(|a, b| (&a.link_type, &a.other_key).cmp(&(&b.link_type, &b.other_key)));
     out
 }
@@ -702,9 +676,6 @@ pub fn screen_from_json(v: &Value) -> ScreenMeta {
             id.clone(),
             FieldSchema {
                 id: id.clone(),
-                // A screen that names no field still permits it; the id is a
-                // worse thing to show a person than a name, and better than
-                // nothing.
                 name: f
                     .get("name")
                     .and_then(Value::as_str)
@@ -732,7 +703,7 @@ pub fn user_ref(v: Option<&Value>) -> Option<UserRef> {
     if v.is_null() {
         return None;
     }
-    // Cloud identifies users by accountId; Data Center by name or key.
+    // Cloud names a user by `accountId`, Data Center by `name` or `key` (SPEC-0008).
     let id = ["accountId", "name", "key"]
         .iter()
         .find_map(|k| v.get(*k).and_then(Value::as_str))?
@@ -959,7 +930,6 @@ mod tests {
         assert_eq!(worklogs.len(), 1);
         assert_eq!(total, 45);
 
-        // No worklog field at all is zero of them, not an unknown number.
         assert_eq!(worklogs_from(None, Markup::Adf).1, 0);
     }
 
@@ -974,16 +944,11 @@ mod tests {
         assert_eq!(comments.len(), 1);
         assert_eq!(total, 120);
 
-        // A bare array is a write's answer, carrying one comment and no total;
-        // it is all of itself.
         let (one, total) = comments_from(Some(&json!([{"id": "9", "body": "hi"}])), Markup::Wiki);
         assert_eq!((one.len(), total), (1, 1));
 
         assert_eq!(comments_from(None, Markup::Wiki).1, 0);
 
-        // A server that reports fewer than it sent is not believed downward:
-        // the total exists to say whether the list is complete, and a total
-        // under the count would say a full list needs completing.
         let v = json!({"total": 1, "comments": [{"id": "1"}, {"id": "2"}]});
         assert_eq!(comments_from(Some(&v), Markup::Wiki).1, 2);
     }
@@ -1024,7 +989,6 @@ mod tests {
         ]);
         assert_eq!(sprint_names(&v), ["Sprint 41", "Sprint 42"]);
 
-        // Data Center says the same thing in its own stringified way.
         let dc = json!([
             "com.atlassian...Sprint@1[id=41,state=CLOSED,name=Sprint 41,startDate=x]",
             "com.atlassian...Sprint@2[id=42,state=ACTIVE,name=Sprint 42,startDate=y]"
@@ -1080,8 +1044,6 @@ mod tests {
             meta("customfield_10205", "Smart Checklist", "any"),
             meta("customfield_10206", "Checklists", "string"),
             meta("customfield_10207", "Smart Checklist Progress", "string"),
-            // Something else entirely, which the plugin's syntax must not be
-            // written into however checklist-shaped its name looks.
             meta("customfield_10300", "Checklist due date", "date"),
         ]);
         assert_eq!(map.checklist.as_deref(), Some("customfield_10205"));
@@ -1139,8 +1101,6 @@ mod tests {
             Some("customfield_10043")
         );
 
-        // A team-managed screen carries only its own field, so an estimate
-        // set for the first time goes there and not to the preferred one.
         let mut screen = ScreenMeta::default();
         screen.fields.insert(
             "customfield_10016".into(),
@@ -1155,7 +1115,6 @@ mod tests {
             map.story_points_field(&empty, Some(&screen)),
             Some("customfield_10016")
         );
-        // A screen that carries neither is no reason to send nothing.
         assert_eq!(
             map.story_points_field(&empty, Some(&ScreenMeta::default())),
             Some("customfield_10043")
@@ -1172,8 +1131,6 @@ mod tests {
         map.set_checklist_text("customfield_19999");
         assert_eq!(map.checklist_text.as_deref(), Some("customfield_19999"));
 
-        // A name the instance does not have leaves the map alone rather than
-        // pointing a write at nothing.
         map.set_checklist_text("Nothing Like It");
         assert_eq!(map.checklist_text.as_deref(), Some("customfield_19999"));
     }
@@ -1190,14 +1147,10 @@ mod tests {
             "  ".into(),
         ]);
         assert!(map.is_ignored("customfield_10456"));
-        // Matched by display name, case-insensitively.
         assert!(map.is_ignored("customfield_10207"));
-        // An id this instance never reported: the config may outlive a rename.
         assert!(map.is_ignored("customfield_19999"));
         assert!(!map.is_ignored("customfield_10016"));
 
-        // Ignoring is about the file, not the payload: `custom` still carries
-        // the value, and only rendering leaves it out.
         let issue = issue_from_json(&cloud_issue(), Markup::Adf, &map).unwrap();
         assert!(issue.fields.custom.contains_key("customfield_10456"));
     }
@@ -1209,10 +1162,8 @@ mod tests {
             issue.fields.custom.get("customfield_10456"),
             Some(&json!({"value": "Platform"}))
         );
-        // Well-known fields are modelled, not duplicated into `custom`.
         assert!(!issue.fields.custom.contains_key("customfield_10016"));
         assert!(!issue.fields.custom.contains_key("customfield_10020"));
-        // Empty values carry no information and would add diff noise.
         assert!(!issue.fields.custom.contains_key("customfield_10999"));
     }
 

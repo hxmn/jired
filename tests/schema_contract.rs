@@ -58,8 +58,6 @@ fn emitted() -> BTreeSet<String> {
                 let after = &head[start + 1..];
                 if let Some(end) = after.find('"') {
                     let name = &after[..end];
-                    // The first string literal after `emit(` is the schema name
-                    // only when nothing but whitespace precedes it.
                     if head[..start].trim().is_empty()
                         && !name.is_empty()
                         && name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
@@ -92,7 +90,6 @@ fn every_emitted_document_has_a_published_schema() {
 
 #[test]
 fn every_published_schema_is_reachable_from_the_cli() {
-    // `error` and `frontmatter` describe formats rather than command output.
     let described_elsewhere = ["error", "frontmatter"];
     let emitted = emitted();
     let unused: Vec<String> = published()
@@ -262,14 +259,11 @@ fn command_output_matches_its_published_schema() {
         vec!["resolve", "--list"],
         vec!["reset", "--dry-run"],
         vec!["clean", "--dry-run"],
-        // Rebuilding the grouping folders belongs to `doctor`, which owns every
-        // other repair; `clean --regroup` used to shadow clean's own purpose.
         vec!["doctor", "--regroup"],
         vec!["init-agents"],
         vec!["list"],
         vec!["sprints"],
-        // In this order because Jira's own rules are in this order: one running
-        // sprint per board, so 42 has to finish before 43 can start.
+        // One running sprint per board, so 42 closes before 43 starts (SPEC-0017).
         vec!["sprint", "close", "Sprint 42"],
         vec!["sprint", "start", "Sprint 43"],
         vec!["sprint", "edit", "Sprint 43", "--goal", "Ship SSO."],
@@ -302,11 +296,9 @@ fn command_output_matches_its_published_schema() {
         vec!["priorities"],
         vec!["resolutions"],
         vec!["link-types"],
-        // A warning parked beside the payload's own: `status` lists objects,
-        // and a parked string among them broke its schema.
+        // A parked warning must not break the schema of `status` (ADR-0062).
         vec!["status", "--insecure"],
-        // `config path` and not `--global` too: Windows, with the
-        // environment cleared, has no user config directory to name.
+        // No `--global`: Windows without its environment has no such path (SPEC-0018).
         vec!["config", "path"],
     ];
 
@@ -320,7 +312,6 @@ fn command_output_matches_its_published_schema() {
     }
     assert!(checked >= 20, "only {checked} documents were checked");
 
-    // The error path is a document too, warnings and all.
     for args in [
         vec!["show", "PROJ-999", "--insecure"],
         vec!["pull", "--nonsense"],

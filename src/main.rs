@@ -4,9 +4,7 @@ use jired::cli::{self, Cli};
 fn main() -> std::process::ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
-        // In `--json` mode a bad flag is a `jired/error/1` like any other
-        // usage error: clap's prose on stderr was all an agent got. Help and
-        // the version are what was asked for, and print as clap prints them.
+        // With `--json` a bad flag is a `jired/error/1`, not clap's prose (ADR-0062).
         Err(e) if wants_json() && e.use_stderr() => {
             let text = e.render().to_string();
             let message = text

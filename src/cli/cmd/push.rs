@@ -95,10 +95,6 @@ impl PushArgs {
             })
             .cloned()
             .collect();
-        // A bare push sends everything there is, the files too; naming
-        // something narrows it to what was named, and a file not named is
-        // left alone. `--resume` is about issues an earlier push left
-        // unfinished, which a file never is.
         let nothing_named = !scheme_named && !roles_named && !screens_named && issues.is_empty();
         let mode = |named: bool| match (named, nothing_named, issues.is_empty()) {
             (false, true, _) if !self.resume => FilePush::Include,
@@ -127,8 +123,6 @@ impl PushArgs {
 }
 
 pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
-    // The wiring of screens is changed in Jira: naming it is a mistake to say,
-    // not a file to skip.
     if let Some(named) = args
         .issues
         .iter()
@@ -142,10 +136,6 @@ pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
 
-    // Push is the one command that changes somebody else's data, and it used to
-    // send everything dirty with no preview and no question. Planning first
-    // costs nothing — a dry run makes no calls — and turns the confirmation into
-    // an accurate list rather than a count.
     if !args.dry_run && ctx.resolver.interactive() && !ctx.yes {
         let plan_args = crate::sync::push::PushOptions {
             dry_run: true,
@@ -188,8 +178,7 @@ pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
         let question = format!("send {} operation(s) across {across}?", plan.op_count());
         if !crate::cli::cmd::prompt::confirm(&question, false, true)? {
             out.say("cancelled — nothing was sent");
-            // The plan's own document, said to be cancelled: one with only
-            // `cancelled` and `planned` lacked what `jired/push/1` requires.
+            // The whole plan: `jired/push/1` requires its fields (ADR-0056).
             let mut doc = serde_json::to_value(&plan)?;
             doc["cancelled"] = serde_json::Value::Bool(true);
             out.emit("push", &doc);

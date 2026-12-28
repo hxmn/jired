@@ -54,9 +54,7 @@ pub fn run(g: &GlobalArgs, args: &ParentArgs, out: Out) -> Result<ExitCode> {
     let staged = {
         let to = to.clone();
         stage::stage(&mut ctx, &args.issues, out, move |doc| {
-            // An issue cannot be its own parent, and Jira answers that with a
-            // page rather than a message. It is also the shape a mistyped
-            // `--to` takes when the list was pasted from somewhere.
+            // Jira answers a self-parent with a page, not a message (SPEC-0015).
             if doc.frontmatter.key.eq_ignore_ascii_case(&to) {
                 return Err(JiredError::usage(format!("{to} cannot be its own parent")));
             }

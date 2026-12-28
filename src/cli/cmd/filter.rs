@@ -181,8 +181,6 @@ pub fn run(g: &GlobalArgs, cmd: &FilterCmd, out: Out) -> Result<ExitCode> {
     }
 }
 
-// ---- filters ---------------------------------------------------------------
-
 pub fn run_list(g: &GlobalArgs, args: &FiltersArgs, out: Out) -> Result<ExitCode> {
     let s = connect_instance(g, out)?;
     let client = s.client.as_ref();
@@ -201,8 +199,7 @@ pub fn run_list(g: &GlobalArgs, args: &FiltersArgs, out: Out) -> Result<ExitCode
         )
     } else {
         let mut all = crate::api::block_on(client.filters(FilterListing::Favourites))?;
-        // On Data Center "mine" is read out of the favourites, so asking again
-        // would fetch the same list to learn nothing.
+        // Data Center reads "mine" out of the favourites already fetched (SPEC-0015).
         if !data_center {
             for f in crate::api::block_on(client.filters(FilterListing::Owned(me)))? {
                 if !all.iter().any(|a| a.id == f.id) {
@@ -244,8 +241,7 @@ pub fn run_list(g: &GlobalArgs, args: &FiltersArgs, out: Out) -> Result<ExitCode
 /// One filter as a row: its id, its star, its name, whose it is, and who else
 /// can run it.
 fn row(f: &Filter, me: Option<&str>, width: usize, owners: usize) -> String {
-    // Padded by characters, not bytes: a filter called `TSK 1.0.0 без
-    // регулярных` is twice as long in bytes as it is on screen.
+    // Count characters, not bytes: names may be Cyrillic (ADR-0056).
     let pad = |text: String, to: usize| {
         let n = to.saturating_sub(text.chars().count());
         text + &" ".repeat(n)
@@ -287,8 +283,6 @@ fn doc(f: &Filter, base: &str) -> Value {
     v["url"] = json!(plan::browse_url(base, &f.id));
     v
 }
-
-// ---- show, run -------------------------------------------------------------
 
 fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
     let s = connect_instance(g, out)?;
@@ -342,8 +336,6 @@ fn run_filter(g: &GlobalArgs, args: &RunArgs, out: Out) -> Result<ExitCode> {
     answer(s.client.as_ref(), &f.jql, &args.view, out)
 }
 
-// ---- create ----------------------------------------------------------------
-
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let name = args.name.trim().to_string();
     if name.is_empty() {
@@ -351,9 +343,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
             .with_hint("`jired filter create \"TSK 1.0.0\" --jql 'project = TSK'`"));
     }
     let jql = checked_jql(&args.jql)?;
-    // Parsed before anything is asked of the server: a misspelt spec is a
-    // mistake about the command, and finding it after the JQL check costs a
-    // request to learn nothing.
     let specs: Vec<Spec> = args
         .share
         .iter()
@@ -368,8 +357,7 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
         .map(|spec| resolve(client, spec))
         .collect::<Result<_>>()?;
 
-    // Jira keeps one filter of a name per owner, and refuses a second with a
-    // 400 that does not say which filter is in the way.
+    // Jira's own 400 does not say which filter is in the way (SPEC-0015).
     if let Some(me) = s.me.as_deref() {
         let named = crate::api::block_on(client.filters(FilterListing::Named(&name)))?;
         if let Some(there) = named
@@ -419,9 +407,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
 
     let made = crate::api::block_on(client.create_filter(&input))?;
     for share in &shares {
-        // The filter exists by now, so a share that fails leaves it there,
-        // private; saying so is the difference between retrying the share
-        // and making a second filter.
         crate::api::block_on(client.add_filter_share(&made.id, share)).map_err(|e| {
             let hint = format!(
                 "filter {} was saved; share it with `jired filter share {} --add {}`",
@@ -437,9 +422,7 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
         false => crate::api::block_on(client.filter(&made.id))?,
     };
 
-    // Data Center shares a new filter the way the account's default share
-    // scope says before jired's own shares are added, and that default can
-    // be "everyone".
+    // Data Center applies the account's default sharing to a new filter (SPEC-0015).
     let asked: Vec<String> = shares.iter().map(|s| s.spec().to_lowercase()).collect();
     let extra: Vec<&str> = saved
         .share_permissions
@@ -471,8 +454,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-// ---- edit ------------------------------------------------------------------
-
 fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let mut update = FilterUpdate {
         name: match args.name.as_deref().map(str::trim) {
@@ -486,8 +467,7 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
             other => other.map(str::to_string),
         },
         jql: args.jql.as_deref().map(checked_jql).transpose()?,
-        // `--description ''` is how a description comes back off, so it is
-        // sent as given rather than filtered for emptiness.
+        // Kept when empty: `--description ''` clears it (ADR-0055).
         description: args.description.clone(),
         favourite: match (args.favourite, args.no_favourite) {
             (true, _) => Some(true),
@@ -495,8 +475,6 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
             _ => None,
         },
     };
-    // Checked before anything is opened, as `release edit` does: no flags is a
-    // mistake about the command.
     if update.is_empty() {
         return Err(JiredError::missing_value("nothing to change").with_hint(
             "pass --name, --jql, --description, --favourite or --no-favourite; \
@@ -571,8 +549,6 @@ fn change(
     Ok(ExitCode::Success)
 }
 
-// ---- share -----------------------------------------------------------------
-
 fn share(g: &GlobalArgs, args: &ShareArgs, out: Out) -> Result<ExitCode> {
     let specs: Vec<Spec> = args
         .add
@@ -643,8 +619,7 @@ fn share(g: &GlobalArgs, args: &ShareArgs, out: Out) -> Result<ExitCode> {
     }
 
     change(&s, &f, &calls, None, args.dry_run, out, || {
-        // In the order planned: removals first, so `--remove group:a --add
-        // group:a` is a re-share rather than a share undone.
+        // Removals first, so removing and adding one share re-shares it (ADR-0055).
         for pid in &removals {
             crate::api::block_on(client.delete_filter_share(&f.id, pid))?;
         }
@@ -655,17 +630,12 @@ fn share(g: &GlobalArgs, args: &ShareArgs, out: Out) -> Result<ExitCode> {
     })
 }
 
-// ---- delete ----------------------------------------------------------------
-
 fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
     let client = s.client.as_ref();
     let f = find(client, &args.filter)?;
     let base = client.base_url();
 
-    // Refused here rather than left to the server: a filter someone else owns
-    // is usually one a board or a dashboard depends on, and the name that
-    // matched it may have been meant for one of yours.
     let mine = match (&f.owner, s.me.as_deref()) {
         (Some(o), Some(me)) => o.id == me,
         _ => true,

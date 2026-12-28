@@ -1,4 +1,4 @@
-//! Versioned JSON output contract [M1.2, D19].
+//! Versioned JSON output contract [M1.2, ADR-0019].
 //!
 //! In `--json` mode stdout carries exactly one `jired/<name>/1` document and
 //! human-facing text is diverted to stderr, so agents can parse stdout blindly.
@@ -327,8 +327,7 @@ impl Out {
                 return;
             }
         }
-        // Shaped last, so a warning parked before the projection can still be
-        // asked for by name and is still dropped by `--fields` when it was not.
+        // Shaped last, so `--fields` covers parked warnings as well (ADR-0044).
         let doc = shaped(doc);
         let mut stdout = std::io::stdout().lock();
         note_write(
@@ -406,8 +405,6 @@ impl Out {
             }
         }
 
-        // The exit code is the contract agents and shell scripts read; naming it
-        // next to the message saves a trip to the docs.
         let tail = format!(
             "(exit {} · {}{})",
             err.exit_code().as_i32(),
@@ -440,14 +437,10 @@ fn merge_parked(doc: &mut serde_json::Value, parked: Vec<String>) {
         .entry("warnings")
         .or_insert_with(|| serde_json::Value::Array(Vec::new()));
     if let serde_json::Value::Array(list) = entry {
-        // A document whose own warnings are objects (`status` names the issue
-        // and file of each) takes a parked one as an object too, or its list
-        // would mix shapes and break the schema it publishes.
+        // `status` warnings are objects; a bare string would break its schema (ADR-0044).
         let objects = list.iter().any(serde_json::Value::is_object) || status;
         for w in parked {
-            // `status` renders an object as `file: message`, so that is the
-            // spelling it comes back parked in; matched on the message
-            // alone, every warning `status` gave was in its document twice.
+            // `status` parks `file: message`; matched on message alone, each came twice (ADR-0044).
             let seen = list.iter().any(|have| {
                 let field = |k: &str| have.get(k).and_then(serde_json::Value::as_str);
                 have.as_str() == Some(w.as_str())
@@ -534,7 +527,6 @@ mod tests {
         assert_eq!(kept["results"][0]["ok"], true);
         assert_eq!(kept["results"][1]["key"], "TSK-2");
         assert_eq!(kept["results"][1]["ok"], false);
-        // Two paths under one head merge rather than the second replacing it.
         assert!(kept["results"][0].get("error").is_none(), "{kept}");
     }
 
@@ -583,7 +575,6 @@ mod tests {
             serde_json::json!(["TSK-1: not pushed", "TSK-2: elsewhere"])
         );
 
-        // A document without warnings of its own still gets the parked ones.
         let mut bare = serde_json::json!({"schema": "jired/x/1"});
         merge_parked(&mut bare, vec!["w".into()]);
         assert_eq!(bare["warnings"], serde_json::json!(["w"]));
@@ -631,10 +622,8 @@ mod tests {
         assert!(d["results"][0].get("new_key").is_none(), "{d}");
         assert!(d["results"][0].get("ops").is_none(), "an empty list: {d}");
         assert!(d.get("warnings").is_none(), "{d}");
-        // `false` is a value, not an absence.
         assert_eq!(d["dry_run"], false);
         assert_eq!(d["results"][1]["error"], "boom");
-        // And `stale: []` goes, while the summary it sits in stays.
         assert_eq!(d["summary"]["ok"], 2);
         assert!(d["summary"].get("stale").is_none(), "{d}");
     }
@@ -665,8 +654,6 @@ mod tests {
         out.warn("token stored unencrypted");
         assert_eq!(drain_parked(), vec!["token stored unencrypted".to_string()]);
 
-        // Outside JSON mode there is nowhere to park it, and nowhere it should
-        // go: `--silent` was asked for.
         let out = Out::silent(false);
         out.warn("token stored unencrypted");
         assert!(drain_parked().is_empty());
@@ -685,7 +672,6 @@ mod tests {
             doc,
             Some(serde_json::json!({"schema": "jired/fetch/1", "a": 1, "warnings": ["w"]}))
         );
-        // The slot is closed again: nothing more is kept.
         assert!(CAPTURED.lock().unwrap().is_none());
     }
 

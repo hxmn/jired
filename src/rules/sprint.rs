@@ -27,8 +27,6 @@ pub(crate) fn set_current_sprint(sprints: &mut Vec<String>, target: Option<&str>
     {
         return false;
     }
-    // An issue coming back to a sprint it has been in before is one entry, not
-    // two: the name would otherwise appear twice in its own history.
     sprints.retain(|s| !s.eq_ignore_ascii_case(target));
     sprints.push(target.to_string());
     true
@@ -69,8 +67,7 @@ pub(crate) fn check_one_running(
     let Ok(sprints) = crate::api::block_on(client.sprints(board)) else {
         return Ok(());
     };
-    // Boards over one backlog commonly share a sprint pool, so a running sprint
-    // in the answer is only in the way when it is this board's own.
+    // Boards may share a sprint pool; only this board's own is in the way (SPEC-0017).
     let running = sprints.iter().find(|s| {
         s.state == crate::api::SprintState::Active
             && s.id != starting.id
@@ -228,8 +225,7 @@ pub(crate) fn pick_board<'a>(
     };
     match named.next() {
         None => Ok(first),
-        // Two boards with one name: an id is the only thing that tells them
-        // apart, and guessing would create the sprint on the wrong one.
+        // Guessing between same-named boards could pick the wrong one (ADR-0063).
         Some(_) => Err(crate::error::JiredError::usage(format!(
             "several boards are called `{wanted}`"
         ))

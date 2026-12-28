@@ -80,8 +80,6 @@ pub fn run(g: &GlobalArgs, args: &FetchSpecArgs, out: Out) -> Result<ExitCode> {
 
     std::fs::create_dir_all(&args.output)
         .map_err(|e| io_error("create the output directory", &args.output, e))?;
-    // Reported rather than the flag as typed: a relative `-o out` is ambiguous
-    // in a log read later, and this is a command whose whole product is files.
     let output_dir = args
         .output
         .canonicalize()
@@ -89,9 +87,6 @@ pub fn run(g: &GlobalArgs, args: &FetchSpecArgs, out: Out) -> Result<ExitCode> {
 
     let mut specs = Vec::new();
     let mut skipped = Vec::new();
-    // The first refusal, kept in case every module refuses: a run that wrote
-    // nothing should fail with what the server actually said, not with a
-    // summary that hides it.
     let mut first_error: Option<JiredError> = None;
 
     for module in &modules {
@@ -114,9 +109,7 @@ pub fn run(g: &GlobalArgs, args: &FetchSpecArgs, out: Out) -> Result<ExitCode> {
                     bytes: spec.bytes.len() as u64,
                 });
             }
-            // A 200 that is not a description means something answered in the
-            // server's place — an SSO proxy serving its login page for every
-            // path. Writing it would leave an HTML page named `.wadl`.
+            // A 200 can be an SSO proxy's login page (SPEC-0015).
             Ok(Some(spec)) => {
                 let reason = not_a_spec_reason(&spec);
                 out.warn(format!("{}: {reason}", module.path));
@@ -131,8 +124,6 @@ pub fn run(g: &GlobalArgs, args: &FetchSpecArgs, out: Out) -> Result<ExitCode> {
                 path: module.path.clone(),
                 reason: "this server does not serve one".to_string(),
             }),
-            // One module refusing is not the run failing: a token without
-            // permission for the Agile plugin still gets the platform API.
             Err(e) => {
                 out.warn(format!("{}: {}", module.path, e.message));
                 skipped.push(SkippedSpec {
@@ -205,8 +196,6 @@ fn host_of(base_url: &str) -> &str {
         .map(|(_, rest)| rest)
         .unwrap_or(base_url);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    // A `user@host` authority is legal and the user half is not identity worth
-    // putting in a filename.
     let host = authority.rsplit('@').next().unwrap_or(authority);
     host.rsplit_once(':')
         .map(|(host, _port)| host)

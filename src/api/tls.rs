@@ -111,8 +111,7 @@ pub fn inspect(host: &str, port: u16) -> Result<ServerCert> {
         JiredError::network(format!("{host}:{port} sent no certificate"))
             .with_hint("is this really an HTTPS port?")
     })?;
-    // Pin the root of what was offered: trusting the CA keeps working when the
-    // leaf is rotated, which for an internal instance is a matter of months.
+    // The last one offered, so rotating the leaf does not break the pin (ADR-0038).
     let anchor = chain.last().expect("chain is non-empty");
     describe(leaf, anchor, chain.len(), host)
 }
@@ -149,7 +148,7 @@ fn describe(leaf: &[u8], pinned_der: &[u8], chain_len: usize, host: &str) -> Res
             .map_err(|e| JiredError::network(format!("cannot read the server certificate: {e}")))
     }
     let cert = parse(leaf)?;
-    // Parsed only to fail early on something unreadable; the DER is what gets pinned.
+    // Parsed only to fail early on an unreadable certificate (ADR-0038).
     let _ = parse(pinned_der)?;
 
     let names = subject_names(&cert);
@@ -186,8 +185,7 @@ fn subject_names(cert: &x509_parser::certificate::X509Certificate) -> Vec<String
         }
     }
     if names.is_empty() {
-        // Certificates without a SAN are ancient, but an internal CA may well
-        // still be issuing them, and the CN is all the user has to go on.
+        // An internal CA may still issue certificates without a SAN (ADR-0038).
         names.push(common_name(&cert.subject().to_string()));
     }
     names
@@ -383,7 +381,6 @@ mod tests {
 
     #[test]
     fn fingerprints_match_the_usual_rendering() {
-        // echo -n "" | sha256sum
         let fp = fingerprint(b"");
         assert!(fp.starts_with("E3:B0:C4:42:98:FC"), "{fp}");
         assert_eq!(fp.split(':').count(), 32);

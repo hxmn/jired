@@ -69,13 +69,7 @@ fn list_if_many(value: &str, meta: Option<&crate::api::FieldMeta>) -> String {
 
 pub fn run(g: &GlobalArgs, args: &SetArgs, out: Out) -> Result<ExitCode> {
     let field = args.field.trim().to_string();
-    // Both checks happen before a single file is opened: a name nobody can
-    // write is a mistake about the command, not about one of the issues, and
-    // finding out on the fourth file would leave three already edited.
-    //
-    // Identity first, because `key` would otherwise fall through to the
-    // catch-all and be reported as unknown when the truth is that it is known
-    // and refused.
+    // Checked before any file opens: a late refusal leaves some edited (ADR-0055).
     if crate::doc::frontmatter::is_identity(&field) {
         return Err(
             JiredError::usage(format!("`{field}` identifies the issue and cannot be set"))
@@ -87,8 +81,7 @@ pub fn run(g: &GlobalArgs, args: &SetArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
     let engine = crate::sync::Engine::open(&mut ctx)?;
-    // A story-point field named by its id is `story_points:`, the only place
-    // the file keeps it; a `custom:` copy would never be sent.
+    // Push never sends a `custom:` copy of story points (ADR-0054).
     let field = match engine.field_map()?.story_points.contains(&field) {
         true => "story_points".to_string(),
         false => field,

@@ -133,8 +133,6 @@ impl<'a> ReportScreen<'a> {
             return;
         }
         let next = self.selected as isize + delta;
-        // Wrap on single steps, clamp on jumps: paging past the end should
-        // land on the end rather than at the top again.
         self.selected = if delta.abs() == 1 {
             next.rem_euclid(last + 1) as usize
         } else {
@@ -158,8 +156,6 @@ impl<'a> ReportScreen<'a> {
         };
         let p = match row {
             Row::Person(p) => p,
-            // Closing from inside moves back out to the person, which is where
-            // the cursor would otherwise be left dangling.
             Row::Issue(p, _) => p,
         };
         let name = self.report.people[p].name.clone();
@@ -337,7 +333,6 @@ impl Screen for ReportScreen<'_> {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Flow::Cancel;
         }
-        // The key card is a reading of the same screen; any key puts it away.
         if self.help {
             self.help = false;
             return Flow::Continue;
@@ -366,27 +361,17 @@ impl Screen for ReportScreen<'_> {
 
     fn render(&mut self, frame: &mut Frame) {
         let rows = self.rows();
-        // Chrome, and a row each; capped by what the terminal has, so a
-        // two-person report is a two-person card. An empty one still needs the
-        // two lines that explain the emptiness.
         let wanted = match rows.is_empty() {
             true => 5,
             false => rows.len() as u16 + CHROME,
         };
-        // The card is as wide as the grid it holds and no wider — a table
-        // stretched across a 200-column terminal puts the totals an eye
-        // movement away from the names — but never so narrow that the window
-        // it is showing cannot be read off the title.
         let available = frame.area().width.min(MAX_WIDTH);
-        // Borders, the marker, the columns, and one space so the totals do not
-        // sit against the frame.
+        // 5 is the borders, the marker and a space beside the frame (ADR-0068).
         let wants = 5 + self.name_width(available as usize) + self.days as usize * CELL + TOTAL;
         let area = frame.area().centered(
             Constraint::Length((wants as u16).clamp(available.min(MIN_WIDTH), available)),
             Constraint::Length(frame.area().height.min(wanted)),
         );
-        // Worked out before the frame is drawn, because how many columns fit
-        // is something the frame itself has to admit to.
         let width = area.width.saturating_sub(2) as usize;
         let name_width = self.name_width(width);
         let (cells, shown) = self.columns(width, name_width);
@@ -416,8 +401,6 @@ impl Screen for ReportScreen<'_> {
                 ])
                 .right_aligned(),
             );
-        // A grid missing columns says how many, rather than letting the totals
-        // look like the sum of what is on screen.
         if hidden > 0 {
             block = block.title_bottom(Line::from(vec![
                 Span::raw(" "),
@@ -471,8 +454,7 @@ impl Screen for ReportScreen<'_> {
             return;
         }
 
-        // The last columns, not the first: what happened this week is what a
-        // window too wide to draw in full is still being asked about.
+        // The latest days are the ones being asked about (ADR-0068).
         let from = self.report.dates.len().saturating_sub(shown);
         let layout = Layout {
             name_width,
@@ -488,8 +470,6 @@ impl Screen for ReportScreen<'_> {
 
         let list = Rect {
             y: body.y + 1,
-            // The totals row sits below the list rather than in it, so it is
-            // still there after scrolling past the last person.
             height: body.height.saturating_sub(2),
             ..body
         };
@@ -531,9 +511,7 @@ impl Screen for ReportScreen<'_> {
             hints,
         );
 
-        // Over the whole terminal rather than over the card: the card is only
-        // as tall as the report, and a key card cut off at the fifth key is
-        // worse than none.
+        // Over the terminal: a card as short as the report cuts the help off (ADR-0068).
         if self.help {
             form::render_help(frame, frame.area(), Self::HELP);
         }
@@ -569,8 +547,6 @@ impl ReportScreen<'_> {
             spans.push(Span::styled(
                 self.head_cell(date, layout.cells),
                 match is_weekend(date) {
-                    // A weekend column is still a column; it is just not one
-                    // most people are expected to have filled in.
                     true => theme::placeholder(),
                     false => theme::label(),
                 },
@@ -583,8 +559,6 @@ impl ReportScreen<'_> {
     fn head_cell(&self, date: &NaiveDate, cells: Cells) -> String {
         match cells {
             Cells::Numeric => format!("{:>CELL$}", column_head(date)),
-            // One letter is all a heat column has room for; the range in the
-            // title is what says which days these are.
             Cells::Heat => format!("{:>HEAT_CELL$}", &column_head(date)[..1]),
             Cells::None => String::new(),
         }
@@ -676,8 +650,6 @@ impl ReportScreen<'_> {
                 Cells::Heat => format!("{:>HEAT_CELL$}", heat(*seconds, layout.peak)),
                 Cells::None => break,
             };
-            // An empty day is a dot, and a dot should not shout; the weekend it
-            // may fall on is dimmer still.
             let style = match (selected, empty, self.report.dates.get(day)) {
                 (true, _, _) => style,
                 (false, true, _) => theme::placeholder(),
@@ -727,7 +699,6 @@ mod tests {
                 vec![
                     booked("Jane D", "2h 30m", "2026-08-20T09:00:00Z"),
                     booked("Ilya A", "1h", "2026-08-21T08:00:00Z"),
-                    // A fortnight back, for the window to be walked onto.
                     booked("Old Hand", "8h", "2026-08-10T09:00:00Z"),
                 ],
             ),
@@ -761,14 +732,11 @@ mod tests {
         let lines = render_lines(&mut screen, 100, 12).join("\n");
 
         assert!(lines.contains("PROJ · last 7 days"), "{lines}");
-        // A column heading each, weekday and day of the month.
         assert!(lines.contains("Su16"), "{lines}");
         assert!(lines.contains("Sa22"), "{lines}");
-        // A row per person, the figure under the day it was booked on.
         assert!(lines.contains("Ilya A"), "{lines}");
         assert!(lines.contains("2h30"), "{lines}");
         assert!(lines.contains("5h"), "{lines}");
-        // Column totals, always in view.
         assert!(lines.contains("all"), "{lines}");
         assert!(lines.contains("7h 30m"), "{lines}");
     }
@@ -841,7 +809,6 @@ mod tests {
         assert_eq!(screen.back, 0);
         assert!(screen.report.people.iter().any(|p| p.name == "Jane D"));
 
-        // Forward from today stays on today; there is nothing after it.
         typed(&mut screen, ">>");
         assert_eq!(screen.back, 0);
 
@@ -859,7 +826,6 @@ mod tests {
         assert!(lines.contains("last 30 days"), "{lines}");
         assert!(lines.contains('█'), "the busiest day is full:\n{lines}");
         assert!(!lines.contains("2h30"), "no room for figures:\n{lines}");
-        // The totals are still figures, whatever the columns do.
         assert!(lines.contains("8h"), "{lines}");
     }
 
@@ -872,7 +838,6 @@ mod tests {
         let mut screen = ReportScreen::new(&source, 200, false);
         let lines = render_lines(&mut screen, 80, 12).join("\n");
         assert!(lines.contains("earlier days not drawn"), "{lines}");
-        // What is not drawn is still counted: the totals cover the whole window.
         assert!(lines.contains("15h 30m"), "{lines}");
     }
 
@@ -885,7 +850,6 @@ mod tests {
         let lines = render_lines(&mut screen, 100, 14).join("\n");
         assert!(lines.contains("PROJ-150"), "{lines}");
 
-        // Biggest first, as everywhere else in the report.
         let rows: Vec<&str> = lines.lines().collect();
         let at_150 = rows.iter().position(|l| l.contains("PROJ-150")).unwrap();
         let at_142 = rows.iter().position(|l| l.contains("PROJ-142")).unwrap();
@@ -921,14 +885,12 @@ mod tests {
         let before = screen.report.people[1].name.clone();
         assert_eq!(before, "Jane D");
 
-        // Widening keeps both people, so the cursor keeps its person.
         typed(&mut screen, "+");
         let Row::Person(p) = screen.rows()[screen.selected] else {
             panic!("the cursor left the person level");
         };
         assert_eq!(screen.report.people[p].name, before);
 
-        // Walking onto a window they booked nothing in puts it back at the top.
         typed(&mut screen, "<");
         assert_eq!(screen.selected, 0);
     }

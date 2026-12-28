@@ -85,8 +85,7 @@ pub const READ_ONLY: &[ReadOnly] = &[
         &["jired", "status"],
         "reads the working copy and the snapshot: what is dirty, behind, or conflicted",
     ),
-    // `st` is the same command under its visible alias, and a permission
-    // system matching literal text does not know that.
+    // Permission rules match literal text, so the alias needs its own entry (SPEC-0016).
     ro(&["jired", "st"], "the alias for `jired status`"),
     ro(
         &["jired", "diff"],
@@ -297,9 +296,6 @@ pub fn run(g: &GlobalArgs, args: &InitAgentsArgs, out: Out) -> Result<ExitCode> 
             |g: &GlobalArgs, out: Out| run(g, &one, out),
         );
     }
-    // The directory that holds the workspaces gets its own, shorter files:
-    // an agent started there loads no workspace's instructions, and has to
-    // ask before every read-only command.
     let here = crate::cli::cmd::session::root(g)?;
     if !crate::cli::cmd::session::in_workspace(g, &here) {
         let members = crate::cli::cmd::holding::workspaces_under(&here);
@@ -329,9 +325,7 @@ fn write_files(
             .map(|m| serde_json::json!({ "dir": m.name, "project": m.project, "server": m.url }))
             .collect::<Vec<_>>()
     });
-    // `out.say` rather than `println!`: a reader that closed the pipe
-    // (`jired init-agents --print | head`) should end the run, not panic in the
-    // middle of it.
+    // `say`, not println!: a closed pipe must end the run, not panic (ADR-0056).
     if args.print {
         let mut printed = serde_json::Map::new();
         if !args.no_docs {
@@ -350,8 +344,6 @@ fn write_files(
             printed.insert(CLAUDE_SETTINGS.to_string(), settings.into());
             printed.insert(CODEX_RULES.to_string(), codex_rules().into());
         }
-        // Nothing written, and in `--json` mode the text is the document:
-        // printed only with `say`, it was zero bytes and exit 0.
         let mut doc = serde_json::json!({
             "files": [],
             "printed": printed,
@@ -395,9 +387,6 @@ fn write_files(
             "{} read-only command(s) may now run without asking",
             READ_ONLY.len()
         ));
-        // Codex ignores a project's `.codex/` until the project is trusted, so
-        // a rules file that silently does nothing is the likely first
-        // experience unless this is said out loud.
         out.say("codex applies these rules once you trust this project's .codex/ layer");
     }
     let mut doc = serde_json::json!({
@@ -473,9 +462,6 @@ pub fn doc_states(root: &Path) -> Vec<(&'static str, DocState)> {
             {
                 DocState::Current
             } else {
-                // Body drift counts as well as a stamp mismatch: a build from
-                // the same version with a changed template is still not what
-                // the file says it is.
                 DocState::Stale {
                     generated_by: stamped_version(&text),
                 }
@@ -565,10 +551,7 @@ pub fn write_block(
 ) -> Result<bool> {
     let existing = std::fs::read_to_string(path).unwrap_or_default();
     let block = format!("{begin}\n{body}\n{end}\n");
-    // The closing marker is looked for after the opening one, so a file whose
-    // prose happens to mention `END jired` above the block cannot be cut at
-    // that mention instead — which would leave the tail of the old block
-    // orphaned below the new one.
+    // Search after the opening marker: prose above may mention the closing one (ADR-0060).
     let start = existing.find(begin_prefix);
     let stop = start.and_then(|s| existing[s..].find(end).map(|e| s + e));
     let updated = match (start, stop) {
@@ -977,9 +960,6 @@ pub fn render() -> String {
          that has one of those names is written with a closing `##` \
          (`## Attachments ##`); keep it, or the text ends there.\n\n",
     );
-    // Rendered from the same constants the parser enforces. A hand-copied list
-    // silently becomes a lie the first time a field is added, and an agent that
-    // trusts it either skips an editable field or edits a rejected one.
     s.push_str(&format!(
         "Editable frontmatter fields: {}. A difference in one of these becomes an API \
          call on the next push. The one exception is `epic`, which jired cannot send \
@@ -1552,9 +1532,7 @@ pub fn render() -> String {
          changes — a filename shape, a section heading, a renamed setting — so run it \
          after upgrading jired. It exits 1 when something needs a human.\n\n",
     );
-    // The sentinels are deliberately not reproduced here. A body containing its
-    // own end marker would be cut short at the wrong place the next time the
-    // block is rewritten, leaving half of the old one behind it.
+    // Never spell the markers out here: the block would be cut at them (ADR-0060).
     s.push_str(&format!(
         "This section of `CLAUDE.md` and `AGENTS.md` is generated, between the \
          `BEGIN jired` and `END jired` HTML comments that bracket it; anything \
@@ -1739,8 +1717,6 @@ pub fn render() -> String {
     recipes(&mut s);
     traps(&mut s);
 
-    // The same list the permission files are built from, so an agent reading
-    // these docs knows what it can run before it tries and gets stopped.
     s.push_str("## Commands you may run without asking\n\n");
     s.push_str(&format!(
         "`jired init-agents` grants these in `{CLAUDE_SETTINGS}` and `{CODEX_RULES}`. \
@@ -1765,8 +1741,6 @@ pub fn render() -> String {
             def.env, def.key, def.doc
         ));
     }
-    // No config key and no flag, but they still change what jired does —
-    // `JIRED_SECRET_KEY` is what makes a headless run possible at all.
     for (env, doc) in keys::ENV_ONLY {
         s.push_str(&format!("| `{env}` | — | {doc} |\n"));
     }
@@ -1888,8 +1862,6 @@ mod tests {
             );
             assert!(doc.contains(def.key), "{} is missing", def.key);
         }
-        // Not settings, but a headless run is impossible without knowing about
-        // JIRED_SECRET_KEY, and it appears in no other table.
         for (env, _) in keys::ENV_ONLY {
             assert!(
                 doc.contains(env),
@@ -1907,8 +1879,6 @@ mod tests {
     /// one fails here until somebody decides which.
     #[test]
     fn every_command_is_either_granted_or_a_known_writer() {
-        // What each of these writes, so that putting a read-only command here
-        // to quiet the test would have to be written down as a lie first.
         const WRITES: &[(&str, &str)] = &[
             ("init", "creates the workspace and stores credentials"),
             ("comment", "stages a comment in the file"),
@@ -2003,8 +1973,6 @@ mod tests {
                 "frontmatter field `{field}` is missing from the generated docs"
             );
         }
-        // Each list has to appear under its own heading, or "editable" and
-        // "read-only" could be swapped and every field would still be present.
         for (label, fields) in [
             ("Editable frontmatter fields: ", frontmatter::EDITABLE),
             ("Read-only fields: ", frontmatter::READ_ONLY),
@@ -2131,7 +2099,6 @@ mod tests {
         let root = root_doc_states(dir.path(), &members);
         assert_eq!(root[0], ("CLAUDE.md", DocState::Current));
         assert_eq!(root[1], ("AGENTS.md", DocState::Missing));
-        // A second workspace is a different table: the block is stale.
         let more = [member("ALPHA", "DC"), member("BETA", "INFRA")];
         assert!(matches!(
             root_doc_states(dir.path(), &more)[0].1,
@@ -2200,7 +2167,6 @@ mod tests {
             "| `permission-scheme.toml` |",
             "## Permission scheme",
             "`projectRole:NAME`",
-            // An agent that deletes a line to revoke must learn it is refused.
             "write `KEY = []`",
             "jired push permission-scheme.toml --dry-run",
             "No `--push` on another command sends it",
@@ -2243,7 +2209,6 @@ mod tests {
         ] {
             assert!(doc.contains(needle), "generated docs missing {needle:?}");
         }
-        // Every command must be listed so agents can discover them.
         assert!(doc.contains("| `jired pull` |"));
         assert!(doc.contains("| `jired schema` |"));
     }
@@ -2268,8 +2233,6 @@ mod tests {
                 .get_subcommands()
                 .find(|s| s.get_name() == name || s.get_all_aliases().any(|a| a == name))
                 .unwrap_or_else(|| panic!("`jired {name}` is not a command"));
-            // A second word is either a subcommand of the first or a flag it
-            // takes; either way it has to be spelled the way clap spells it.
             if let Some(word) = r.argv.get(2) {
                 let known = if let Some(flag) = word.strip_prefix("--") {
                     sub.get_arguments().any(|a| a.get_long() == Some(flag))
@@ -2291,8 +2254,6 @@ mod tests {
         let docs = render();
         assert_eq!(claude.len(), READ_ONLY.len());
         for r in READ_ONLY {
-            // The docs are the third copy of the list, and the one an agent
-            // reads before it decides what to try.
             assert!(
                 docs.contains(&format!("| `{}` |", r.argv.join(" "))),
                 "the generated docs do not list {:?}",
@@ -2342,8 +2303,6 @@ mod tests {
                     "`{line}` writes and must not be granted unqualified"
                 );
             }
-            // The qualified ones earn their place with the flag that makes them
-            // read-only, and only that flag.
             if !bare {
                 assert!(
                     !line.contains("--dry-run") || r.argv.last() == Some(&"--dry-run"),
@@ -2367,7 +2326,6 @@ mod tests {
         let allow = merged["permissions"]["allow"].as_array().unwrap();
         assert_eq!(allow[0], "Bash(git status:*)");
         assert!(claude_settings_current(&merged));
-        // And merging twice adds nothing a second time.
         let again: serde_json::Value =
             serde_json::from_str(&claude_settings(&merged).unwrap()).unwrap();
         assert_eq!(again, merged);
@@ -2390,7 +2348,6 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "prefix_rule(pattern = [\"make\", \"test\"])\n").unwrap();
         assert!(write_permissions(dir.path()).unwrap());
-        // Idempotent: a second run finds both files already current.
         assert!(!write_permissions(dir.path()).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("[\"make\", \"test\"]"));
@@ -2422,8 +2379,6 @@ mod tests {
         let root = dir.path();
         let states = || -> Vec<DocState> { doc_states(root).into_iter().map(|(_, s)| s).collect() };
 
-        // Nothing written yet: missing, not stale. A workspace that never asked
-        // for instructions is not carrying wrong ones.
         assert_eq!(states(), vec![DocState::Missing, DocState::Missing]);
 
         for name in DOCS {
@@ -2435,7 +2390,6 @@ mod tests {
             Some(env!("CARGO_PKG_VERSION"))
         );
 
-        // An older jired's stamp, and a block from before stamping.
         std::fs::write(
             root.join("CLAUDE.md"),
             format!("{BEGIN_PREFIX} v0.0.1 -->\nold body\n{END}\n"),
@@ -2456,8 +2410,6 @@ mod tests {
             ]
         );
 
-        // And regenerating replaces the differently-stamped block in place
-        // rather than appending a second one under it.
         let path = root.join("CLAUDE.md");
         write_managed_block(&path, &render()).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();

@@ -1,11 +1,11 @@
 //! Attachment files [M3.3, M8].
 //!
-//! Downloads are lazy by default (decision D5): a workspace of ten thousand
+//! Downloads are lazy by default (ADR-0005): a workspace of ten thousand
 //! issues would otherwise pull gigabytes nobody asked for. Anything above the
 //! threshold is represented by a small stub file recording what it is and how
 //! to fetch it, so the folder still shows the truth about what the issue has.
 //!
-//! An attachless workspace (D28) goes further and has a pull write nothing
+//! An attachless workspace (ADR-0028) goes further and has a pull write nothing
 //! here at all: the metadata every issue payload carries is in `state.db` and
 //! in the file's `## Attachments`, and content comes only from
 //! `jired attachments pull`. The issue file does not depend on which, so the
@@ -20,9 +20,9 @@ use std::path::{Path, PathBuf};
 /// What a pull keeps of attachment content: `attachments.mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// Small files downloaded, the rest stubbed (D5).
+    /// Small files downloaded, the rest stubbed (ADR-0005).
     Lazy,
-    /// Nothing downloaded, no folder or stub written (D28).
+    /// Nothing downloaded, no folder or stub written (ADR-0028).
     Attachless,
 }
 
@@ -32,9 +32,7 @@ impl Mode {
         let value = resolver
             .resolve_value("attachments.mode")?
             .unwrap_or_else(|| "lazy".into());
-        // Checked here too, not only by `config set`: an environment variable
-        // or a hand-edited file never went through it, and an unknown mode
-        // read as lazy would download what the user meant to keep out.
+        // Environment and hand edits skip `config set`, so check here too (ADR-0079).
         Ok(
             match crate::config::keys::canonicalize("attachments.mode", &value)?.as_str() {
                 "attachless" => Mode::Attachless,
@@ -166,9 +164,6 @@ pub fn sync_folder(
                     downloaded += 1;
                     continue;
                 }
-                // A failed download must not lose the record of the file — and
-                // must not be a log line either: the user asked for this
-                // attachment and needs to know it is not there.
                 Err(e) => warnings.push(format!(
                     "{issue_key}: cannot download {}: {}",
                     a.filename, e.message
@@ -235,8 +230,6 @@ pub fn pending_uploads(state: &StateStore, issue_key: &str, dir: &Path) -> Resul
             };
             !name.ends_with(STUB_SUFFIX) && !known.contains(name) && !name.starts_with('.')
         })
-        // Hashed only when the name matches, so a status over a large folder
-        // reads nothing it did not already.
         .filter(|p| !is_jireds_copy(p, &tombstones))
         .collect();
     out.sort();
@@ -275,7 +268,6 @@ pub fn settle(state: &StateStore, issue_key: &str, dir: &Path) -> Result<()> {
         .collect();
     for t in state.attachment_tombstones(issue_key)? {
         let path = dir.join(&t.filename);
-        // A live attachment of the same name owns the file now.
         if !live.contains(&t.filename) && is_jireds_copy(&path, std::slice::from_ref(&t)) {
             std::fs::remove_file(&path).map_err(crate::error::io_ctx("remove", &path))?;
         }
@@ -295,7 +287,7 @@ pub fn settle(state: &StateStore, issue_key: &str, dir: &Path) -> Result<()> {
             std::fs::remove_file(&path).map_err(crate::error::io_ctx("remove", &path))?;
         }
     }
-    // Fails, as it should, on a folder with anything left in it.
+    // Fails, as it should, on a folder with anything left in it (ADR-0079).
     let _ = std::fs::remove_dir(dir);
     Ok(())
 }
@@ -371,7 +363,6 @@ mod tests {
         std::fs::write(dir.path().join("big.bin.jiredstub"), b"{}").unwrap();
         std::fs::write(dir.path().join(".DS_Store"), b"junk").unwrap();
 
-        // Record `known.txt` as already on the server.
         let issue = crate::api::RemoteIssue {
             key: "P-1".into(),
             id: "1".into(),

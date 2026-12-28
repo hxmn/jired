@@ -2,7 +2,7 @@
 //!
 //! Everything here except [`pending_op`](StateStore::pending_ops) is a cache:
 //! deleting the file and re-running `jired fetch` must always recover, which is
-//! why nothing irreplaceable is stored in it (decision D17).
+//! why nothing irreplaceable is stored in it (ADR-0017).
 
 use crate::api::model::{parse_timestamp, RemoteIssue};
 use crate::api::{Markup, RichText};
@@ -122,18 +122,11 @@ CREATE TABLE changelog (
 CREATE INDEX changelog_issue ON changelog(issue_key, created);
 "#,
     },
-    // When this machine last opened the issue, for the "what was I just in"
-    // sort in the issue picker. The one thing in here a `fetch` cannot rebuild
-    // (D17) — deliberately, because the server does not know it and never will.
-    // Losing it costs one sort order and nothing else, which is why it is
-    // allowed to live in the deletable database rather than earning a precious
-    // one of its own.
+    // A fetch cannot rebuild this, but losing it costs only a sort order (ADR-0017).
     Migration {
         version: 3,
         sql: "ALTER TABLE issue ADD COLUMN viewed_at TEXT;",
     },
-    // A project's versions, so `fix_versions:` can be checked at plan time and a
-    // version `release create` has just made resolves before the next fetch.
     Migration {
         version: 4,
         sql: r#"
@@ -146,11 +139,7 @@ CREATE TABLE version (
 CREATE INDEX version_project ON version(project, name);
 "#,
     },
-    // An attachment the server stopped listing whose content jired put in the
-    // folder itself, by download or by upload. Forgetting the row made that
-    // copy look like a file the user had dropped in, and the next push sent
-    // it back to Jira; the row stays, marked, until the pull that removes the
-    // copy. One with no recorded hash was never written by jired, and goes.
+    // Marks jired's own copy, so the next push does not send it back (ADR-0079).
     Migration {
         version: 5,
         sql: "ALTER TABLE attachment ADD COLUMN deleted_remote INTEGER NOT NULL DEFAULT 0;",
@@ -382,8 +371,6 @@ impl StateStore {
         Ok(Self { conn })
     }
 
-    // ---- workspace key/value -------------------------------------------------
-
     fn scope(&self) -> Result<Scope<'_>> {
         Scope::open(&self.conn)
     }
@@ -449,7 +436,6 @@ impl StateStore {
         project: &str,
         side: SchemeSide,
     ) -> Result<Option<serde_json::Value>> {
-        // A snapshot this binary cannot read is a cache miss, as a version is.
         Ok(self
             .read_meta(&scheme_key(project, side))?
             .and_then(|text| serde_json::from_str(&text).ok()))
@@ -565,8 +551,6 @@ impl StateStore {
         Ok(updated.as_deref().and_then(crate::value::timestamp_offset))
     }
 
-    // ---- issues --------------------------------------------------------------
-
     /// Record a freshly fetched issue as the remote-tracking snapshot.
     ///
     /// Returns true when the snapshot actually changed, which is what `fetch`
@@ -610,10 +594,7 @@ impl StateStore {
 
         self.replace_comments(issue)?;
         self.replace_attachments(issue)?;
-        // The stored stamp is to the second, and two writes inside one second
-        // — an upload and an edit straight after it — read as one: the pull
-        // reported nothing changed and left the file behind the server. The
-        // payload keeps Jira's own milliseconds, so it settles a tie.
+        // Two writes in one second tie, so the raw milliseconds decide (ADR-0078).
         let moved_within_the_second = match (exact_before, exact_updated(&issue.raw)) {
             (Some(before), Some(now)) => before != now,
             _ => false,
@@ -841,8 +822,6 @@ impl StateStore {
                 params![from, to],
             )?;
         }
-        // The changelog's watermark goes with the issue; the project a `NEW-`
-        // issue was made for is spent once the server has made it.
         tx.execute(
             "UPDATE workspace SET key = ?2 WHERE key = ?1",
             params![
@@ -858,12 +837,9 @@ impl StateStore {
         Ok(())
     }
 
-    // ---- comments ------------------------------------------------------------
-
     fn replace_comments(&self, issue: &RemoteIssue) -> Result<()> {
         let tx = self.scope()?;
-        // Comments absent from the payload were deleted on the server; keep the
-        // row so a merge can tell "deleted remotely" from "never existed".
+        // Marked, not deleted: a merge must tell deleted from never seen (ADR-0076).
         tx.execute(
             "UPDATE comment SET deleted_remote = 1 WHERE issue_key = ?1",
             [&issue.key],
@@ -946,18 +922,9 @@ impl StateStore {
         Ok(())
     }
 
-    // ---- attachments ---------------------------------------------------------
-
     fn replace_attachments(&self, issue: &RemoteIssue) -> Result<()> {
         let tx = self.scope()?;
-        // An attachment the server no longer lists is gone: kept, pull went on
-        // trying to download it, and a local file of the same name was never
-        // offered for upload. Only a payload that carries the list says so; a
-        // listing fetched without the field says nothing about attachments.
-        //
-        // A row whose content jired wrote into the folder is kept as a
-        // tombstone instead: `fetch` touches no file, so until a pull removes
-        // the copy, the row is what tells it from a file to upload.
+        // Only a payload with the list says one is gone; jired's copies stay (ADR-0079).
         if issue.raw.pointer("/fields/attachment").is_some() {
             let ids: Vec<&str> = issue.attachments.iter().map(|a| a.id.as_str()).collect();
             let listed = serde_json::to_string(&ids)?;
@@ -1097,8 +1064,6 @@ impl StateStore {
         Ok(())
     }
 
-    // ---- boards and sprints --------------------------------------------------
-
     pub fn save_boards(&self, boards: &[BoardRow]) -> Result<()> {
         let tx = self.scope()?;
         for b in boards {
@@ -1175,8 +1140,6 @@ impl StateStore {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    // ---- link types ----------------------------------------------------------
-
     /// The instance's link types as the last fetch listed them, so `jired link`
     /// can check a direction while the typo is still on screen, offline.
     /// Empty when no fetch has listed them, which is not "none exist".
@@ -1190,8 +1153,6 @@ impl StateStore {
     pub fn save_link_types(&self, types: &[crate::api::IssueLinkType]) -> Result<()> {
         self.set_meta("link_types", &serde_json::to_string(types)?)
     }
-
-    // ---- versions ------------------------------------------------------------
 
     /// Replace everything known about a project's versions with a full listing.
     ///
@@ -1246,8 +1207,7 @@ impl StateStore {
         let rows = stmt.query_map([project.to_ascii_uppercase()], |r| r.get::<_, String>(0))?;
         let mut out: Vec<crate::api::Version> = Vec::new();
         for raw in rows {
-            // A row this binary cannot read is a cache miss, not a corrupt
-            // database: the next fetch rewrites it.
+            // A row this binary cannot read is a cache miss, not corruption (ADR-0074).
             if let Ok(v) = serde_json::from_str(&raw?) {
                 out.push(v);
             }
@@ -1266,8 +1226,6 @@ impl StateStore {
     pub fn versions_complete(&self, project: &str) -> Result<bool> {
         Ok(self.read_meta(&versions_key(project))?.is_some())
     }
-
-    // ---- changelog -----------------------------------------------------------
 
     pub fn save_changelog(
         &self,
@@ -1335,8 +1293,6 @@ impl StateStore {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    // ---- field metadata ------------------------------------------------------
-
     /// Cache the instance's field definitions.
     ///
     /// Custom-field ids differ per Jira instance, so every code path that
@@ -1346,9 +1302,6 @@ impl StateStore {
         let tx = self.scope()?;
         tx.execute("DELETE FROM field_meta", [])?;
         for f in fields {
-            // The column has always been called schema_json; it now holds the
-            // whole schema rather than only its type. Older rows hold the bare
-            // type string and are read back as such.
             let schema = f.schema_type.as_ref().map(|t| {
                 let mut schema = serde_json::json!({ "type": t });
                 if let Some(i) = &f.items {
@@ -1403,8 +1356,6 @@ impl StateStore {
         ))
     }
 
-    // ---- lossy regions -------------------------------------------------------
-
     pub fn replace_raw_blocks(
         &self,
         issue_key: &str,
@@ -1443,8 +1394,6 @@ impl StateStore {
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
-
-    // ---- push journal --------------------------------------------------------
 
     pub fn journal_ops(&self, issue_key: &str, ops: &[(String, String)]) -> Result<Vec<i64>> {
         let tx = self.scope()?;
@@ -1504,8 +1453,7 @@ impl StateStore {
         Ok(at.map(|t| {
             DateTime::parse_from_rfc3339(&t)
                 .map(|t| t.with_timezone(&Utc))
-                // An unreadable stamp still says a create went out; a day back
-                // is the window to look in.
+                // An unreadable stamp still means a create went out; look a day back (ADR-0073).
                 .unwrap_or_else(|_| Utc::now() - chrono::Duration::days(1))
         }))
     }
@@ -1515,8 +1463,6 @@ impl StateStore {
             .execute("DELETE FROM pending_op WHERE issue_key = ?1", [issue_key])?;
         Ok(())
     }
-
-    // ---- conflicts -----------------------------------------------------------
 
     pub fn record_conflict(
         &self,
@@ -1678,8 +1624,6 @@ fn versions_key(project: &str) -> String {
 }
 
 fn issue_row_from(r: &rusqlite::Row<'_>) -> Result<IssueRow> {
-    // Read first: a message about a corrupt row is close to useless without the
-    // key of the row it is about.
     let key: String = r.get(0)?;
     let base_raw: Option<String> = r.get(2)?;
     let base_updated: Option<String> = r.get(3)?;
@@ -1734,7 +1678,7 @@ fn issue_row_from(r: &rusqlite::Row<'_>) -> Result<IssueRow> {
     })
 }
 
-/// Content hash used for change detection (decision D18).
+/// Content hash used for change detection (ADR-0018).
 /// Read back what `save_field_meta` wrote, tolerating the bare type string that
 /// databases written by earlier versions hold.
 fn parse_schema(stored: Option<String>) -> (Option<String>, Option<String>, Option<String>) {
@@ -2061,7 +2005,6 @@ mod tests {
             }]
         );
 
-        // Listed again, it is live again.
         s.upsert_remote(&with(&["1"], "2026-08-16T14:00:00Z"))
             .unwrap();
         assert_eq!(s.attachments("PROJ-1").unwrap().len(), 1);
@@ -2150,8 +2093,6 @@ mod tests {
         )
         .unwrap();
         assert!(s.versions_complete("tsk").unwrap());
-        // Wholesale: a version gone from the server is gone from here, and the
-        // ids sort as numbers, oldest first.
         let names: Vec<String> = s
             .versions("TSK")
             .unwrap()
@@ -2160,7 +2101,6 @@ mod tests {
             .collect();
         assert_eq!(names, ["0.3.0", "0.4.0"]);
 
-        // A rename is an upsert by id, not a second version.
         s.save_versions("TSK", &[version("10010", "0.4.1")])
             .unwrap();
         let names: Vec<String> = s
@@ -2274,8 +2214,6 @@ mod tests {
             .unwrap();
 
         assert_eq!(s.reconcile_subtasks().unwrap(), ["P-1"]);
-        // Kept, because the store not knowing P-9 says nothing about Jira; the
-        // new ones follow in the order they were created.
         assert_eq!(listed(&s, "P-1"), ["P-9", "P-2", "P-3"]);
         assert!(s.issue("P-1").unwrap().unwrap().is_behind());
         assert!(s.reconcile_subtasks().unwrap().is_empty(), "settled");
@@ -2305,14 +2243,12 @@ mod tests {
         s.upsert_remote(&family("P-3", "3", Some("P-2"), true, json!([])))
             .unwrap();
 
-        // P-1 was read after P-3 last was: its list is the newer word.
         fetched_at(&s, "P-3", "2026-08-01T00:00:00Z");
         fetched_at(&s, "P-1", "2026-08-02T00:00:00Z");
         fetched_at(&s, "P-2", "2026-08-01T00:00:00Z");
         assert_eq!(s.reconcile_subtasks().unwrap(), ["P-2"]);
         assert_eq!(listed(&s, "P-1"), ["P-3"]);
 
-        // P-3 read again later, still under P-2: now it has moved.
         fetched_at(&s, "P-3", "2026-08-03T00:00:00Z");
         assert_eq!(s.reconcile_subtasks().unwrap(), ["P-1"]);
         assert!(listed(&s, "P-1").is_empty());

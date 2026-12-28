@@ -7,7 +7,7 @@
 //! keeps a link from ever being mistaken for a second copy of an issue.
 //!
 //! The one exception is deliberate: a file moved between `boards/<board>/<col>/`
-//! folders is read as a staged transition (decision D4), because dragging a card
+//! folders is read as a staged transition (ADR-0004), because dragging a card
 //! is what someone means by it.
 
 use crate::error::Result;
@@ -55,9 +55,7 @@ pub fn regroup(engine: &Engine, root: &Path, options: &GroupOptions) -> Result<G
     let files = engine.projector.scan()?;
     let markup = engine.markup();
 
-    // Clearing first is what makes this idempotent: a group someone renamed or
-    // an issue that left a sprint would otherwise linger forever. Only what
-    // jired made goes; see `clear_group`.
+    // Cleared first, or a renamed group or a left sprint would linger (ADR-0082).
     for name in [
         naming::GROUP_PARENT,
         naming::GROUP_SPRINTS,
@@ -74,20 +72,15 @@ pub fn regroup(engine: &Engine, root: &Path, options: &GroupOptions) -> Result<G
         if row.deleted_remote || !files.contains_key(&row.key) {
             continue;
         }
-        // Prefer base: it describes the file that is actually on disk. An
-        // issue fetched but never pulled has only a remote snapshot, and
-        // grouping it would point at a file that does not exist.
+        // Base describes the file on disk; an unpulled issue has none (ADR-0082).
         let Some(snapshot) = row.base.as_ref() else {
             continue;
         };
         let issue = crate::api::normalize::issue_from_json(&snapshot.raw, markup, &field_map)?;
 
-        // An epic link and a parent are the same relationship for grouping.
         if let Some(parent) = issue.fields.parent.or(issue.fields.epic) {
             by_parent.entry(parent).or_default().push(row.key.clone());
         }
-        // An issue that rolled over is in both sprints, and belongs in both
-        // folders: the one it is in now, and the one someone is looking back at.
         for sprint in issue.fields.sprint {
             by_sprint.entry(sprint).or_default().push(row.key.clone());
         }
@@ -106,10 +99,6 @@ pub fn regroup(engine: &Engine, root: &Path, options: &GroupOptions) -> Result<G
     };
 
     for (parent, children) in &by_parent {
-        // Name the folder after the parent's own file when we have it, so the
-        // folder reads like the issue rather than like a key.
-        // A parent whose own file is not in the workspace still gets a folder;
-        // padding its key keeps those sorting with the rest.
         let label = files
             .get(parent)
             .map(|f| f.relative.trim_end_matches(".md").to_string())
@@ -204,9 +193,7 @@ fn link_all(
             continue;
         };
         let link = dir.join(&file.relative);
-        // Still here after the clearing, so not one jired made: an editor
-        // that saves by writing a new file and renaming it over the link
-        // leaves the edit here, and replacing it would lose it.
+        // An editor may have replaced the link; overwriting loses the edit (ADR-0082).
         if std::fs::symlink_metadata(&link).is_ok() {
             report.warnings.push(format!(
                 "{}: not a link jired made, so it was left as it is; an edit in it \
@@ -377,7 +364,7 @@ pub struct BoardMove {
 }
 
 /// Find issues whose board link no longer sits in the column their status
-/// implies (decision D4).
+/// implies (ADR-0004).
 ///
 /// Moving a card is the natural way to change a status on a board, so the move
 /// is staged as a transition and applied by `push` — the same single mutation
@@ -395,7 +382,6 @@ pub fn detect_moves(engine: &Engine, root: &Path) -> Result<(Vec<BoardMove>, Vec
     let markup = engine.markup();
     let field_map = engine.state.field_map()?;
 
-    // Where each issue's status says it should be.
     let mut expected: BTreeMap<String, (String, String)> = BTreeMap::new();
     for row in engine.state.issues()? {
         let Some(snapshot) = &row.base else { continue };
@@ -418,9 +404,7 @@ pub fn detect_moves(engine: &Engine, root: &Path) -> Result<(Vec<BoardMove>, Vec
                 continue;
             }
             let column_name = column_entry.file_name().to_string_lossy().into_owned();
-            // Every column this folder stands for, not the first: two columns
-            // whose names sanitize alike share a folder in `regroup`, and a
-            // card there belongs to whichever of them holds its status.
+            // Columns whose names sanitize alike share one folder (ADR-0082).
             let same_folder: Vec<&crate::api::BoardColumn> = board
                 .columns
                 .iter()
@@ -448,14 +432,10 @@ pub fn detect_moves(engine: &Engine, root: &Path) -> Result<(Vec<BoardMove>, Vec
                     ));
                     continue;
                 };
-                // Still where it belongs.
                 if same_folder.iter().any(|c| c.status_ids.contains(status_id)) {
                     continue;
                 }
-                // A transition to the status the issue already has is no
-                // change at all, and pushing one asks Jira for a transition
-                // the workflow does not offer. Whatever made the folder and
-                // the mapping disagree, it is not something the user did.
+                // Not a user's move, and the workflow offers no such transition (ADR-0082).
                 if status_name.eq_ignore_ascii_case(&column.name) {
                     continue;
                 }

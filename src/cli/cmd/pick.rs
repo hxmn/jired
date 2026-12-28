@@ -59,9 +59,6 @@ pub fn choose(ctx: &mut Context, title: &str, listing: Listing) -> Result<String
     }
 
     let chosen = crate::tui::run(&mut screen)?;
-    // Remembered whether or not an issue was chosen: re-ordering the list and
-    // then deciding against everything in it is still a decision about the
-    // order, and losing it would punish looking around.
     remember(ctx, sort, &scope, screen.sort(), &screen.scope());
 
     chosen.ok_or_else(|| JiredError::usage("no issue chosen").with_hint("nothing was changed"))
@@ -128,8 +125,6 @@ fn remember(ctx: &mut Context, was_sort: Sort, was_scope: &Scope, sort: Sort, sc
         }
         file.save_to(&ctx.workspace.config_path())
     };
-    // A preference that could not be saved is worth a line, not a failure: the
-    // issue was chosen and the command it was chosen for still has work to do.
     if let Err(e) = write() {
         ctx.out
             .warn(format!("could not remember the list settings: {e}"));
@@ -152,9 +147,6 @@ fn issues(ctx: &mut Context, listing: Listing) -> Result<Vec<KnownIssue>> {
         .into_iter()
         .filter(|i| files.contains_key(&i.key))
         .collect();
-    // Locally created issues have no snapshot to build a row out of, so the
-    // file is the only thing that knows about them. Left out, the one issue
-    // someone just wrote would be the one the picker could not find.
     for (key, file) in &files {
         if issues.iter().any(|i| &i.key == key) {
             continue;
@@ -166,8 +158,6 @@ fn issues(ctx: &mut Context, listing: Listing) -> Result<Vec<KnownIssue>> {
             summary: fm.summary.clone(),
             issue_type: fm.issue_type.clone(),
             status: fm.status.clone(),
-            // The file carries no status category: it is a Jira concept, and
-            // an issue that has never been to the server has no answer for it.
             status_category: String::new(),
             priority: fm.priority.clone().unwrap_or_default(),
             assignee: fm.assignee.as_deref().map(display_name).unwrap_or_default(),

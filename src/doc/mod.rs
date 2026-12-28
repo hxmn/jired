@@ -42,7 +42,7 @@ pub const SECTIONS: [&str; 6] = [
 #[derive(Debug, Clone, PartialEq)]
 pub struct IssueDoc {
     pub frontmatter: Frontmatter,
-    /// Text of the `# ` heading. Cosmetic: frontmatter `summary` wins (D6).
+    /// Text of the `# ` heading. Cosmetic: frontmatter `summary` wins (ADR-0006).
     pub heading: String,
     /// Anything between the title and the first `## ` section, kept in place.
     pub preamble: String,
@@ -142,7 +142,6 @@ impl IssueDoc {
                     Some((_, lines)) => lines.push(l),
                     None => preamble.push(l),
                 },
-                // Deeper headings belong to whichever section is open.
                 Scanned::Heading { raw, .. } => match &mut current {
                     Some((_, lines)) => lines.push(raw),
                     None => preamble.push(raw),
@@ -184,8 +183,6 @@ impl IssueDoc {
     pub fn checklist_text(&self) -> String {
         let mut out = String::new();
         for (i, entry) in self.checklist.iter().enumerate() {
-            // A header opens a group, so it needs air above it — but not when
-            // it is the first thing in the section.
             if i > 0 && matches!(entry, ChecklistEntry::Header(_)) {
                 out.push('\n');
             }
@@ -288,7 +285,6 @@ impl IssueDoc {
             }
         }
 
-        // Exactly one trailing newline keeps diffs and hashes stable.
         Ok(format!("{}\n", out.trim_end()))
     }
 
@@ -512,8 +508,6 @@ pub fn split_frontmatter(text: &str) -> Result<(String, String)> {
         .strip_prefix("---\n")
         .or_else(|| text.strip_prefix("---\r\n"))
         .ok_or_else(|| {
-            // A usage error, not a generic one: a file in this state was
-            // hand-edited, and that is the same class of mistake as a bad flag.
             JiredError::usage("the file does not start with a YAML frontmatter block")
                 .with_hint("an issue file must begin with a line containing only `---`")
         })?;
@@ -644,7 +638,6 @@ fn parse_checklist(content: &str) -> Vec<ChecklistEntry> {
                     description: None,
                 }));
             }
-            // Indented text under an item is that item's note.
             None => {
                 if let Some(ChecklistEntry::Item(last)) = out.last_mut() {
                     let note = line.trim();
@@ -710,10 +703,7 @@ fn parse_children(content: &str) -> Vec<ChildItem> {
 
 fn render_child_item(item: &ChildItem) -> String {
     let mark = if item.checked { 'x' } else { ' ' };
-    // Trimmed here too, not only where the item is built: a checkbox line
-    // cannot carry whitespace at its edges through a parse, so writing one that
-    // reads back as a different title is a difference jired would then report
-    // against itself.
+    // A parse trims the title; untrimmed, jired would report its own edit (ADR-0043).
     let title = item.title.trim();
     match &item.key {
         Some(k) => format!("- [{mark}] {k} {title}"),
@@ -743,7 +733,7 @@ pub fn split_leading_key(text: &str) -> (Option<String>, &str) {
     (None, text)
 }
 
-/// Prefix jired gives an issue that exists only locally (decision D14).
+/// Prefix jired gives an issue that exists only locally (ADR-0014).
 pub const TEMP_KEY_PREFIX: &str = "NEW-";
 
 /// `NEW-5e0227` — a locally created issue that has no server key yet.
@@ -765,10 +755,7 @@ fn parse_comments(content: &str) -> Result<Vec<CommentBlock>> {
 
     for line in ScanLines::new(content) {
         match line {
-            // A heading inside an entry's body is body, unless it carries an
-            // entry's marker. Before the first entry there is no body to put
-            // it in, and the heading is read as an entry so a missing marker
-            // is reported rather than dropped.
+            // Before the first entry any heading is one, so a lost marker is reported (ADR-0043).
             Scanned::Heading { level: 3, text, .. }
                 if current.is_none() || is_entry_heading(text) =>
             {
@@ -820,7 +807,7 @@ fn parse_comment_heading(text: &str) -> Result<CommentBlock> {
     }
 
     let id = marker.strip_prefix("c-").unwrap_or(marker).to_string();
-    // The separator is an em dash; accept a hyphen too since editors mangle it.
+    // Editors mangle the em dash, so a hyphen separates too (ADR-0043).
     let (author, timestamp) = match tail.split_once('—').or_else(|| tail.split_once(" - ")) {
         Some((a, t)) => (a.trim().to_string(), t.trim().to_string()),
         None => (tail.to_string(), String::new()),
@@ -860,10 +847,7 @@ fn parse_worklogs(content: &str) -> Result<Vec<WorklogEntry>> {
 
     for line in ScanLines::new(content) {
         match line {
-            // A heading inside an entry's body is body, unless it carries an
-            // entry's marker. Before the first entry there is no body to put
-            // it in, and the heading is read as an entry so a missing marker
-            // is reported rather than dropped.
+            // Before the first entry any heading is one, so a lost marker is reported (ADR-0043).
             Scanned::Heading { level: 3, text, .. }
                 if current.is_none() || is_entry_heading(text) =>
             {
@@ -907,7 +891,7 @@ fn parse_worklog_heading(text: &str) -> Result<WorklogEntry> {
     })?;
     let marker = rest[1..inner_end].trim();
 
-    // The separator is an em dash; accept a hyphen too since editors mangle it.
+    // Editors mangle the em dash, so a hyphen separates too (ADR-0043).
     let tail = rest[inner_end + 1..].trim().replace(" - ", " — ");
     let mut parts = tail
         .split('—')
@@ -917,9 +901,6 @@ fn parse_worklog_heading(text: &str) -> Result<WorklogEntry> {
 
     let time_spent = parts.next().unwrap_or_default();
     if time_spent.is_empty() {
-        // `## Comments` and `## Worklogs` share the `### [new]` shape, and a
-        // comment written one section too low lands here, so the hint names
-        // both ways out.
         return Err(
             JiredError::generic(format!("worklog `### {rest}` says no amount of time")).with_hint(
                 "write it after the marker: `### [new] 2h 30m` — \
@@ -930,8 +911,6 @@ fn parse_worklog_heading(text: &str) -> Result<WorklogEntry> {
 
     let (mut author, mut started) = (String::new(), String::new());
     for part in parts {
-        // A start time written by hand may name no zone; it means the one the
-        // person writing it is in, which is also the one jired showed them.
         if started.is_empty() && crate::value::parse_local_timestamp(&part).is_some() {
             started = part;
         } else if author.is_empty() {
@@ -989,8 +968,7 @@ fn parse_attachments(content: &str) -> Vec<AttachmentLine> {
             let name_end = t.find("](")?;
             let filename = t[1..name_end].to_string();
             let rest = &t[name_end + 2..];
-            // `<…>` is how a target with spaces is written now; a bare one is
-            // how every file before that has it.
+            // Older files hold the path bare, without `<…>` (ADR-0043).
             let (path, after) = match rest.strip_prefix('<') {
                 Some(inner) => {
                     let end = inner.find(">)")?;
@@ -1066,7 +1044,6 @@ mod tests {
         let read_back = parse_children(&line);
         assert_eq!(read_back.len(), 1);
         assert_eq!(read_back[0].title, "Реализовать иерархию");
-        // And again, so nothing drifts on the second write.
         assert_eq!(render_child_item(&read_back[0]), line);
     }
 
@@ -1149,7 +1126,6 @@ mod tests {
         assert_eq!(doc.worklogs[0].time_spent, "1h");
         assert!(doc.worklogs[0].author.is_empty());
         assert_eq!(doc.worklogs[0].started, "2026-08-20T08:00:00Z");
-        // And it survives a round trip, which is what push compares against.
         let again = IssueDoc::parse(&doc.render().unwrap()).unwrap();
         assert_eq!(doc.worklogs, again.worklogs);
     }
@@ -1177,7 +1153,6 @@ mod tests {
         assert_eq!(parse_duration("1d"), Some(8 * 3600));
         assert_eq!(parse_duration("1w"), Some(40 * 3600));
         assert_eq!(parse_duration("45M"), Some(2700));
-        // A bare number means minutes only because of an instance setting.
         assert_eq!(parse_duration("90"), None);
         assert_eq!(parse_duration("2h 30"), None);
         assert_eq!(parse_duration("soon"), None);
@@ -1191,7 +1166,6 @@ mod tests {
         let text = doc.render().unwrap();
         let again = IssueDoc::parse(&text).unwrap();
         assert_eq!(doc, again);
-        // And rendering is idempotent, so a no-op pull writes no diff.
         assert_eq!(text, again.render().unwrap());
     }
 
@@ -1261,7 +1235,6 @@ mod tests {
         assert_eq!(doc.comments[0].id, CommentId::Existing("9".into()));
         assert!(doc.comments[0].body.contains("### [new] forged"));
 
-        // Backticks in the info string make it inline code, not a fence.
         assert!(Fence::opening("```a`b").is_none());
         assert!(Fence::opening("~~~a`b").is_some());
     }
@@ -1317,8 +1290,6 @@ mod tests {
         assert_eq!(doc.description, "d");
         assert!(doc.render().unwrap().contains("keep me"));
 
-        // Before a comments section's first entry there is no body to put a
-        // heading in, so it is a section there too, not swallowed.
         let s = s.replace("## Attachments\n\n", "## Comments\n\n");
         let doc = IssueDoc::parse(&s).unwrap();
         assert_eq!(doc.extra_sections, vec![("Notes".into(), "keep me".into())]);
@@ -1344,7 +1315,6 @@ mod tests {
         assert_eq!(doc.comments[1].body, "mine");
         assert_eq!(doc.worklogs[0].body, "## Why\n\nbecause");
         assert!(doc.extra_sections.is_empty());
-        // And it reads back the same after a rewrite.
         assert_eq!(IssueDoc::parse(&doc.render().unwrap()).unwrap(), doc);
         assert_eq!(
             section_headings(&s),
@@ -1413,7 +1383,6 @@ mod tests {
 
         assert_eq!(misplaced_comment_headings(&s), vec!["### [new]"]);
 
-        // A correctly placed one is not reported.
         let good = s.replace("## Attachments\n\n### [new]", "## Attachments");
         assert!(misplaced_comment_headings(&good).is_empty());
     }
@@ -1425,8 +1394,6 @@ mod tests {
         assert!(!is_temp_key("NEW-"));
         assert!(!is_temp_key("NEW-zzz"));
         assert!(!is_temp_key("PROJ-1"));
-        // A temporary key is deliberately not a valid Jira key, so that no
-        // code path can mistake one for something the server knows about.
         assert!(!is_issue_key("NEW-5e0227"));
     }
 

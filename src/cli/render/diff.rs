@@ -15,8 +15,6 @@ impl DiffReport {
             return;
         }
 
-        // Widths from the data: a fixed 14 wraps on a long key, and a fixed 18
-        // wraps on almost every custom field name.
         let key_width = self
             .issues
             .iter()
@@ -26,8 +24,6 @@ impl DiffReport {
             .clamp(8, 30);
 
         if stat_only {
-            // What changed is named, not counted: "0 field(s), +50 -7" for a
-            // rewritten description read as nothing to send.
             for issue in &self.issues {
                 let added: usize = issue.sections.iter().map(|s| s.added).sum();
                 let removed: usize = issue.sections.iter().map(|s| s.removed).sum();
@@ -75,8 +71,6 @@ impl DiffReport {
                 issue.file.as_deref().unwrap_or("")
             ));
             for f in &issue.fields {
-                // A row a push cannot carry is worth seeing next to the ones it
-                // can, as long as it says so rather than looking like work.
                 let note = if !f.sendable {
                     style::out(DIM, "  (history, not sendable)")
                 } else if let Some(origin) = f.origin {
@@ -94,8 +88,6 @@ impl DiffReport {
             for s in &issue.sections {
                 out.say(style::out(BOLD, format!("   --- {} ---", s.section)));
                 for line in s.unified.trim_end().lines() {
-                    // Colouring the diff body is the difference between reading
-                    // it and counting `+` signs.
                     out.say(match line.chars().next() {
                         Some('+') => style::out(GREEN, line),
                         Some('-') => style::out(RED, line),

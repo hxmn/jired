@@ -168,15 +168,11 @@ pub(crate) fn grant_pairs(s: &PermissionScheme) -> Vec<(String, String)> {
     pairs
 }
 
-// ---- permission-schemes ----------------------------------------------------
-
 pub fn run_list(g: &GlobalArgs, _args: &PermissionSchemesArgs, out: Out) -> Result<ExitCode> {
     let mut s = connect_instance(g, out)?;
     let client = s.client.as_ref();
     let schemes = all(client)?;
     let project = s.ctx.resolver.resolve_quiet("workspace.project")?;
-    // The mark is a courtesy: an account that may not read the project's
-    // scheme still gets the list.
     let current = project
         .as_deref()
         .and_then(|p| crate::api::block_on(client.permission_scheme(p)).ok())
@@ -208,8 +204,6 @@ pub fn run_list(g: &GlobalArgs, _args: &PermissionSchemesArgs, out: Out) -> Resu
     );
     Ok(ExitCode::Success)
 }
-
-// ---- show ------------------------------------------------------------------
 
 fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
     let mut s = connect_instance(g, out)?;
@@ -289,8 +283,6 @@ fn refuse_taken(schemes: &[SchemeSummary], name: &str, except: Option<&str>) -> 
         None => Ok(()),
     }
 }
-
-// ---- create ----------------------------------------------------------------
 
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
@@ -378,8 +370,6 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-// ---- edit ------------------------------------------------------------------
-
 fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
     let client = s.client.as_ref();
@@ -388,7 +378,7 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let before = crate::api::block_on(client.permission_scheme_by_id(&found.id))?;
 
     let name = args.name.as_deref().filter(|n| *n != before.name);
-    // A description is cleared by sending it empty, and read back as none.
+    // Cleared by sending it empty, and read back as none (SPEC-0015).
     let wanted = args
         .description
         .as_deref()
@@ -440,8 +430,7 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
             before.id, after.name, after.description
         )));
     }
-    // The reason the body never carries grants: were one sent, every grant
-    // the scheme had would be replaced. Checked, not assumed.
+    // Sending grants would replace them all, so the body carries none (SPEC-0015).
     let (lost, gained) = grants_differ(&before, &after);
     if !lost.is_empty() || !gained.is_empty() {
         return Err(JiredError::unsupported_server(format!(
@@ -477,8 +466,6 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-// ---- assign ----------------------------------------------------------------
-
 /// What became of `permission-scheme.toml` after an assignment.
 const FILE_WRITTEN: &str = "written";
 const FILE_LEFT: &str = "left";
@@ -488,8 +475,7 @@ fn assign(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
     let mut s = connect(g, out)?;
     let client = s.client.as_ref();
     let project = s.ctx.resolver.require("workspace.project")?;
-    // The workspace's own project is what its config file says, whatever
-    // `--project` or the environment point this one command at.
+    // The config file decides, not --project or the environment (ADR-0055).
     let own = s
         .ctx
         .local_config()?
@@ -517,8 +503,6 @@ fn assign(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
     }
     let engine = crate::sync::Engine::open(&mut s.ctx)?;
     let sync = own && crate::sync::permissions::enabled(&mut s.ctx)?;
-    // The file is rewritten for the new scheme below; an edit in it for the
-    // old one would be lost, so it has to go out, or be let go, first.
     if sync && crate::sync::permissions::local(&mut s.ctx, &engine)?.is_some() {
         return Err(JiredError::conflict(format!(
             "{} has edits for the scheme being replaced: push them, or discard them with \
@@ -563,9 +547,6 @@ fn assign(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
         target.name, target.id
     ));
 
-    // The scheme just read back is the new remote and the new base: the file
-    // is written from it as a pull would write a new one, with no request more
-    // than the catalog that names its permissions.
     let mut file = left_or_none;
     if sync {
         match crate::api::block_on(client.permission_catalog()) {
@@ -600,15 +581,10 @@ fn assign(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-// ---- delete ----------------------------------------------------------------
-
 fn delete(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
     let mut s = connect(g, out)?;
     let client = s.client.as_ref();
     let target = resolve(&all(client)?, &args.scheme)?;
-    // Other projects' use of a scheme cannot be told from here — no route
-    // lists it — and the server refuses that delete in its own words. This
-    // workspace's own project can be told, and is.
     if let Some(project) = s.ctx.resolver.resolve_quiet("workspace.project")? {
         if crate::api::block_on(client.permission_scheme(&project))
             .is_ok_and(|sch| sch.id == target.id)
