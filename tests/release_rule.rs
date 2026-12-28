@@ -1,6 +1,6 @@
 //! The release rule, held by a test.
 //!
-//! Every push to `main` is a release (`CLAUDE.md`): a version in `Cargo.toml`,
+//! A version bump that reaches `main` is a release (`AGENTS.md`): a version in `Cargo.toml`,
 //! the same one in `Cargo.lock`, and a dated changelog section for it on top.
 //! Nothing checked any of it, so a bump without the lockfile passed CI and then
 //! broke `cargo install --locked` for everyone, and a version could ship with
@@ -44,7 +44,7 @@ fn the_version_is_the_same_in_the_manifest_the_lockfile_and_the_changelog() {
     let changelog = read("CHANGELOG.md");
     assert!(
         !changelog.contains("## Unreleased"),
-        "an `## Unreleased` section: the version is decided at push time"
+        "an `## Unreleased` section: the changelog is written when a release is cut"
     );
     let top = changelog
         .lines()

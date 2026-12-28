@@ -1,7 +1,7 @@
 name: Release
 
-# Every push to main is a release (CLAUDE.md). This turns the version a push
-# carries into a tag and a GitHub release whose notes are that version's
+# A version bump pushed to main is a release (AGENTS.md); any other push is
+# skipped. This turns the version a push carries into a tag and a GitHub release whose notes are that version's
 # CHANGELOG section, so each version maps to a commit and says what it changed,
 # and then attaches a prebuilt binary for each platform to that release.
 # It tests nothing: `make ci` before the push is the gate.
@@ -57,9 +57,8 @@ jobs:
           fi
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
-      # A tag on another commit means this push kept the version of an earlier
-      # one. That breaks the release rule but is not worth a red run on main,
-      # so it is a warning and the earlier tag stands. A tag on this commit is
+      # A tag on another commit means this push carries work that is not
+      # released yet, so there is nothing to do. A tag on this commit is
       # a re-run, which only finishes what the first run left undone.
       - name: Check for an earlier release of this version
         id: check
@@ -71,7 +70,7 @@ jobs:
           # points at; it sorts after the tag object's own.
           tagged=$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f 1)
           if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
-            echo "::warning::$TAG is already tagged at $tagged; this push did not bump the version in Cargo.toml"
+            echo "::notice::$TAG is already tagged at $tagged; this push is not a release"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           elif gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG is already released"
