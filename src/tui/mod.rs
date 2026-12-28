@@ -215,14 +215,14 @@ mod tests {
     }
 
     fn temp_env_var(key: &str, value: &str, f: impl FnOnce()) {
-        // Tests run in threads; this one only touches a variable no other test
-        // reads, so the race that matters cannot happen.
         #[allow(unsafe_code)]
+        // SAFETY: no other test reads or writes this variable.
         unsafe {
             std::env::set_var(key, value)
         };
         f();
         #[allow(unsafe_code)]
+        // SAFETY: as above.
         unsafe {
             std::env::remove_var(key)
         };
