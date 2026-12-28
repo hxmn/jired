@@ -109,6 +109,15 @@ nix = { version = "0.32", features = ["term"] }
 # Debug info dominates artifact size here and jired debugs fine without it.
 debug = 0
 
+# Unoptimised, one scrypt derivation takes seconds, and every end-to-end test
+# that opens a stored credential pays for one.
+[profile.dev.package]
+scrypt = { opt-level = 3 }
+salsa20 = { opt-level = 3 }
+pbkdf2 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+hmac = { opt-level = 3 }
+
 [profile.release]
 lto = "thin"
 strip = true
