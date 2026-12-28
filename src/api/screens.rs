@@ -86,7 +86,7 @@ pub fn cloud_mappings_from_json(v: &Value) -> Vec<(String, String)> {
 
 /// Cloud's `screenscheme`: each one's name and the screen it gives create,
 /// edit and view, an operation it does not name falling back to its default.
-pub fn cloud_screen_schemes_from_json(v: &Value) -> BTreeMap<String, (String, [String; 3])> {
+pub fn cloud_schemes_from_json(v: &Value) -> BTreeMap<String, (String, [String; 3])> {
     values(v)
         .iter()
         .filter_map(|s| {
@@ -284,7 +284,7 @@ mod tests {
         let mappings = cloud_mappings_from_json(&json!({"values": [
             {"issueTypeScreenSchemeId": "10300", "issueTypeId": "default", "screenSchemeId": "10200"},
             {"issueTypeScreenSchemeId": "10300", "issueTypeId": "10004", "screenSchemeId": "10201"}]}));
-        let schemes = cloud_screen_schemes_from_json(&json!({"values": [
+        let schemes = cloud_schemes_from_json(&json!({"values": [
             {"id": 10200, "name": "Default", "screens": {"default": 10100}},
             {"id": 10201, "name": "Bug", "screens": {"default": 10100, "create": 10101}}]}));
         let types: BTreeMap<String, String> =

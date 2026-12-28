@@ -1829,7 +1829,7 @@ impl Screens for Rest {
         let listed = self
             .cloud_pages(&crate::api::cloud::SCREEN_SCHEMES, &query)
             .await?;
-        let schemes = screens::cloud_screen_schemes_from_json(&json!({ "values": listed }));
+        let schemes = screens::cloud_schemes_from_json(&json!({ "values": listed }));
         let types = self.issue_type_names(project).await?;
         let uses = screens::cloud_wiring(&mappings, &schemes, &types);
         let mut screen_ids: Vec<String> = uses

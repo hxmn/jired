@@ -185,7 +185,7 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     ui.title("jired init");
     ui.detail(ctx.workspace.root().display().to_string());
 
-    let wanted_store = match ctx.resolver.get_quiet("creds.storage")? {
+    let wanted_store = match ctx.resolver.resolve_quiet("creds.storage")? {
         Some(v) => Some(CredStore::parse(&v)?),
         None => None,
     };
@@ -527,7 +527,7 @@ fn agree(kept: &mut Option<String>, next: Option<String>) {
 /// Called before anything is written, so the error for "which server?" comes
 /// from a directory that is still as it was.
 fn default_server(ctx: &mut Context, ui: &Ui) -> Result<()> {
-    if ctx.resolver.get_quiet("server.url")?.is_some() {
+    if ctx.resolver.resolve_quiet("server.url")?.is_some() {
         return Ok(());
     }
     let known = neighbours(ctx.workspace.root());
@@ -586,7 +586,7 @@ fn default_server(ctx: &mut Context, ui: &Ui) -> Result<()> {
         ("auth.email", &chosen.email),
     ] {
         if let Some(v) = value {
-            if ctx.resolver.get_quiet(key)?.is_none() {
+            if ctx.resolver.resolve_quiet(key)?.is_none() {
                 ctx.resolver.set_resolved(key, v);
             }
         }
@@ -630,16 +630,16 @@ fn connect(
         ui.caution("TLS certificate verification is disabled for this workspace");
     }
 
-    let fixed_deployment = match ctx.resolver.get_quiet("server.deployment")? {
+    let fixed_deployment = match ctx.resolver.resolve_quiet("server.deployment")? {
         Some(v) => Some(Deployment::parse(&v)?),
         None => None,
     };
-    let fixed_auth = match ctx.resolver.get_quiet("auth.kind")? {
+    let fixed_auth = match ctx.resolver.resolve_quiet("auth.kind")? {
         Some(v) => Some(AuthKind::parse(&v)?),
         None => None,
     };
 
-    let mut base_url = match ctx.resolver.get_quiet("server.url")? {
+    let mut base_url = match ctx.resolver.resolve_quiet("server.url")? {
         Some(v) => normalize_url(&v),
         None if ui.interactive() => ask_url(ui)?,
         None => normalize_url(&ctx.resolver.require("server.url")?),
@@ -650,12 +650,12 @@ fn connect(
              with every request"
         ));
     }
-    let mut identity = ctx.resolver.get_quiet("auth.email")?;
+    let mut identity = ctx.resolver.resolve_quiet("auth.email")?;
     let mut deployment = fixed_deployment.unwrap_or_else(|| Deployment::guess_from_url(&base_url));
     let mut auth_kind = fixed_auth.unwrap_or_else(|| default_auth(deployment, identity.is_some()));
     let mut token = ctx
         .resolver
-        .get_quiet("auth.token")?
+        .resolve_quiet("auth.token")?
         .map(SecretString::from);
     let mut reuse_stored = reuse_stored;
     let mut announced: Option<(Deployment, AuthKind)> = None;
@@ -867,7 +867,7 @@ fn ask_token(
     };
     if let Some(page) = token_page(base_url, deployment, auth_kind) {
         ui.blank();
-        ui.info(format!("Create one at {page}"));
+        ui.note(format!("Create one at {page}"));
         if browser_available() && ui.confirm("Open that page in your browser?", true)? {
             if let Err(e) = open::that_detached(&page) {
                 ui.detail(format!("could not open a browser: {e}"));
@@ -976,7 +976,7 @@ fn choose_project(
     ui: &Ui,
     account: &crate::store::session::Account,
 ) -> Result<Option<String>> {
-    if let Some(p) = ctx.resolver.get_quiet("workspace.project")? {
+    if let Some(p) = ctx.resolver.resolve_quiet("workspace.project")? {
         return Ok(Some(p.trim().to_uppercase()));
     }
     if !ui.interactive() {

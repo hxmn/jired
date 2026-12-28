@@ -159,7 +159,7 @@ pub struct Lookup {
     pub me_id: Option<String>,
     /// Issues the snapshots know, for a parent that has no file here: what a
     /// rolled-up row is called and where its own parent is.
-    pub known: HashMap<String, IssueInfo>,
+    pub known: HashMap<String, IssueOutline>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,7 +169,7 @@ pub struct Author {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct IssueInfo {
+pub struct IssueOutline {
     pub summary: String,
     pub issue_type: String,
     pub parent: Option<String>,
@@ -190,7 +190,7 @@ impl Lookup {
             };
             self.known.insert(
                 key.to_string(),
-                IssueInfo {
+                IssueOutline {
                     summary: text(fields.and_then(|f| f.get("summary"))),
                     issue_type: text(
                         fields
@@ -379,7 +379,7 @@ pub struct Share {
 /// Where a worklog's time lands as a row: the issue itself, or under
 /// `--rollup parent` the one at the top of its `parent:` chain.
 struct Rows<'a> {
-    own: HashMap<&'a str, IssueInfo>,
+    own: HashMap<&'a str, IssueOutline>,
     lookup: &'a Lookup,
     rollup: bool,
 }
@@ -391,7 +391,7 @@ impl<'a> Rows<'a> {
             .map(|d| {
                 (
                     d.frontmatter.key.as_str(),
-                    IssueInfo {
+                    IssueOutline {
                         summary: d.frontmatter.summary.clone(),
                         issue_type: d.frontmatter.issue_type.clone(),
                         parent: d.frontmatter.parent.clone().filter(|p| !p.is_empty()),
@@ -407,7 +407,7 @@ impl<'a> Rows<'a> {
     }
 
     /// The working copy's word first, then the snapshot's.
-    fn info(&self, key: &str) -> Option<&IssueInfo> {
+    fn outline(&self, key: &str) -> Option<&IssueOutline> {
         self.own.get(key).or_else(|| self.lookup.known.get(key))
     }
 
@@ -419,7 +419,7 @@ impl<'a> Rows<'a> {
         let mut at = key.to_string();
         // Bounded: a cycle in the data is not something to loop on for ever.
         for _ in 0..32 {
-            match self.info(&at).and_then(|i| i.parent.clone()) {
+            match self.outline(&at).and_then(|i| i.parent.clone()) {
                 Some(parent) if parent != at => at = parent,
                 _ => break,
             }
@@ -546,7 +546,7 @@ impl TimeReport {
                 let booked = match person.issues.iter().position(|i| i.key == key) {
                     Some(at) => &mut person.issues[at],
                     None => {
-                        let info = rows.info(&key).cloned().unwrap_or_default();
+                        let info = rows.outline(&key).cloned().unwrap_or_default();
                         person.issues.push(IssueTime {
                             key: key.clone(),
                             summary: info.summary,
@@ -1692,7 +1692,7 @@ mod tests {
         let mut lookup = Lookup::default();
         lookup.known.insert(
             "PROJ-200".into(),
-            IssueInfo {
+            IssueOutline {
                 summary: "Release 1.0".into(),
                 issue_type: "Story".into(),
                 parent: None,

@@ -161,7 +161,7 @@ impl Ui {
     }
 
     /// A fact the user does not have to act on.
-    pub fn info(&self, text: impl AsRef<str>) {
+    pub fn note(&self, text: impl AsRef<str>) {
         self.line(format!("  {}", text.as_ref()));
     }
 
