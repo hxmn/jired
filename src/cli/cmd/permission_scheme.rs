@@ -174,7 +174,7 @@ pub fn run_list(g: &GlobalArgs, _args: &PermissionSchemesArgs, out: Out) -> Resu
     let mut s = connect_instance(g, out)?;
     let client = s.client.as_ref();
     let schemes = all(client)?;
-    let project = s.ctx.resolver.get_quiet("workspace.project")?;
+    let project = s.ctx.resolver.resolve_quiet("workspace.project")?;
     // The mark is a courtesy: an account that may not read the project's
     // scheme still gets the list.
     let current = project
@@ -609,7 +609,7 @@ fn delete(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
     // Other projects' use of a scheme cannot be told from here — no route
     // lists it — and the server refuses that delete in its own words. This
     // workspace's own project can be told, and is.
-    if let Some(project) = s.ctx.resolver.get_quiet("workspace.project")? {
+    if let Some(project) = s.ctx.resolver.resolve_quiet("workspace.project")? {
         if crate::api::block_on(client.permission_scheme(&project))
             .is_ok_and(|sch| sch.id == target.id)
         {

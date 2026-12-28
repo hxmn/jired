@@ -387,7 +387,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
     let last_fetch = engine.state.last_fetch_at()?;
     let workspace = WorkspaceStatus {
         root: ctx.workspace.root().display().to_string(),
-        project: ctx.resolver.get_quiet("workspace.project")?,
+        project: ctx.resolver.resolve_quiet("workspace.project")?,
         base_url: Some(engine.base_url().to_string()),
         deployment: Some(engine.account.deployment.as_str().to_string()),
         issues: rows.len(),

@@ -652,7 +652,7 @@ fn report_unfinished(unfinished: &[Incomplete], moved_to: Option<&Version>, out:
 
 /// The project these commands act on: `--project`, else the workspace's.
 fn project(ctx: &mut Context) -> Result<String> {
-    let project: Option<String> = ctx.resolver.get_quiet("workspace.project")?;
+    let project: Option<String> = ctx.resolver.resolve_quiet("workspace.project")?;
     project
         .map(|p| p.trim().to_ascii_uppercase())
         .filter(|p| !p.is_empty())

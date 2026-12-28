@@ -156,7 +156,10 @@ pub struct SchemePull {
 
 /// `permissions.sync`, on unless a workspace turned it off.
 pub fn enabled(ctx: &mut Context) -> Result<bool> {
-    Ok(ctx.resolver.get_bool("permissions.sync")?.unwrap_or(true))
+    Ok(ctx
+        .resolver
+        .resolve_bool("permissions.sync")?
+        .unwrap_or(true))
 }
 
 /// Refresh the remote snapshot and the permission catalog.
@@ -223,7 +226,7 @@ pub fn pull(
     if !enabled(ctx)? {
         return Ok(None);
     }
-    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+    let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? else {
         return Ok(None);
     };
     let path = engine.projector.root().join(FILE_NAME);
@@ -483,7 +486,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<SchemeStatus>>
     if !enabled(ctx)? {
         return Ok(None);
     }
-    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+    let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? else {
         return Ok(None);
     };
     let path = engine.projector.root().join(FILE_NAME);
@@ -671,7 +674,7 @@ pub fn push(
     if !enabled(ctx)? {
         return Ok(None);
     }
-    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+    let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? else {
         return Ok(None);
     };
     let path = engine.projector.root().join(FILE_NAME);

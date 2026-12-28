@@ -65,7 +65,7 @@ struct Outcome {
 pub fn run(g: &GlobalArgs, args: &WatchArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     let engine = Engine::open(&mut ctx)?;
-    let project = ctx.resolver.get_quiet("workspace.project")?;
+    let project = ctx.resolver.resolve_quiet("workspace.project")?;
 
     let mut rows = candidates(&engine)?;
     if rows.is_empty() {

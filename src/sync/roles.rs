@@ -93,7 +93,7 @@ pub struct RolesPull {
 pub fn enabled(ctx: &mut Context) -> Result<bool> {
     Ok(ctx
         .resolver
-        .get_list("admin.sync")?
+        .resolve_list("admin.sync")?
         .iter()
         .any(|f| f.eq_ignore_ascii_case("roles")))
 }
@@ -178,7 +178,7 @@ pub fn pull(
     if !enabled(ctx)? {
         return Ok(None);
     }
-    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+    let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? else {
         return Ok(None);
     };
     let path = engine.projector.root().join(FILE_NAME);
@@ -370,7 +370,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<RolesStatus>> 
     if !enabled(ctx)? {
         return Ok(None);
     }
-    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+    let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? else {
         return Ok(None);
     };
     let path = engine.projector.root().join(FILE_NAME);
@@ -512,7 +512,7 @@ pub fn push(
     if !enabled(ctx)? {
         return Ok(None);
     }
-    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+    let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? else {
         return Ok(None);
     };
     let path = engine.projector.root().join(FILE_NAME);

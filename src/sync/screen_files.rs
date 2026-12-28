@@ -367,7 +367,7 @@ pub fn same(a: &model::Screen, b: &ScreenDoc) -> bool {
 pub fn enabled(ctx: &mut Context) -> Result<bool> {
     Ok(ctx
         .resolver
-        .get_list("admin.sync")?
+        .resolve_list("admin.sync")?
         .iter()
         .any(|f| f.eq_ignore_ascii_case("screens")))
 }
@@ -579,7 +579,7 @@ pub fn pull(
     if !enabled(ctx)? {
         return Ok(None);
     }
-    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+    let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? else {
         return Ok(None);
     };
     let root = engine.projector.root().to_path_buf();
@@ -921,7 +921,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Vec<ScreenStatus>> {
     if !enabled(ctx)? {
         return Ok(Vec::new());
     }
-    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+    let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? else {
         return Ok(Vec::new());
     };
     let root = engine.projector.root().to_path_buf();
@@ -1090,7 +1090,7 @@ pub fn push(
     if !enabled(ctx)? {
         return Ok(Vec::new());
     }
-    let Some(project) = ctx.resolver.get_quiet("workspace.project")? else {
+    let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? else {
         return Ok(Vec::new());
     };
     let root = engine.projector.root().to_path_buf();

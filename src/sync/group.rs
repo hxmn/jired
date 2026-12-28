@@ -37,13 +37,13 @@ pub struct GroupOptions {
 impl GroupOptions {
     pub fn from_context(ctx: &mut crate::context::Context) -> Result<Self> {
         Ok(Self {
-            mode: match ctx.resolver.get_value("links.mode")? {
+            mode: match ctx.resolver.resolve_value("links.mode")? {
                 Some(m) => LinkMode::parse(&m)?,
                 None => LinkMode::Auto,
             },
             include_closed_sprints: ctx
                 .resolver
-                .get_bool("sprints.include_closed")?
+                .resolve_bool("sprints.include_closed")?
                 .unwrap_or(false),
         })
     }

@@ -84,7 +84,7 @@ pub fn run(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let (relative, after) = if crate::tui::available() {
         let catalog = Catalog::from_rows(
             &engine.state.issues()?,
-            ctx.resolver.get_quiet("workspace.project")?.as_deref(),
+            ctx.resolver.resolve_quiet("workspace.project")?.as_deref(),
         )
         .with_sprints(&engine.state.sprints()?);
         let mut screen = EditScreen::new(&key, &catalog, &before);

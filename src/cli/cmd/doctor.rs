@@ -848,7 +848,7 @@ fn check_credentials(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     }
 
     let here = account.secret_location();
-    let wanted = match ctx.resolver.get_quiet("creds.storage")? {
+    let wanted = match ctx.resolver.resolve_quiet("creds.storage")? {
         Some(v) => crate::auth::CredStore::parse(&v)?,
         None => here,
     };

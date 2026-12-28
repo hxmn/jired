@@ -395,7 +395,7 @@ pub struct PushOptions {
 }
 
 pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
-    let quiet = args.quiet || ctx.resolver.get_bool("push.notify")? == Some(false);
+    let quiet = args.quiet || ctx.resolver.resolve_bool("push.notify")? == Some(false);
     let args = &PushOptions {
         quiet,
         ..args.clone()
@@ -420,9 +420,9 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
     let mut files = engine.projector.scan()?;
     let max_upload = ctx
         .resolver
-        .get_u64("attachments.max_upload")?
+        .resolve_u64("attachments.max_upload")?
         .unwrap_or(50 * 1024 * 1024);
-    let done_transition = ctx.resolver.get_value("children.done_transition")?;
+    let done_transition = ctx.resolver.resolve_value("children.done_transition")?;
     let mut link_types = LinkTypes {
         client: client.as_ref(),
         cached: None,
@@ -1199,7 +1199,12 @@ fn create_issue(
     let project = engine
         .state
         .new_issue_project(temp_key)?
-        .or_else(|| ctx.resolver.get_quiet("workspace.project").ok().flatten())
+        .or_else(|| {
+            ctx.resolver
+                .resolve_quiet("workspace.project")
+                .ok()
+                .flatten()
+        })
         .ok_or_else(|| {
             JiredError::missing_value(format!("{temp_key} has no project"))
                 .with_hint("set workspace.project, or recreate the issue with --project")
@@ -3909,7 +3914,7 @@ fn settle<'a>(
     }
     let wait = std::time::Duration::from_secs(
         ctx.resolver
-            .get_u64("checklist.apply_wait")?
+            .resolve_u64("checklist.apply_wait")?
             .unwrap_or(DEFAULT_APPLY_WAIT),
     );
     let deadline = std::time::Instant::now() + wait;

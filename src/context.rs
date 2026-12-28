@@ -51,10 +51,10 @@ impl Context {
             ca_path: account
                 .tls_ca_path
                 .clone()
-                .or(self.resolver.get_quiet("tls.ca_cert")?)
+                .or(self.resolver.resolve_quiet("tls.ca_cert")?)
                 .map(Into::into),
             insecure: account.tls_insecure
-                || self.resolver.get_bool("tls.insecure")?.unwrap_or(false),
+                || self.resolver.resolve_bool("tls.insecure")?.unwrap_or(false),
         };
         crate::api::open_client(crate::api::Connection {
             base_url: account.base_url.clone(),

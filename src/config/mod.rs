@@ -57,7 +57,7 @@ impl Resolver {
     /// Commands that run their own wizard use this to see what was already
     /// supplied, so the wizard can ask its own, friendlier question instead of
     /// the bare `key: ` prompt this resolver falls back to.
-    pub fn get_quiet(&mut self, key: &str) -> Result<Option<String>> {
+    pub fn resolve_quiet(&mut self, key: &str) -> Result<Option<String>> {
         Ok(self.resolve(key, false)?.map(|(v, _)| v))
     }
 
@@ -103,7 +103,7 @@ impl Resolver {
         Ok(None)
     }
 
-    pub fn get_value(&mut self, key: &str) -> Result<Option<String>> {
+    pub fn resolve_value(&mut self, key: &str) -> Result<Option<String>> {
         Ok(self.get(key)?.map(|(v, _)| v))
     }
 
@@ -148,8 +148,8 @@ impl Resolver {
 
     /// A yes-or-no setting. Anything that is neither is refused: read as
     /// "no", `JIRED_NO_INPUT=ture` quietly left prompts on.
-    pub fn get_bool(&mut self, key: &str) -> Result<Option<bool>> {
-        let Some(v) = self.get_value(key)? else {
+    pub fn resolve_bool(&mut self, key: &str) -> Result<Option<bool>> {
+        let Some(v) = self.resolve_value(key)? else {
             return Ok(None);
         };
         match v.trim().to_ascii_lowercase().as_str() {
@@ -171,16 +171,16 @@ impl Resolver {
     /// config replaces the global one rather than adding to it, because a
     /// setting that silently accumulates across layers cannot be reasoned about
     /// from any one file.
-    pub fn get_list(&mut self, key: &str) -> Result<Vec<String>> {
+    pub fn resolve_list(&mut self, key: &str) -> Result<Vec<String>> {
         Ok(self
-            .get_value(key)?
+            .resolve_value(key)?
             .as_deref()
             .map(split_list)
             .unwrap_or_default())
     }
 
-    pub fn get_u64(&mut self, key: &str) -> Result<Option<u64>> {
-        match self.get_value(key)? {
+    pub fn resolve_u64(&mut self, key: &str) -> Result<Option<u64>> {
+        match self.resolve_value(key)? {
             Some(v) => v.parse::<u64>().map(Some).map_err(|_| {
                 JiredError::usage(format!("value of `{key}` must be a number, got `{v}`"))
                     .with_detail("key", key)
@@ -401,7 +401,7 @@ mod tests {
         .unwrap();
         let mut r = Resolver::builder().local(local).build();
         assert_eq!(
-            r.get_list("ignored_custom_fields").unwrap(),
+            r.resolve_list("ignored_custom_fields").unwrap(),
             ["customfield_10000", "customfield_10001"]
         );
 
@@ -413,13 +413,13 @@ mod tests {
             )]))
             .build();
         assert_eq!(
-            r.get_list("ignored_custom_fields").unwrap(),
+            r.resolve_list("ignored_custom_fields").unwrap(),
             ["customfield_10000", "customfield_10001"]
         );
 
         // Unset is an empty list, not an error: nothing is ignored by default.
         let mut r = Resolver::builder().build();
-        assert!(r.get_list("ignored_custom_fields").unwrap().is_empty());
+        assert!(r.resolve_list("ignored_custom_fields").unwrap().is_empty());
     }
 
     /// Each rung of the chain must win over every rung below it.
@@ -480,13 +480,13 @@ mod tests {
             .env_map(env(&[("JIRED_NO_INPUT", "ture")]))
             .build();
         assert_eq!(
-            r.get_bool("ui.no_input").unwrap_err().kind,
+            r.resolve_bool("ui.no_input").unwrap_err().kind,
             ErrorKind::Usage
         );
         let mut r = Resolver::builder()
             .env_map(env(&[("JIRED_NO_INPUT", "off")]))
             .build();
-        assert_eq!(r.get_bool("ui.no_input").unwrap(), Some(false));
+        assert_eq!(r.resolve_bool("ui.no_input").unwrap(), Some(false));
     }
 
     #[test]
@@ -495,7 +495,10 @@ mod tests {
             .env_map(env(&[("JIRED_URL", "")]))
             .local(ConfigFile::from_toml("[server]\nurl = \"https://local\"\n").unwrap())
             .build();
-        assert_eq!(r.get_value("server.url").unwrap().unwrap(), "https://local");
+        assert_eq!(
+            r.resolve_value("server.url").unwrap().unwrap(),
+            "https://local"
+        );
     }
 
     #[test]
@@ -581,12 +584,12 @@ mod tests {
     /// A command running its own wizard must be able to see what was supplied
     /// without the resolver asking first.
     #[test]
-    fn get_quiet_never_prompts() {
+    fn quiet_resolution_never_prompts() {
         let mut r = Resolver::builder()
             .interactive(true)
             .prompter(Box::new(FixedPrompter("prompted")))
             .build();
-        assert!(r.get_quiet("server.url").unwrap().is_none());
+        assert!(r.resolve_quiet("server.url").unwrap().is_none());
         assert_eq!(
             r.get("server.url").unwrap().unwrap().1,
             Source::Prompt,

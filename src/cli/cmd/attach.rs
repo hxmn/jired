@@ -87,7 +87,7 @@ pub fn run(g: &GlobalArgs, args: &AttachArgs, out: Out) -> Result<ExitCode> {
     let engine = Engine::open(&mut ctx)?;
     let max_upload = ctx
         .resolver
-        .get_u64("attachments.max_upload")?
+        .resolve_u64("attachments.max_upload")?
         .unwrap_or(50 * 1024 * 1024);
 
     let files = engine.projector.scan()?;

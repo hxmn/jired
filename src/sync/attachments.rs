@@ -30,7 +30,7 @@ impl Mode {
     /// The one reader of the setting, so that no second call site spells it.
     pub fn from_resolver(resolver: &mut crate::config::Resolver) -> Result<Self> {
         let value = resolver
-            .get_value("attachments.mode")?
+            .resolve_value("attachments.mode")?
             .unwrap_or_else(|| "lazy".into());
         // Checked here too, not only by `config set`: an environment variable
         // or a hand-edited file never went through it, and an unknown mode

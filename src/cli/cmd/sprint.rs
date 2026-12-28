@@ -850,7 +850,7 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
     let client = api_client(&mut ctx)?;
-    let project: Option<String> = ctx.resolver.get_quiet("workspace.project")?;
+    let project: Option<String> = ctx.resolver.resolve_quiet("workspace.project")?;
 
     // Boards are what a sprint hangs off, so they are worth a request whichever
     // way the rest of the values arrive.

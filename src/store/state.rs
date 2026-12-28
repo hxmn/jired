@@ -398,7 +398,7 @@ impl StateStore {
         Ok(out)
     }
 
-    pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
+    pub fn read_meta(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .conn
             .query_row("SELECT value FROM workspace WHERE key = ?1", [key], |r| {
@@ -421,7 +421,7 @@ impl StateStore {
     /// asks only for what came after.
     pub fn fetch_resume_at(&self) -> Result<Option<DateTime<Utc>>> {
         Ok(self
-            .get_meta("fetch_resume_at")?
+            .read_meta("fetch_resume_at")?
             .and_then(|s| parse_timestamp(&s)))
     }
 
@@ -451,7 +451,7 @@ impl StateStore {
     ) -> Result<Option<serde_json::Value>> {
         // A snapshot this binary cannot read is a cache miss, as a version is.
         Ok(self
-            .get_meta(&scheme_key(project, side))?
+            .read_meta(&scheme_key(project, side))?
             .and_then(|text| serde_json::from_str(&text).ok()))
     }
 
@@ -477,7 +477,7 @@ impl StateStore {
         side: SchemeSide,
     ) -> Result<Option<serde_json::Value>> {
         Ok(self
-            .get_meta(&screens_key(project, side))?
+            .read_meta(&screens_key(project, side))?
             .and_then(|text| serde_json::from_str(&text).ok()))
     }
 
@@ -502,7 +502,7 @@ impl StateStore {
         side: SchemeSide,
     ) -> Result<Option<serde_json::Value>> {
         Ok(self
-            .get_meta(&roles_key(project, side))?
+            .read_meta(&roles_key(project, side))?
             .and_then(|text| serde_json::from_str(&text).ok()))
     }
 
@@ -524,7 +524,7 @@ impl StateStore {
     /// read them listed them; empty when none could.
     pub fn permission_catalog(&self) -> Result<Vec<crate::api::PermissionDef>> {
         Ok(self
-            .get_meta("permission_catalog")?
+            .read_meta("permission_catalog")?
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default())
     }
@@ -535,7 +535,7 @@ impl StateStore {
 
     pub fn last_fetch_at(&self) -> Result<Option<DateTime<Utc>>> {
         Ok(self
-            .get_meta("last_fetch_at")?
+            .read_meta("last_fetch_at")?
             .and_then(|s| parse_timestamp(&s)))
     }
 
@@ -701,7 +701,7 @@ impl StateStore {
 
     /// Project a locally created issue belongs to.
     pub fn new_issue_project(&self, key: &str) -> Result<Option<String>> {
-        self.get_meta(&format!("new_issue_project:{key}"))
+        self.read_meta(&format!("new_issue_project:{key}"))
     }
 
     pub fn forget_new_issue_project(&self, key: &str) -> Result<()> {
@@ -1182,7 +1182,7 @@ impl StateStore {
     /// Empty when no fetch has listed them, which is not "none exist".
     pub fn link_types(&self) -> Result<Vec<crate::api::IssueLinkType>> {
         Ok(self
-            .get_meta("link_types")?
+            .read_meta("link_types")?
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default())
     }
@@ -1264,7 +1264,7 @@ impl StateStore {
     /// versions `release` itself wrote, and refusing a name on the strength of
     /// that would refuse every version made in the web UI.
     pub fn versions_complete(&self, project: &str) -> Result<bool> {
-        Ok(self.get_meta(&versions_key(project))?.is_some())
+        Ok(self.read_meta(&versions_key(project))?.is_some())
     }
 
     // ---- changelog -----------------------------------------------------------
@@ -1304,7 +1304,7 @@ impl StateStore {
     /// server has moved on from.
     pub fn changelog_synced_at(&self, issue_key: &str) -> Result<Option<DateTime<Utc>>> {
         Ok(self
-            .get_meta(&format!("changelog_synced:{issue_key}"))?
+            .read_meta(&format!("changelog_synced:{issue_key}"))?
             .and_then(|s| parse_timestamp(&s)))
     }
 

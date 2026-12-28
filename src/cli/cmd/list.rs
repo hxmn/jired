@@ -63,7 +63,7 @@ pub fn run_boards(g: &GlobalArgs, args: &BoardsArgs, out: Out) -> Result<ExitCod
     let client = ctx.client()?;
     let project = match &args.project {
         Some(p) => Some(p.clone()),
-        None => ctx.resolver.get_quiet("workspace.project")?,
+        None => ctx.resolver.resolve_quiet("workspace.project")?,
     };
     let mut boards = crate::api::block_on(client.boards(project.as_deref()))?;
     if boards.is_empty() {
@@ -151,7 +151,7 @@ pub fn run_sprints(g: &GlobalArgs, args: &SprintsArgs, out: Out) -> Result<ExitC
             format!("board {b}"),
         ),
         wanted => {
-            let project: Option<String> = ctx.resolver.get_quiet("workspace.project")?;
+            let project: Option<String> = ctx.resolver.resolve_quiet("workspace.project")?;
             let boards = crate::api::block_on(client.boards(project.as_deref()))?;
             match pick_board(&boards, wanted.as_deref()) {
                 Ok(board) => (
@@ -176,7 +176,7 @@ pub fn run_sprints(g: &GlobalArgs, args: &SprintsArgs, out: Out) -> Result<ExitC
     let include_closed = args.all
         || ctx
             .resolver
-            .get_bool("sprints.include_closed")?
+            .resolve_bool("sprints.include_closed")?
             .unwrap_or(false);
     let shown: Vec<_> = sprints
         .iter()

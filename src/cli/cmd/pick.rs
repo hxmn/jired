@@ -83,7 +83,7 @@ pub fn mark_viewed(state: &StateStore, key: &str) {
 /// setting is a message the user can read instead of one painted over by the
 /// list it was meant to arrange.
 fn settings(ctx: &mut Context) -> Result<(Sort, Scope)> {
-    let sort = match ctx.resolver.get_quiet(SORT_KEY)? {
+    let sort = match ctx.resolver.resolve_quiet(SORT_KEY)? {
         Some(spec) => Sort::parse(&spec).ok_or_else(|| {
             JiredError::usage(format!("`{spec}` is not a way to sort the issue list"))
                 .with_detail("key", SORT_KEY)
@@ -98,7 +98,7 @@ fn settings(ctx: &mut Context) -> Result<(Sort, Scope)> {
         })?,
         None => Sort::default(),
     };
-    let scope = match ctx.resolver.get_quiet(FILTER_KEY)? {
+    let scope = match ctx.resolver.resolve_quiet(FILTER_KEY)? {
         Some(spec) => Scope::parse(&spec).ok_or_else(|| {
             JiredError::usage(format!("`{spec}` is not a way to filter the issue list"))
                 .with_detail("key", FILTER_KEY)
@@ -139,7 +139,7 @@ fn remember(ctx: &mut Context, was_sort: Sort, was_scope: &Scope, sort: Sort, sc
 /// The issues to offer, in no particular order — the screen sorts them.
 fn issues(ctx: &mut Context, listing: Listing) -> Result<Vec<KnownIssue>> {
     let state = StateStore::open(&ctx.workspace)?;
-    let project = ctx.resolver.get_quiet("workspace.project")?;
+    let project = ctx.resolver.resolve_quiet("workspace.project")?;
     let catalog = Catalog::from_rows(&state.issues()?, project.as_deref());
     if listing == Listing::Known {
         return Ok(catalog.issues);

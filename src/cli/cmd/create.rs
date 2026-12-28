@@ -206,7 +206,7 @@ pub fn run(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
 fn seed(ctx: &mut Context, args: &CreateArgs, doc: &IssueDoc) -> Result<Seed> {
     let fm = &doc.frontmatter;
     Ok(Seed {
-        project: ctx.resolver.get_quiet("workspace.project")?,
+        project: ctx.resolver.resolve_quiet("workspace.project")?,
         issue_type: args.r#type.clone().or_else(|| some(&fm.issue_type)),
         summary: args.summary.clone().or_else(|| some(&fm.summary)),
         description: args.description.clone().or_else(|| some(&doc.description)),

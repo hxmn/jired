@@ -707,7 +707,7 @@ pub fn run_scoped(
     if !args.no_fetch && mode == attachments::Mode::Lazy && !attachment_folders.is_empty() {
         let auto_max = ctx
             .resolver
-            .get_u64("attachments.auto_download_max")?
+            .resolve_u64("attachments.auto_download_max")?
             .unwrap_or(256 * 1024);
         let client = engine.client(ctx)?;
         let downloading =

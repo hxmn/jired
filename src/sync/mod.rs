@@ -44,8 +44,8 @@ impl Engine {
             state: StateStore::open(&ctx.workspace)?,
             projector: Projector::new(ctx.workspace.root()),
             account,
-            ignored_custom_fields: ctx.resolver.get_list("ignored_custom_fields")?,
-            checklist_field: ctx.resolver.get_value("checklist.field")?,
+            ignored_custom_fields: ctx.resolver.resolve_list("ignored_custom_fields")?,
+            checklist_field: ctx.resolver.resolve_value("checklist.field")?,
         };
         engine.adopt_new_issue_files()?;
         Ok(engine)

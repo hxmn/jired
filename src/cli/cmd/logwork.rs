@@ -195,7 +195,7 @@ fn book(ctx: &mut Context, args: &LogworkArgs, seed: Seed) -> Result<Option<Book
         let engine = Engine::open(ctx)?;
         let project = ctx
             .resolver
-            .get_quiet("workspace.project")?
+            .resolve_quiet("workspace.project")?
             .unwrap_or_default();
         let issues = bookable(&engine, &project)?;
 

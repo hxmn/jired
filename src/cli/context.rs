@@ -150,7 +150,7 @@ impl Context {
             .global(global.clone())
             .interactive(false)
             .build();
-        let no_input = g.no_input || probe.get_bool("ui.no_input")?.unwrap_or(false);
+        let no_input = g.no_input || probe.resolve_bool("ui.no_input")?.unwrap_or(false);
         let interactive = !no_input && is_interactive();
 
         let mut resolver = Resolver::builder()
@@ -180,7 +180,7 @@ impl Context {
         // The flag is warned about in `cli::run`, which fires even when the
         // command never gets this far. This covers the case that flag cannot:
         // `tls.insecure` set in a config file or the environment long ago.
-        if !g.insecure && resolver.get_bool("tls.insecure")?.unwrap_or(false) {
+        if !g.insecure && resolver.resolve_bool("tls.insecure")?.unwrap_or(false) {
             out.warn(crate::cli::INSECURE_TLS_WARNING);
         }
 
@@ -197,8 +197,8 @@ impl Context {
 /// The TLS settings the configuration asks for.
 pub fn tls_options(r: &mut Resolver) -> Result<TlsOptions> {
     Ok(TlsOptions {
-        ca_path: r.get_quiet("tls.ca_cert")?.map(PathBuf::from),
-        insecure: r.get_bool("tls.insecure")?.unwrap_or(false),
+        ca_path: r.resolve_quiet("tls.ca_cert")?.map(PathBuf::from),
+        insecure: r.resolve_bool("tls.insecure")?.unwrap_or(false),
     })
 }
 

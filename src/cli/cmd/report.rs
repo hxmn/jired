@@ -264,7 +264,7 @@ fn time(g: &GlobalArgs, args: &TimeArgs, out: Out) -> Result<ExitCode> {
         offset,
         project: ctx
             .resolver
-            .get_quiet("workspace.project")?
+            .resolve_quiet("workspace.project")?
             .filter(|p| !p.is_empty()),
         last_fetch,
         last_fetch_age_seconds: last_fetch.map(|at| (now - at).num_seconds().max(0)),
@@ -313,7 +313,7 @@ fn time(g: &GlobalArgs, args: &TimeArgs, out: Out) -> Result<ExitCode> {
 /// from the page the setting was made for.
 fn table_style(ctx: &mut Context, engine: &Engine, args: &TimeArgs) -> Result<TableStyle> {
     let setting = |ctx: &mut Context, key: &str| -> Result<Option<String>> {
-        Ok(ctx.resolver.get_value(key)?.map(|v| v.to_lowercase()))
+        Ok(ctx.resolver.resolve_value(key)?.map(|v| v.to_lowercase()))
     };
     let short_names = match args.names {
         Some(n) => n == Names::Short,
@@ -329,13 +329,13 @@ fn table_style(ctx: &mut Context, engine: &Engine, args: &TimeArgs) -> Result<Ta
     };
     // Links are Markdown; on a terminal a key is already what to type.
     let links = (args.format == Format::Md
-        && (args.links || ctx.resolver.get_bool("report.links")?.unwrap_or(false)))
+        && (args.links || ctx.resolver.resolve_bool("report.links")?.unwrap_or(false)))
     .then(|| engine.base_url().to_string());
     let total = match &args.total_label {
         Some(t) => t.clone(),
         None => ctx
             .resolver
-            .get_value("report.total_label")?
+            .resolve_value("report.total_label")?
             .unwrap_or_else(|| "Total".into()),
     };
     Ok(TableStyle {
