@@ -7,7 +7,7 @@
 //! Ignored by default because it takes tens of seconds and writes thousands of
 //! files. Run it with `cargo test --test scale -- --ignored --nocapture`.
 
-mod common;
+mod sandbox;
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -120,7 +120,7 @@ struct Timed {
 
 fn run(dir: &Path, fixtures: &Path, label: &'static str, args: &[&str]) -> Timed {
     let start = Instant::now();
-    let out = common::jired(&common::process_home())
+    let out = sandbox::jired(&sandbox::process_home())
         .current_dir(dir)
         .env("JIRED_FIXTURES", fixtures)
         .env("JIRED_NO_KEYRING", "1")

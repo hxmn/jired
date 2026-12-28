@@ -7,7 +7,7 @@
 //! person, and the tests type at it.
 #![cfg(unix)]
 
-mod common;
+mod sandbox;
 
 use rexpect::session::{spawn_command, PtySession};
 use std::os::unix::process::CommandExt;
@@ -43,7 +43,7 @@ impl Ws {
 
     /// jired with the fixture server and a terminal it can draw on.
     fn command(&self, args: &[&str], token: bool) -> std::process::Command {
-        let mut cmd = common::jired_std(self.home.path());
+        let mut cmd = sandbox::jired_std(self.home.path());
         cmd.current_dir(self.path())
             .env("TERM", "xterm-256color")
             .env("JIRED_FIXTURES", &self.fixtures)

@@ -8,7 +8,7 @@
 //! * every schema is a valid JSON Schema whose `$id` matches its filename;
 //! * the documents commands actually produce validate against them.
 
-mod common;
+mod sandbox;
 
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -107,7 +107,7 @@ fn every_published_schema_is_reachable_from_the_cli() {
 
 #[test]
 fn schema_command_lists_exactly_what_is_published() {
-    let out = common::jired(&common::process_home())
+    let out = sandbox::jired(&sandbox::process_home())
         .arg("schema")
         .output()
         .unwrap();
@@ -180,7 +180,7 @@ impl Fixture {
     }
 
     fn output(&self, args: &[&str]) -> std::process::Output {
-        let mut cmd = common::jired(&common::process_home());
+        let mut cmd = sandbox::jired(&sandbox::process_home());
         cmd.current_dir(self.dir.path())
             .env("JIRED_FIXTURES", &self.fixtures)
             .env("JIRED_NO_KEYRING", "1")

@@ -4,7 +4,7 @@
 //! client, so what is exercised is exactly what a user or an agent would run —
 //! including exit codes, stdout/stderr separation, and the JSON contract.
 
-mod common;
+mod sandbox;
 
 use assert_cmd::Command;
 use serde_json::{json, Value};
@@ -152,7 +152,7 @@ impl Ws {
 
     /// [`Ws::cmd`] as a plain `std` command.
     fn std_cmd(&self, args: &[&str]) -> std::process::Command {
-        let mut cmd = common::jired_std(self.home.path());
+        let mut cmd = sandbox::jired_std(self.home.path());
         cmd.current_dir(self.path())
             .env("JIRED_FIXTURES", &self.fixtures)
             .env("JIRED_NO_KEYRING", "1")
@@ -326,7 +326,7 @@ const ISSUE_FILE: &str = "PROJ-0142. Fix login flow.md";
 /// commit and the build time, not just the release number.
 #[test]
 fn version_names_the_commit_and_when_it_was_built() {
-    let short = common::jired(&common::process_home())
+    let short = sandbox::jired(&sandbox::process_home())
         .arg("-V")
         .output()
         .unwrap();
@@ -343,7 +343,7 @@ fn version_names_the_commit_and_when_it_was_built() {
     assert!(!commit.is_empty(), "{line}");
     assert_timestamp(timestamp);
 
-    let long = common::jired(&common::process_home())
+    let long = sandbox::jired(&sandbox::process_home())
         .arg("--version")
         .output()
         .unwrap();
@@ -363,7 +363,7 @@ fn version_names_the_commit_and_when_it_was_built() {
 #[test]
 fn the_binary_carries_the_changelog_it_was_built_from() {
     let run = |args: &[&str]| {
-        let out = common::jired(&common::process_home())
+        let out = sandbox::jired(&sandbox::process_home())
             .args(args)
             .output()
             .unwrap();
@@ -402,7 +402,7 @@ fn the_binary_carries_the_changelog_it_was_built_from() {
 /// nothing it already knows.
 #[test]
 fn the_changelog_can_be_read_from_a_version_on() {
-    let out = common::jired(&common::process_home())
+    let out = sandbox::jired(&sandbox::process_home())
         .args(["version", "--changelog", "--since", "0.20.0"])
         .output()
         .unwrap();
@@ -742,7 +742,7 @@ fn init_lists_the_servers_it_cannot_choose_between() {
 #[test]
 fn init_help_says_what_it_works_out_and_shows_a_call_without_prompts() {
     for flag in ["-h", "--help"] {
-        let out = common::jired(&common::process_home())
+        let out = sandbox::jired(&sandbox::process_home())
             .args(["init", flag])
             .output()
             .unwrap();
@@ -869,7 +869,7 @@ fn a_second_init_without_force_is_a_usage_error() {
 #[test]
 fn a_missing_required_value_exits_7_and_names_it() {
     let ws = Ws::new();
-    let mut cmd = common::jired(&common::process_home());
+    let mut cmd = sandbox::jired(&sandbox::process_home());
     let out = cmd
         .current_dir(ws.path())
         .env_clear()
@@ -2307,14 +2307,14 @@ fn every_json_output_validates_against_its_published_schema() {
 #[test]
 fn the_schema_command_lists_and_prints_schemas() {
     let ws = Ws::new();
-    let mut cmd = common::jired(&common::process_home());
+    let mut cmd = sandbox::jired(&sandbox::process_home());
     let out = cmd.arg("schema").output().unwrap();
     assert!(out.status.success());
     let listing = String::from_utf8_lossy(&out.stdout);
     assert!(listing.contains("frontmatter"));
     assert!(listing.contains("pull"));
 
-    let mut cmd = common::jired(&common::process_home());
+    let mut cmd = sandbox::jired(&sandbox::process_home());
     let out = cmd.args(["schema", "pull"]).output().unwrap();
     let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(doc["$id"], "jired/pull/1");
@@ -12211,7 +12211,7 @@ fn config_works_before_a_workspace_exists() {
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
 
-    let out = common::jired(&common::process_home())
+    let out = sandbox::jired(&sandbox::process_home())
         .current_dir(dir.path())
         .env("XDG_CONFIG_HOME", &home)
         .args(["config", "set", "creds.storage", "user_config", "--global"])
@@ -12223,7 +12223,7 @@ fn config_works_before_a_workspace_exists() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let path = common::jired(&common::process_home())
+    let path = sandbox::jired(&sandbox::process_home())
         .current_dir(dir.path())
         .env("XDG_CONFIG_HOME", &home)
         .args(["config", "path", "--global"])
