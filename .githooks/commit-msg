@@ -1,0 +1,8 @@
+#!/bin/sh
+# Conventional Commits with a scope: fix(parser): reject empty title
+subject=$(sed -n '/^#/d;/./{p;q;}' "$1")
+printf '%s\n' "$subject" | grep -Eq \
+	'^((build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)\([a-z0-9_,/-]+\)!?: .+|(fixup|squash|amend)! .+|Revert ".+)$' && exit 0
+echo "commit subject is not 'type(scope): summary': $subject" >&2
+echo "see docs/CONVENTIONS.md, rule 8" >&2
+exit 1

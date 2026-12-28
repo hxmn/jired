@@ -27,6 +27,13 @@ help: ## Show this help
 		| sort \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
+.PHONY: setup
+setup: ## Install the toolchain components, cargo-deny and the git hooks
+	rustup component add rustfmt clippy
+	command -v cargo-deny >/dev/null || $(CARGO) install cargo-deny --locked
+	git config core.hooksPath .githooks
+	$(CARGO) fetch --locked
+
 .PHONY: build
 build: ## Build the debug binaries
 	$(CARGO) build --all-targets
@@ -40,16 +47,28 @@ run: ## Run jired; pass arguments with ARGS="..."
 	$(CARGO) run --bin jired -- $(ARGS)
 
 .PHONY: check
-check: ## Type-check without producing binaries
-	$(CARGO) check --all-targets
+check: fmt-check lint test ## Run what the pre-commit hook runs
+
+# Integration tests that only read the tree; they cost nothing beside the unit tests.
+FAST_TESTS := --test conventions --test dc_spec_contract --test exit_codes \
+	--test layering --test release_rule
+E2E_TESTS := --test e2e --test interactive --test no_secrets --test schema_contract
 
 .PHONY: test
-test: ## Run the test suite
-	$(TEST_ENV) $(CARGO) test --all-targets
+test: ## Run the fast unit tests (budget: 1 minute)
+	$(TEST_ENV) $(CARGO) test --lib --bins $(FAST_TESTS)
 
 .PHONY: test-all
-test-all: test ## Run the test suite including the ignored scale suite
-	$(TEST_ENV) $(CARGO) test --test scale -- --ignored --nocapture
+test-all: test ## Run all unit tests, the property suite included
+	$(TEST_ENV) $(CARGO) test --test roundtrip
+
+.PHONY: e2e
+e2e: ## Run the end-to-end tests (budget: 3 minutes)
+	$(TEST_ENV) $(CARGO) test $(E2E_TESTS)
+
+.PHONY: e2e-all
+e2e-all: e2e ## Run all end-to-end tests, the scale suite included
+	$(TEST_ENV) $(CARGO) test --test scale -- --include-ignored --nocapture
 
 .PHONY: fmt
 fmt: ## Format the source tree
@@ -67,9 +86,17 @@ lint: ## Run clippy with warnings denied
 audit: ## Check advisories, licences and bans (needs cargo-deny)
 	$(CARGO) deny check
 
-.PHONY: doc
-doc: ## Build the API documentation
+.PHONY: docs-build
+docs-build: ## Build the API documentation
 	$(CARGO) doc --no-deps --document-private-items
+
+.PHONY: docs
+docs: docs-build ## Build the API documentation and open it if there is a browser
+	@page=target/doc/jired/index.html; \
+	for opener in xdg-open open; do \
+		if command -v $$opener >/dev/null 2>&1; then $$opener $$page >/dev/null 2>&1 && exit 0; fi; \
+	done; \
+	echo "no browser found; open $$page"
 
 .PHONY: completions
 completions: ## Generate shell completion scripts under target/completions
@@ -80,7 +107,7 @@ completions: ## Generate shell completion scripts under target/completions
 	done
 
 .PHONY: ci
-ci: fmt-check lint test-all audit ## Run every check a push should pass
+ci: fmt-check lint test-all e2e-all audit ## Run every check a push should pass
 
 .PHONY: install
 install: ## Install jired into ~/.cargo/bin, with bash and zsh completions
