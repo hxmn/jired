@@ -6,6 +6,7 @@ use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
 use crate::sync::attachments::{self, STUB_SUFFIX};
 use crate::sync::Engine;
+use crate::value::put;
 use clap::{Args, Subcommand};
 use std::path::{Path, PathBuf};
 
@@ -589,9 +590,9 @@ fn prune(g: &GlobalArgs, args: &AttachmentsPruneArgs, out: Out) -> Result<ExitCo
     if !crate::cli::cmd::prompt::confirm(&question, ctx.yes, ctx.resolver.interactive())? {
         out.say("cancelled — nothing was removed");
         let mut doc = report(false);
-        doc["removed"] = serde_json::json!([]);
-        doc["freed"] = 0.into();
-        doc["cancelled"] = true.into();
+        put(&mut doc, "removed", serde_json::json!([]));
+        put(&mut doc, "freed", 0);
+        put(&mut doc, "cancelled", true);
         out.emit("attachments-prune", &doc);
         return Ok(ExitCode::Success);
     }

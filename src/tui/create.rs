@@ -93,7 +93,7 @@ impl CreateScreen {
             Field::choice(PROJECT_LABEL, catalog.projects.clone(), false)
         };
 
-        let mut fields = vec![
+        let fields = vec![
             Field::line(SUMMARY_LABEL, "one line saying what needs doing").required(),
             Field::choice(TYPE_LABEL, types, false),
             Field::choice(PRIORITY_LABEL, priorities, true),
@@ -110,23 +110,23 @@ impl CreateScreen {
                 6,
             ),
         ];
+        let mut form = FormController::new(fields, Some(DESCRIPTION));
 
-        fields[SUMMARY].set(seed.summary.as_deref());
-        fields[DESCRIPTION].set(seed.description.as_deref());
-        fields[PARENT].set(seed.parent.as_deref());
-        fields[PRIORITY].set(seed.priority.as_deref());
+        form[SUMMARY].set(seed.summary.as_deref());
+        form[DESCRIPTION].set(seed.description.as_deref());
+        form[PARENT].set(seed.parent.as_deref());
+        form[PRIORITY].set(seed.priority.as_deref());
         if !seed.labels.is_empty() {
-            fields[LABELS].set(Some(&seed.labels.join(", ")));
+            form[LABELS].set(Some(&seed.labels.join(", ")));
         }
         // Setting `None` would clear the catalog's default (ADR-0067).
         if let Some(t) = &seed.issue_type {
-            fields[TYPE].set(Some(t));
+            form[TYPE].set(Some(t));
         }
         if let Some(p) = &seed.project {
-            fields[PROJECT].set(Some(p));
+            form[PROJECT].set(Some(p));
         }
 
-        let mut form = FormController::new(fields, Some(DESCRIPTION));
         form.focus = SUMMARY;
         Self {
             form,
@@ -137,21 +137,19 @@ impl CreateScreen {
     /// The form's current contents.
     pub fn draft(&self) -> Draft {
         Draft {
-            project: self.form.fields[PROJECT].text().trim().to_uppercase(),
-            issue_type: self.form.fields[TYPE].text().to_string(),
-            summary: self.form.fields[SUMMARY].text().trim().to_string(),
-            description: self.form.fields[DESCRIPTION].text().trim().to_string(),
-            priority: self.form.fields[PRIORITY].filled().map(str::to_string),
-            labels: split_labels(self.form.fields[LABELS].text()),
-            parent: self.form.fields[PARENT]
-                .filled()
-                .map(|p| p.trim().to_uppercase()),
+            project: self.form[PROJECT].text().trim().to_uppercase(),
+            issue_type: self.form[TYPE].text().to_string(),
+            summary: self.form[SUMMARY].text().trim().to_string(),
+            description: self.form[DESCRIPTION].text().trim().to_string(),
+            priority: self.form[PRIORITY].filled().map(str::to_string),
+            labels: split_labels(self.form[LABELS].text()),
+            parent: self.form[PARENT].filled().map(|p| p.trim().to_uppercase()),
         }
     }
 
     /// The file `create` will write, shown while the summary is being typed.
     fn filename(&self) -> String {
-        let summary = self.form.fields[SUMMARY].text().trim();
+        let summary = self.form[SUMMARY].text().trim();
         if summary.is_empty() {
             return String::new();
         }
@@ -162,7 +160,7 @@ impl CreateScreen {
     fn dirty(&self) -> bool {
         [SUMMARY, DESCRIPTION, LABELS, PARENT]
             .iter()
-            .any(|&i| self.form.fields[i].filled().is_some())
+            .any(|&i| self.form[i].filled().is_some())
     }
 
     /// Refuse to finish while something required is missing, and put the
@@ -206,10 +204,10 @@ impl Screen for CreateScreen {
     }
 
     fn render(&mut self, frame: &mut Frame) {
-        self.form.fields[PARENT].detail = self.parent_detail();
+        self.form[PARENT].detail = self.parent_detail();
         let card = Card {
             title: "New issue",
-            subtitle: self.form.fields[PROJECT].text().to_string(),
+            subtitle: self.form[PROJECT].text().to_string(),
             gaps: &[TYPE, DESCRIPTION],
             body: Some(DESCRIPTION),
             status: self.status_line(),
@@ -251,8 +249,8 @@ impl CreateScreen {
     /// The summary of the issue the parent field names, when the workspace
     /// knows it.
     fn parent_detail(&self) -> Option<String> {
-        let key = self.form.fields[PARENT].filled()?.to_uppercase();
-        self.form.fields[PARENT]
+        let key = self.form[PARENT].filled()?.to_uppercase();
+        self.form[PARENT]
             .items
             .iter()
             .find(|i| i.value.eq_ignore_ascii_case(&key))
@@ -272,7 +270,7 @@ impl CreateScreen {
             ]);
         }
         Line::from(Span::styled(
-            self.form.fields[self.form.focus].hint.clone(),
+            self.form[self.form.focus].hint.clone(),
             theme::dim(),
         ))
     }
@@ -284,9 +282,9 @@ impl CreateScreen {
         } else {
             keys.push(("⏎", "create"));
         }
-        if self.form.fields[self.form.focus].openable() {
+        if self.form[self.form.focus].openable() {
             keys.push(("^l", "list"));
-        } else if matches!(self.form.fields[self.form.focus].value, Value::Choice(_)) {
+        } else if matches!(self.form[self.form.focus].value, Value::Choice(_)) {
             keys.push(("←→", "change"));
         }
         keys.push(("esc", "cancel"));
@@ -378,9 +376,9 @@ mod tests {
     fn the_form_starts_on_the_summary_with_the_workspaces_own_defaults() {
         let screen = screen();
         assert_eq!(screen.form.focus, SUMMARY);
-        assert_eq!(screen.form.fields[TYPE].text(), "Story");
-        assert_eq!(screen.form.fields[PROJECT].text(), "PROJ");
-        assert_eq!(screen.form.fields[PRIORITY].filled(), None);
+        assert_eq!(screen.form[TYPE].text(), "Story");
+        assert_eq!(screen.form[PROJECT].text(), "PROJ");
+        assert_eq!(screen.form[PRIORITY].filled(), None);
     }
 
     /// A paste of two lines into the summary is one summary, and the form
@@ -392,7 +390,7 @@ mod tests {
             screen.paste("Fix the\nlogin flow"),
             Flow::Continue
         ));
-        assert_eq!(screen.form.fields[SUMMARY].text(), "Fix the login flow");
+        assert_eq!(screen.form[SUMMARY].text(), "Fix the login flow");
 
         screen.form.focus = DESCRIPTION;
         screen.paste("one\r\ntwo");
@@ -403,8 +401,8 @@ mod tests {
     #[test]
     fn an_empty_workspace_falls_back_to_jiras_own_types() {
         let screen = CreateScreen::new("NEW-1", &Catalog::default(), &Seed::default());
-        assert_eq!(screen.form.fields[TYPE].text(), "Task");
-        assert_eq!(screen.form.fields[PRIORITY].filled(), None);
+        assert_eq!(screen.form[TYPE].text(), "Task");
+        assert_eq!(screen.form[PRIORITY].filled(), None);
     }
 
     #[test]
@@ -469,9 +467,9 @@ mod tests {
         screen.handle(key(KeyCode::Tab));
         assert_eq!(screen.form.focus, TYPE);
         screen.handle(key(KeyCode::Right));
-        assert_eq!(screen.form.fields[TYPE].text(), "Bug");
+        assert_eq!(screen.form[TYPE].text(), "Bug");
         screen.handle(key(KeyCode::Left));
-        assert_eq!(screen.form.fields[TYPE].text(), "Story");
+        assert_eq!(screen.form[TYPE].text(), "Story");
         screen.handle(key(KeyCode::Down));
         assert_eq!(screen.form.focus, PRIORITY);
         screen.handle(key(KeyCode::BackTab));
@@ -494,7 +492,7 @@ mod tests {
         assert!(matches!(screen.form.overlay, Some(Overlay::Pick { .. })));
         typed(&mut screen, "100");
         screen.handle(key(KeyCode::Enter));
-        assert_eq!(screen.form.fields[PARENT].text(), "PROJ-100");
+        assert_eq!(screen.form[PARENT].text(), "PROJ-100");
         assert!(screen.form.overlay.is_none());
 
         let draft = done(screen.handle(key(KeyCode::Enter)));

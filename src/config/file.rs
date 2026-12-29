@@ -221,9 +221,9 @@ impl ConfigFile {
         };
 
         for depth in (0..tables.len()).rev() {
-            let (name, parents) = tables[..=depth]
-                .split_last()
-                .expect("the range holds at least one part");
+            let (Some(name), Some(parents)) = (tables.get(depth), tables.get(..depth)) else {
+                break;
+            };
             let Some(parent) = walk_mut(self.doc.as_item_mut(), parents) else {
                 break;
             };

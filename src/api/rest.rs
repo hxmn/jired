@@ -33,6 +33,7 @@ use crate::api::normalize::{self, FieldMap};
 use crate::api::wire;
 use crate::api::{catalog, directory, filter, permissions, roles, screens, Deployment, Markup};
 use crate::error::{JiredError, Result};
+use crate::value::put;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
@@ -561,16 +562,16 @@ impl Issues for Rest {
         // Cloud: `expand` is a string, no offset. Data Center: a list, an offset (SPEC-0004).
         if cloud {
             if query.expand_changelog {
-                body["expand"] = json!("changelog");
+                put(&mut body, "expand", json!("changelog"));
             }
             if let Some(token) = &query.page_token {
-                body["nextPageToken"] = json!(token);
+                put(&mut body, "nextPageToken", json!(token));
             }
         } else {
             if query.expand_changelog {
-                body["expand"] = json!(["changelog"]);
+                put(&mut body, "expand", json!(["changelog"]));
             }
-            body["startAt"] = json!(query.start_at);
+            put(&mut body, "startAt", json!(query.start_at));
         }
         let route = if cloud {
             &crate::api::cloud::SEARCH_JQL
@@ -803,7 +804,7 @@ impl Issues for Rest {
     ) -> Result<()> {
         let mut body = json!({ "transition": { "id": transition_id } });
         if let Some(f) = fields {
-            body["fields"] = f;
+            put(&mut body, "fields", f);
         }
         self.http
             .post_json(
@@ -1436,9 +1437,11 @@ impl Filters for Rest {
 
     async fn create_filter(&self, input: &FilterInput) -> Result<Filter> {
         let plan = filter::create(self.deployment, input, filter::NEW);
-        let v = self.send(&plan[0]).await?;
+        let create = plan.first().expect("a plan starts with the call to create");
+        let v = self.send(create).await?;
         let made = filter::filter_from_json(&v).ok_or_else(|| unreadable_filter(&input.name, v))?;
-        let follow_ups = &filter::create(self.deployment, input, &made.id)[1..];
+        let plan = filter::create(self.deployment, input, &made.id);
+        let follow_ups = plan.get(1..).unwrap_or_default();
         if follow_ups.is_empty() {
             return Ok(made);
         }

@@ -68,7 +68,7 @@ pub fn save(name: &str, blob: &[u8], kdf: Option<&str>) -> Result<PathBuf> {
     if let Some(kdf) = kdf {
         table.insert("kdf", value(kdf));
     }
-    doc[name] = Item::Table(table);
+    doc.insert(name, Item::Table(table));
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

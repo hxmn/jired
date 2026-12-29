@@ -83,12 +83,15 @@ pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> 
     }
 
     let Some(to) = args.to.as_deref() else {
-        let available = available_transitions(&mut ctx, &engine, &keys[0], out)?;
+        let first = keys
+            .first()
+            .ok_or_else(|| JiredError::usage("no issue given"))?;
+        let available = available_transitions(&mut ctx, &engine, first, out)?;
         for t in &available {
             out.warn(format!("available: {} → {}", t.name, t.to_status));
         }
         return Err(JiredError::usage("no target status given")
-            .with_detail("issue", keys[0].clone())
+            .with_detail("issue", first.clone())
             .with_detail(
                 "available",
                 serde_json::json!(available.iter().map(|t| &t.to_status).collect::<Vec<_>>()),

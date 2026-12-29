@@ -33,6 +33,7 @@ impl Form {
     /// Jira pages carry forms jired has no business in — the header's search
     /// box, the dashboard's gadgets — so the wizard is found by what it posts
     /// to rather than by being first.
+    #[expect(clippy::string_slice, reason = "ADR-0088")]
     pub(crate) fn find(html: &str, wanted: &str) -> Option<Self> {
         // ASCII-only, so offsets stay in step with the original (SPEC-0005).
         let lower = html.to_ascii_lowercase();
@@ -79,6 +80,7 @@ impl Form {
 /// dispatches on which one was pressed, so a payload without it is a step Jira
 /// does not recognize. Only one is taken, and never a cancel: a form that
 /// offers both would otherwise be submitted as both at once.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 pub(crate) fn controls(body: &str) -> Vec<(String, String)> {
     let lower = body.to_ascii_lowercase();
     let mut out: Vec<(String, String)> = Vec::new();
@@ -112,6 +114,7 @@ pub(crate) fn controls(body: &str) -> Vec<(String, String)> {
 ///
 /// Attribute names are matched on a word boundary, so `action` does not find
 /// itself inside `formaction`.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 pub(crate) fn attr(tag: &str, name: &str) -> Option<String> {
     let lower = tag.to_ascii_lowercase();
     let mut from = 0;
@@ -151,6 +154,7 @@ pub(crate) fn unescape(s: &str) -> String {
 }
 
 /// Where the next `<input>` or `<button>` starts, whichever comes first.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 pub(crate) fn next_control(lower: &str, from: usize) -> Option<usize> {
     let find = |tag: &str| lower[from..].find(tag).map(|i| i + from);
     match (find("<input"), find("<button")) {
@@ -165,6 +169,7 @@ pub(crate) fn next_control(lower: &str, from: usize) -> Option<usize> {
 /// move it" and "Jira would not move it: the parent must be in the same
 /// project", and a version whose markup this does not recognize still gets the
 /// first half.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 pub(crate) fn complaint(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let mut from = 0;

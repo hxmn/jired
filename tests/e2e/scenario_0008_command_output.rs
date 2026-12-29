@@ -17,7 +17,7 @@ fn assert_timestamp(value: &str) {
         };
         assert!(ok, "unexpected byte at {i} in {value}");
     }
-    let year: u32 = value[..4].parse().unwrap();
+    let year: u32 = value.split('-').next().unwrap().parse().unwrap();
     assert!((2020..2100).contains(&year), "{value}");
 }
 

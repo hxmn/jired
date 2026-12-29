@@ -100,14 +100,16 @@ impl<'a> ReportScreen<'a> {
     /// Re-aggregate after the window moved, keeping the cursor on the row it
     /// was on where that row still exists.
     fn reload(&mut self) {
-        let was = self.rows().get(self.selected).map(|row| match row {
-            Row::Person(p) | Row::Issue(p, _) => self.report.people[*p].name.clone(),
+        let was = self.rows().get(self.selected).and_then(|row| match row {
+            Row::Person(p) | Row::Issue(p, _) => {
+                self.report.people.get(*p).map(|person| person.name.clone())
+            }
         });
         self.report = self.source.report(self.days, self.back);
         self.selected = was
             .and_then(|name| {
                 self.rows().iter().position(
-                    |row| matches!(row, Row::Person(p) if self.report.people[*p].name == name),
+                    |row| matches!(row, Row::Person(p) if self.report.people.get(*p).is_some_and(|person| person.name == name)),
                 )
             })
             .unwrap_or(0);
@@ -137,7 +139,9 @@ impl<'a> ReportScreen<'a> {
         let Some(Row::Person(p)) = self.rows().get(self.selected).copied() else {
             return;
         };
-        let person = &self.report.people[p];
+        let Some(person) = self.report.people.get(p) else {
+            return;
+        };
         if !person.issues.is_empty() && !self.is_open(person) {
             self.expanded.push(person.name.clone());
         }
@@ -150,7 +154,9 @@ impl<'a> ReportScreen<'a> {
         let p = match row {
             Row::Person(p) | Row::Issue(p, _) => p,
         };
-        let name = self.report.people[p].name.clone();
+        let Some(name) = self.report.people.get(p).map(|person| person.name.clone()) else {
+            return;
+        };
         self.expanded.retain(|open| open != &name);
         self.selected = self
             .rows()
@@ -479,11 +485,18 @@ impl Screen for ReportScreen<'_> {
                 ..list
             };
             let selected = index == self.selected;
+            let people = &self.report.people;
             let line = match row {
-                Row::Person(p) => self.person_line(&self.report.people[*p], &layout, selected),
-                Row::Issue(p, i) => {
-                    self.issue_line(&self.report.people[*p].issues[*i], &layout, selected)
-                }
+                Row::Person(p) => people
+                    .get(*p)
+                    .map(|person| self.person_line(person, &layout, selected)),
+                Row::Issue(p, i) => people
+                    .get(*p)
+                    .and_then(|person| person.issues.get(*i))
+                    .map(|issue| self.issue_line(issue, &layout, selected)),
+            };
+            let Some(line) = line else {
+                continue;
             };
             frame.render_widget(Paragraph::new(line), area);
         }
@@ -651,7 +664,10 @@ impl ReportScreen<'_> {
 fn head_cell(date: NaiveDate, cells: Cells) -> String {
     match cells {
         Cells::Numeric => format!("{:>CELL$}", column_head(date)),
-        Cells::Heat => format!("{:>HEAT_CELL$}", &column_head(date)[..1]),
+        Cells::Heat => format!(
+            "{:>HEAT_CELL$}",
+            column_head(date).chars().next().unwrap_or(' ')
+        ),
         Cells::None => String::new(),
     }
 }

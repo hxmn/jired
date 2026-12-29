@@ -165,7 +165,7 @@ impl EditScreen {
         let types = with_current(&catalog.types, Some(&current.issue_type));
         let priorities = with_current(&catalog.priorities, current.priority.as_deref());
 
-        let mut fields = vec![
+        let fields = vec![
             Field::line(SUMMARY_LABEL, "one line saying what needs doing").required(),
             Field::choice(STATUS_LABEL, statuses, false)
                 .with_hint("saved as a transition, applied when you push"),
@@ -198,20 +198,20 @@ impl EditScreen {
                 6,
             ),
         ];
-
-        fields[SUMMARY].set(Some(&current.summary));
-        fields[STATUS].set(Some(&current.status));
-        fields[TYPE].set(Some(&current.issue_type));
-        fields[PRIORITY].set(current.priority.as_deref());
-        fields[ASSIGNEE].set(current.assignee.as_deref());
-        fields[LABELS].set(Some(&current.labels.join(", ")));
-        fields[COMPONENTS].set(Some(&current.components.join(", ")));
-        fields[SPRINT].set(Some(&current.sprint.join(", ")));
-        fields[POINTS].set(current.story_points.map(format_points).as_deref());
-        fields[PARENT].set(current.parent.as_deref());
-        fields[DESCRIPTION].set(Some(&current.description));
-
         let mut form = FormController::new(fields, Some(DESCRIPTION)).completing();
+
+        form[SUMMARY].set(Some(&current.summary));
+        form[STATUS].set(Some(&current.status));
+        form[TYPE].set(Some(&current.issue_type));
+        form[PRIORITY].set(current.priority.as_deref());
+        form[ASSIGNEE].set(current.assignee.as_deref());
+        form[LABELS].set(Some(&current.labels.join(", ")));
+        form[COMPONENTS].set(Some(&current.components.join(", ")));
+        form[SPRINT].set(Some(&current.sprint.join(", ")));
+        form[POINTS].set(current.story_points.map(format_points).as_deref());
+        form[PARENT].set(current.parent.as_deref());
+        form[DESCRIPTION].set(Some(&current.description));
+
         form.focus = SUMMARY;
         Self {
             key: key.into(),
@@ -223,17 +223,17 @@ impl EditScreen {
     /// The form's current contents.
     pub fn edits(&self) -> Edits {
         Edits {
-            summary: self.form.fields[SUMMARY].text().trim().to_string(),
-            status: self.form.fields[STATUS].text().to_string(),
-            issue_type: self.form.fields[TYPE].text().to_string(),
-            priority: self.form.fields[PRIORITY].filled().map(str::to_string),
-            assignee: self.form.fields[ASSIGNEE].filled().map(str::to_string),
-            labels: split_list(self.form.fields[LABELS].text()),
-            components: split_list(self.form.fields[COMPONENTS].text()),
-            sprint: split_list(self.form.fields[SPRINT].text()),
-            story_points: parse_points(self.form.fields[POINTS].text()),
-            parent: self.form.fields[PARENT].filled().map(str::to_uppercase),
-            description: self.form.fields[DESCRIPTION].text().trim_end().to_string(),
+            summary: self.form[SUMMARY].text().trim().to_string(),
+            status: self.form[STATUS].text().to_string(),
+            issue_type: self.form[TYPE].text().to_string(),
+            priority: self.form[PRIORITY].filled().map(str::to_string),
+            assignee: self.form[ASSIGNEE].filled().map(str::to_string),
+            labels: split_list(self.form[LABELS].text()),
+            components: split_list(self.form[COMPONENTS].text()),
+            sprint: split_list(self.form[SPRINT].text()),
+            story_points: parse_points(self.form[POINTS].text()),
+            parent: self.form[PARENT].filled().map(str::to_uppercase),
+            description: self.form[DESCRIPTION].text().trim_end().to_string(),
         }
     }
 
@@ -269,21 +269,21 @@ impl EditScreen {
     /// Refuse to finish while something required is missing, and put the cursor
     /// on the field that has to be fixed.
     fn submit(&mut self) -> Flow<Edits> {
-        if self.form.fields[SUMMARY].filled().is_none() {
+        if self.form[SUMMARY].filled().is_none() {
             self.form.focus = SUMMARY;
             self.form.error = Some("a summary is required".into());
             return Flow::Continue;
         }
         // Jira needs the id in the mention, so a half-typed name is completed (ADR-0067).
-        if !self.form.fields[ASSIGNEE].complete() && !self.assignee_is_resolved() {
+        if !self.form[ASSIGNEE].complete() && !self.assignee_is_resolved() {
             self.form.focus = ASSIGNEE;
             self.form.error = Some(format!(
                 "nobody here matches `{}` — ^l to pick, or clear it",
-                self.form.fields[ASSIGNEE].text().trim()
+                self.form[ASSIGNEE].text().trim()
             ));
             return Flow::Continue;
         }
-        let points = self.form.fields[POINTS].text().trim().to_string();
+        let points = self.form[POINTS].text().trim().to_string();
         if !points.is_empty() && parse_points(&points).is_none() {
             self.form.focus = POINTS;
             self.form.error = Some(format!("`{points}` is not a number"));
@@ -295,13 +295,13 @@ impl EditScreen {
     /// Whether the assignee field holds something a push could send: a mention,
     /// or nothing at all.
     fn assignee_is_resolved(&self) -> bool {
-        let Some(text) = self.form.fields[ASSIGNEE].filled() else {
+        let Some(text) = self.form[ASSIGNEE].filled() else {
             return true;
         };
         // A mention from the file may name someone no other issue has (ADR-0067).
         text.starts_with("@[")
             || self.original.assignee.as_deref() == Some(text)
-            || self.form.fields[ASSIGNEE]
+            || self.form[ASSIGNEE]
                 .items
                 .iter()
                 .any(|i| i.value.eq_ignore_ascii_case(text))
@@ -326,7 +326,7 @@ impl EditScreen {
             ]);
         }
         Line::from(Span::styled(
-            self.form.fields[self.form.focus].hint.clone(),
+            self.form[self.form.focus].hint.clone(),
             theme::dim(),
         ))
     }
@@ -338,12 +338,12 @@ impl EditScreen {
         } else {
             keys.push(("⏎", "save"));
         }
-        if self.form.fields[self.form.focus].suggestion().is_some() {
+        if self.form[self.form.focus].suggestion().is_some() {
             keys.push(("tab", "complete"));
         }
-        if self.form.fields[self.form.focus].openable() {
+        if self.form[self.form.focus].openable() {
             keys.push(("^l", "list"));
-        } else if matches!(self.form.fields[self.form.focus].value, Value::Choice(_)) {
+        } else if matches!(self.form[self.form.focus].value, Value::Choice(_)) {
             keys.push(("←→", "change"));
         }
         keys.push(("esc", "cancel"));
@@ -354,11 +354,11 @@ impl EditScreen {
     /// The summary of the issue the parent field names, when the workspace
     /// knows it.
     fn parent_detail(&self) -> Option<String> {
-        if let Some(item) = self.form.fields[PARENT].suggestion() {
+        if let Some(item) = self.form[PARENT].suggestion() {
             return Some(format!("→ {}  {}   tab", item.label, item.detail));
         }
-        let key = self.form.fields[PARENT].filled()?.to_uppercase();
-        self.form.fields[PARENT]
+        let key = self.form[PARENT].filled()?.to_uppercase();
+        self.form[PARENT]
             .items
             .iter()
             .find(|i| i.value.eq_ignore_ascii_case(&key))
@@ -368,11 +368,11 @@ impl EditScreen {
     /// What sits dim after the assignee: who the mention names once one is
     /// chosen, and what tab would complete to before that.
     fn assignee_detail(&self) -> Option<String> {
-        if let Some(item) = self.form.fields[ASSIGNEE].suggestion() {
+        if let Some(item) = self.form[ASSIGNEE].suggestion() {
             return Some(format!("→ {}   tab", item.detail));
         }
-        let value = self.form.fields[ASSIGNEE].filled()?;
-        self.form.fields[ASSIGNEE]
+        let value = self.form[ASSIGNEE].filled()?;
+        self.form[ASSIGNEE]
             .items
             .iter()
             .find(|i| i.value == value)
@@ -394,8 +394,8 @@ impl Screen for EditScreen {
 
     fn render(&mut self, frame: &mut Frame) {
         let changed = self.mark_changes();
-        self.form.fields[PARENT].detail = self.parent_detail();
-        self.form.fields[ASSIGNEE].detail = self.assignee_detail();
+        self.form[PARENT].detail = self.parent_detail();
+        self.form[ASSIGNEE].detail = self.assignee_detail();
 
         let card = Card {
             title: "Edit issue",
@@ -525,14 +525,14 @@ mod tests {
     #[test]
     fn the_form_opens_on_what_the_file_already_says() {
         let screen = screen();
-        assert_eq!(screen.form.fields[SUMMARY].text(), "Fix login flow");
-        assert_eq!(screen.form.fields[STATUS].text(), "In Progress");
-        assert_eq!(screen.form.fields[TYPE].text(), "Story");
-        assert_eq!(screen.form.fields[PRIORITY].text(), "High");
-        assert_eq!(screen.form.fields[ASSIGNEE].text(), "@[Ilya A](5b10a2)");
-        assert_eq!(screen.form.fields[LABELS].text(), "auth, backend");
-        assert_eq!(screen.form.fields[POINTS].text(), "5");
-        assert_eq!(screen.form.fields[PARENT].text(), "PROJ-100");
+        assert_eq!(screen.form[SUMMARY].text(), "Fix login flow");
+        assert_eq!(screen.form[STATUS].text(), "In Progress");
+        assert_eq!(screen.form[TYPE].text(), "Story");
+        assert_eq!(screen.form[PRIORITY].text(), "High");
+        assert_eq!(screen.form[ASSIGNEE].text(), "@[Ilya A](5b10a2)");
+        assert_eq!(screen.form[LABELS].text(), "auth, backend");
+        assert_eq!(screen.form[POINTS].text(), "5");
+        assert_eq!(screen.form[PARENT].text(), "PROJ-100");
     }
 
     /// Opening the form and saving it must be a no-op, or every edit session
@@ -549,7 +549,7 @@ mod tests {
         let mut screen = screen();
         screen.form.focus = STATUS;
         screen.handle(key(KeyCode::Right));
-        assert_eq!(screen.form.fields[STATUS].text(), "Done");
+        assert_eq!(screen.form[STATUS].text(), "Done");
 
         screen.form.focus = POINTS;
         screen.handle(ctrl('u'));
@@ -566,7 +566,7 @@ mod tests {
         let mut current = current();
         current.status = "Awaiting Review".into();
         let screen = EditScreen::new("PROJ-142", &catalog(), &current);
-        assert_eq!(screen.form.fields[STATUS].text(), "Awaiting Review");
+        assert_eq!(screen.form[STATUS].text(), "Awaiting Review");
     }
 
     #[test]
@@ -597,14 +597,14 @@ mod tests {
     #[test]
     fn sprints_are_ticked_from_a_list_and_several_can_be_held_at_once() {
         let mut screen = screen();
-        assert_eq!(screen.form.fields[SPRINT].text(), "Sprint 42");
+        assert_eq!(screen.form[SPRINT].text(), "Sprint 42");
 
         screen.form.focus = SPRINT;
         screen.handle(ctrl('l'));
         screen.handle(key(KeyCode::Down));
         screen.handle(key(KeyCode::Char(' ')));
         screen.handle(key(KeyCode::Enter));
-        assert_eq!(screen.form.fields[SPRINT].text(), "Sprint 42, Sprint 43");
+        assert_eq!(screen.form[SPRINT].text(), "Sprint 42, Sprint 43");
 
         let edits = done(screen.handle(key(KeyCode::Enter)));
         assert_eq!(edits.sprint, ["Sprint 42", "Sprint 43"]);
@@ -617,7 +617,7 @@ mod tests {
         screen.handle(ctrl('l'));
         screen.handle(key(KeyCode::Char(' ')));
         screen.handle(key(KeyCode::Enter));
-        assert_eq!(screen.form.fields[SPRINT].filled(), None);
+        assert_eq!(screen.form[SPRINT].filled(), None);
 
         let edits = done(screen.handle(key(KeyCode::Enter)));
         assert!(edits.sprint.is_empty(), "the backlog is no sprint at all");
@@ -630,9 +630,9 @@ mod tests {
         let mut current = current();
         current.sprint = vec!["Sprint 7".into(), "Sprint 42".into()];
         let mut screen = EditScreen::new("PROJ-142", &catalog(), &current);
-        assert_eq!(screen.form.fields[SPRINT].text(), "Sprint 7, Sprint 42");
+        assert_eq!(screen.form[SPRINT].text(), "Sprint 7, Sprint 42");
         assert!(
-            screen.form.fields[SPRINT]
+            screen.form[SPRINT]
                 .items
                 .iter()
                 .any(|i| i.value == "Sprint 7"),
@@ -650,7 +650,7 @@ mod tests {
     #[test]
     fn closed_sprints_are_offered_and_say_that_they_are_closed() {
         let screen = screen();
-        let rows: Vec<(&str, &str)> = screen.form.fields[SPRINT]
+        let rows: Vec<(&str, &str)> = screen.form[SPRINT]
             .items
             .iter()
             .map(|i| (i.value.as_str(), i.detail.as_str()))
@@ -670,7 +670,7 @@ mod tests {
         let mut current = current();
         current.sprint = Vec::new();
         let mut screen = EditScreen::new("PROJ-142", &catalog(), &current);
-        assert_eq!(screen.form.fields[SPRINT].filled(), None);
+        assert_eq!(screen.form[SPRINT].filled(), None);
         let lines = render_lines(&mut screen, 80, 26).join("\n");
         assert!(lines.contains("Backlog"), "{lines}");
     }
@@ -683,15 +683,13 @@ mod tests {
         screen.handle(ctrl('u'));
         typed(&mut screen, "jane");
         assert_eq!(
-            screen.form.fields[ASSIGNEE]
-                .suggestion()
-                .map(|i| i.value.as_str()),
+            screen.form[ASSIGNEE].suggestion().map(|i| i.value.as_str()),
             Some("@[Jane D](5b1af9)")
         );
 
         screen.handle(key(KeyCode::Tab));
         assert_eq!(screen.form.focus, ASSIGNEE);
-        assert_eq!(screen.form.fields[ASSIGNEE].text(), "@[Jane D](5b1af9)");
+        assert_eq!(screen.form[ASSIGNEE].text(), "@[Jane D](5b1af9)");
 
         screen.handle(key(KeyCode::Tab));
         assert_eq!(screen.form.focus, LABELS);
@@ -762,12 +760,12 @@ mod tests {
         screen.handle(ctrl('l'));
         typed(&mut screen, "sso");
         screen.handle(key(KeyCode::Enter));
-        assert_eq!(screen.form.fields[LABELS].text(), "auth, backend, sso");
+        assert_eq!(screen.form[LABELS].text(), "auth, backend, sso");
 
         screen.handle(ctrl('l'));
         typed(&mut screen, "sso");
         screen.handle(key(KeyCode::Enter));
-        assert_eq!(screen.form.fields[LABELS].text(), "auth, backend, sso");
+        assert_eq!(screen.form[LABELS].text(), "auth, backend, sso");
     }
 
     #[test]

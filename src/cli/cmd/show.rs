@@ -17,6 +17,7 @@ use crate::error::{ExitCode, Result};
 use crate::json::Out;
 use crate::style::{self, BOLD, CYAN, DIM};
 use crate::sync::Engine;
+use crate::value::put;
 use clap::Args;
 
 /// A custom value as one line: the simple form where there is one, and the
@@ -183,7 +184,7 @@ fn show_one(
         "description": doc.description,
     });
     if !wanted.is_empty() {
-        report["sections"] = serde_json::Value::Object(texts);
+        put(&mut report, "sections", serde_json::Value::Object(texts));
     }
     Ok(report)
 }

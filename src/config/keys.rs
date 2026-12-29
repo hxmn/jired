@@ -461,6 +461,7 @@ pub fn nearest(key: &str) -> Vec<&'static str> {
 }
 
 /// Levenshtein distance, two rows at a time.
+#[expect(clippy::indexing_slicing, reason = "ADR-0088")]
 fn distance(a: &str, b: &str) -> usize {
     let b_chars: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b_chars.len()).collect();

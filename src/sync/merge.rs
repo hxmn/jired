@@ -179,6 +179,7 @@ fn slice_lines(lines: &[&str], start: usize, len: usize) -> Vec<String> {
 ///
 /// Changes that touch disjoint regions of base are both applied; changes whose
 /// base ranges overlap become a conflict hunk.
+#[expect(clippy::indexing_slicing, reason = "ADR-0088")]
 pub fn merge_text(base: &str, ours: &str, theirs: &str) -> TextMerge {
     let base_lines: Vec<&str> = base.lines().collect();
 
@@ -292,6 +293,7 @@ impl Region {
     }
 
     /// The region as one side wrote it: its changes, and base between them.
+    #[expect(clippy::indexing_slicing, reason = "ADR-0088")]
     fn apply(&self, base: &[&str], side: &[Change]) -> Vec<String> {
         let mut out = Vec::new();
         let mut at = self.start;

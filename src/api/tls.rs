@@ -200,7 +200,10 @@ fn subject_names(cert: &x509_parser::certificate::X509Certificate) -> Vec<String
 
 fn ip_string(bytes: &[u8]) -> Option<String> {
     match bytes.len() {
-        4 => Some(std::net::Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3]).to_string()),
+        4 => {
+            let octets = <[u8; 4]>::try_from(bytes).ok()?;
+            Some(std::net::Ipv4Addr::from(octets).to_string())
+        }
         16 => {
             let mut octets = [0u8; 16];
             octets.copy_from_slice(bytes);
@@ -245,6 +248,7 @@ fn pem(der: &[u8]) -> String {
     out
 }
 
+#[expect(clippy::indexing_slicing, reason = "ADR-0088")]
 fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);

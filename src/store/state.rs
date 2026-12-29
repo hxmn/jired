@@ -8,6 +8,7 @@ use crate::api::model::{parse_timestamp, RemoteIssue};
 use crate::convert::ast::RawBlock;
 use crate::error::{JiredError, Result};
 use crate::store::{migrate, now_rfc3339, open_db, Migration};
+use crate::value::put;
 use crate::workspace::Workspace;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -1242,10 +1243,10 @@ impl StateStore {
             let schema = f.schema_type.as_ref().map(|t| {
                 let mut schema = serde_json::json!({ "type": t });
                 if let Some(i) = &f.items {
-                    schema["items"] = serde_json::json!(i);
+                    put(&mut schema, "items", serde_json::json!(i));
                 }
                 if let Some(c) = &f.custom_type {
-                    schema["custom"] = serde_json::json!(c);
+                    put(&mut schema, "custom", serde_json::json!(c));
                 }
                 schema.to_string()
             });
@@ -1493,10 +1494,9 @@ impl StateStore {
         })?;
         let collected: Vec<(crate::api::Transition, String)> =
             rows.collect::<std::result::Result<Vec<_>, _>>()?;
-        if collected.is_empty() {
+        let Some((_, fetched)) = collected.first().cloned() else {
             return Ok(None);
-        }
-        let fetched = collected[0].1.clone();
+        };
         Ok(Some((
             collected.into_iter().map(|(t, _)| t).collect(),
             fetched,

@@ -49,6 +49,7 @@ impl Tag<'_> {
 
 /// Every start tag of the page, outside scripts and comments: a script's
 /// string that happens to hold a class name is not markup.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 fn tags(html: &str) -> Vec<Tag<'_>> {
     let lower = html.to_ascii_lowercase();
     let mut out = Vec::new();
@@ -89,6 +90,7 @@ fn tags(html: &str) -> Vec<Tag<'_>> {
 
 /// The text of an element: what is between its start tag and its own close
 /// tag, tags stripped and entities read.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 fn text(html: &str, tag: &Tag) -> String {
     let rest = &html[tag.end + 1..];
     let close = format!("</{}", tag.name);
@@ -97,6 +99,7 @@ fn text(html: &str, tag: &Tag) -> String {
 }
 
 /// The page's own title, for saying what answered instead.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 fn title(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
     lower
@@ -115,6 +118,7 @@ fn title(html: &str) -> String {
     clippy::too_many_lines,
     reason = "one case after another, over the same state"
 )]
+#[expect(clippy::indexing_slicing, reason = "ADR-0088")]
 pub(crate) fn parse(html: &str) -> Result<ScreenWiring, String> {
     let all = tags(html);
     if !all.iter().any(|t| t.id_is("project-config-panel-screens")) {

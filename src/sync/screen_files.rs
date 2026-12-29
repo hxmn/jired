@@ -84,6 +84,7 @@ fn key_of(tab: &crate::doc::screens::TabDoc) -> TabRef {
 
 /// The longest run of `want`'s fields that `cur` already holds in the same
 /// order: they stay where they are, and every other field is moved.
+#[expect(clippy::indexing_slicing, reason = "ADR-0088")]
 fn kept(current: &[String], want: &[String]) -> Vec<bool> {
     let pos: Vec<Option<usize>> = want
         .iter()
@@ -211,14 +212,13 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
             continue;
         };
         let keep = kept(&s.fields, &t.fields);
-        for (i, f) in t.fields.iter().enumerate() {
-            if keep[i] {
+        let mut before: Option<&String> = None;
+        for (f, keep) in t.fields.iter().zip(keep) {
+            let place = before.map_or(FieldPlace::First, |b| FieldPlace::After(b.clone()));
+            before = Some(f);
+            if keep {
                 continue;
             }
-            let place = match i {
-                0 => FieldPlace::First,
-                _ => FieldPlace::After(t.fields[i - 1].clone()),
-            };
             s.fields.retain(|x| x != f);
             let at = match &place {
                 FieldPlace::First => 0,

@@ -147,7 +147,7 @@ pub fn relative_from(base: &Path, target: &Path) -> std::path::PathBuf {
     for _ in shared..base.len() {
         out.push("..");
     }
-    for component in &target[shared..] {
+    for component in target.iter().skip(shared) {
         out.push(component.as_os_str());
     }
     out

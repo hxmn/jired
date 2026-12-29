@@ -28,7 +28,9 @@ impl Choice {
     }
 
     pub fn selected(&self) -> Option<&str> {
-        self.index.map(|i| self.options[i].as_str())
+        self.index
+            .and_then(|i| self.options.get(i))
+            .map(String::as_str)
     }
 
     /// Select `value`, adding it to the options when the workspace has not
@@ -289,14 +291,13 @@ impl Field {
                                 | crossterm::event::KeyModifiers::ALT,
                         ) =>
                 {
-                    let hit = c.options().iter().position(|o| {
+                    let hit = c.options().iter().find(|o| {
                         o.chars()
                             .next()
                             .is_some_and(|f| f.eq_ignore_ascii_case(&ch))
                     });
-                    match hit {
-                        Some(i) => {
-                            let value = c.options()[i].clone();
+                    match hit.cloned() {
+                        Some(value) => {
                             c.set(Some(&value));
                             true
                         }

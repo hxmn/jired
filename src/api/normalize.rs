@@ -511,12 +511,8 @@ fn sprint_name(v: &Value) -> Option<String> {
     if let Some(name) = v.get("name").and_then(Value::as_str) {
         return Some(name.to_string());
     }
-    let s = v.as_str()?;
-    let start = s.find("name=")? + 5;
-    let rest = &s[start..];
-    let end = rest.find(',').unwrap_or(rest.len());
-    let end = rest[..end].find(']').unwrap_or(end);
-    Some(rest[..end].to_string())
+    let (_, rest) = v.as_str()?.split_once("name=")?;
+    rest.split([',', ']']).next().map(str::to_string)
 }
 
 fn issue_links(v: Option<&Value>) -> Vec<IssueLink> {

@@ -112,7 +112,11 @@ fn resolve_assignee(ctx: &mut Context, args: &AssignArgs, out: Out) -> Result<Op
     let engine = Engine::open(ctx)?;
     let client = engine.client(ctx)?;
     // Assignable users only; the first issue scopes the search (ADR-0054).
-    let key = crate::project::naming::key_from_input(&args.issues[0])?;
+    let first = args
+        .issues
+        .first()
+        .ok_or_else(|| JiredError::usage("no issue given"))?;
+    let key = crate::project::naming::key_from_input(first)?;
     let matches =
         crate::api::block_on(client.search_users(query, crate::api::UserScope::Issue(&key)))?;
 

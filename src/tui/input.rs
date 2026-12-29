@@ -85,6 +85,7 @@ impl TextInput {
     }
 
     /// Caret position as `(row, column)` in display cells.
+    #[expect(clippy::string_slice, reason = "ADR-0088")]
     pub fn cursor_at(&self) -> (usize, usize) {
         let rows = self.rows();
         for (i, row) in rows.iter().enumerate() {
@@ -99,6 +100,7 @@ impl TextInput {
 
     /// The slice of a single-line value to draw in `width` cells, scrolled so
     /// the caret is visible, with the caret's column inside that slice.
+    #[expect(clippy::string_slice, reason = "ADR-0088")]
     pub fn line_view(&self, width: usize) -> (&str, usize) {
         let width = width.max(1);
         let before = self.value[..self.cursor].width();
@@ -233,6 +235,7 @@ impl TextInput {
 
     /// Delete the word before the caret, including the whitespace that led to
     /// it, so repeated presses walk back through a sentence.
+    #[expect(clippy::string_slice, reason = "ADR-0088")]
     pub fn delete_word(&mut self) {
         let head = &self.value[..self.cursor];
         let trimmed = head.trim_end_matches(|c: char| c.is_whitespace());
@@ -245,6 +248,7 @@ impl TextInput {
     }
 
     /// Byte offset of the caret when placed at `col` display cells into `row`.
+    #[expect(clippy::string_slice, reason = "ADR-0088")]
     fn offset_at(&self, row: usize, col: usize) -> usize {
         let rows = self.rows();
         let Some(r) = rows.get(row) else {
@@ -260,6 +264,7 @@ impl TextInput {
         r.end
     }
 
+    #[expect(clippy::string_slice, reason = "ADR-0088")]
     fn previous_boundary(&self) -> Option<usize> {
         self.value[..self.cursor]
             .grapheme_indices(true)
@@ -267,6 +272,7 @@ impl TextInput {
             .map(|(i, _)| i)
     }
 
+    #[expect(clippy::string_slice, reason = "ADR-0088")]
     fn next_boundary(&self) -> Option<usize> {
         self.value[self.cursor..]
             .graphemes(true)
@@ -310,6 +316,7 @@ fn wrap(value: &str, width: usize) -> Vec<Row> {
 
 /// How far a row starting at `start` reaches, and the last space it could
 /// break at instead.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 fn fill(value: &str, start: usize, limit: usize, width: usize) -> (usize, Option<usize>) {
     let mut used = 0;
     let mut end = start;
@@ -421,6 +428,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::string_slice, reason = "ADR-0088")]
     fn wrapping_breaks_at_spaces_and_keeps_hard_breaks() {
         let rows = wrap("the quick brown fox", 10);
         let text: Vec<&str> = rows

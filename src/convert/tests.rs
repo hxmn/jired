@@ -20,6 +20,7 @@ use proptest::prelude::*;
 /// What a caller reports has to say what panicked and where, or the one
 /// line it is left with is no use to anyone fixing it.
 #[test]
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 fn a_guarded_panic_comes_back_as_its_message_and_place() {
     let caught = guarded(|| -> usize { "Ф"[1..].len() }).unwrap_err();
     assert!(caught.contains("is not a char boundary"), "{caught}");

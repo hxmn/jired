@@ -116,6 +116,7 @@ impl Workspace {
     /// Ensure `.gitignore` ignores `.jired/`, editing only our sentinel block.
     ///
     /// Returns true when the file was changed, so `init` can report it.
+    #[expect(clippy::string_slice, reason = "ADR-0088")]
     pub fn ensure_gitignore(&self) -> Result<bool> {
         let path = self.root.join(".gitignore");
         let existing = fs::read_to_string(&path).unwrap_or_default();

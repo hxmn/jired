@@ -102,7 +102,7 @@ impl SprintScreen {
             )
         };
 
-        let mut fields = vec![
+        let fields = vec![
             Field::line(NAME_LABEL, "what the team will call it").required(),
             board.with_hint("the sprint is created on this board"),
             Field::line(START_LABEL, "not set")
@@ -112,17 +112,17 @@ impl SprintScreen {
                 .with_hint("when the sprint closes; Jira wants both dates or neither"),
             Field::body(GOAL_LABEL, "what the sprint is for", 3),
         ];
+        let mut form = FormController::new(fields, Some(GOAL));
 
-        fields[NAME].set(seed.name.as_deref());
-        fields[START].set(seed.start.as_deref());
-        fields[END].set(seed.end.as_deref());
-        fields[GOAL].set(seed.goal.as_deref());
+        form[NAME].set(seed.name.as_deref());
+        form[START].set(seed.start.as_deref());
+        form[END].set(seed.end.as_deref());
+        form[GOAL].set(seed.goal.as_deref());
         // Setting `None` would clear the first board (ADR-0067).
         if let Some(b) = &seed.board {
-            fields[BOARD].set(Some(b));
+            form[BOARD].set(Some(b));
         }
 
-        let mut form = FormController::new(fields, Some(GOAL));
         form.focus = if seed.name.is_some() { BOARD } else { NAME };
         let mut screen = Self {
             form,
@@ -140,17 +140,17 @@ impl SprintScreen {
 
     fn new_sprint(&self) -> NewSprint {
         NewSprint {
-            name: self.form.fields[NAME].text().trim().to_string(),
-            board: self.form.fields[BOARD].text().trim().to_string(),
-            start: self.form.fields[START].filled().map(str::to_string),
-            end: self.form.fields[END].filled().map(str::to_string),
-            goal: self.form.fields[GOAL].text().trim().to_string(),
+            name: self.form[NAME].text().trim().to_string(),
+            board: self.form[BOARD].text().trim().to_string(),
+            start: self.form[START].filled().map(str::to_string),
+            end: self.form[END].filled().map(str::to_string),
+            goal: self.form[GOAL].text().trim().to_string(),
         }
     }
 
     /// The board the form is pointing at, when it names one this project has.
     fn board(&self) -> Option<&KnownBoard> {
-        let name = self.form.fields[BOARD].filled()?;
+        let name = self.form[BOARD].filled()?;
         self.boards.iter().find(|b| b.name == name)
     }
 
@@ -168,12 +168,12 @@ impl SprintScreen {
     /// Put the name this board is due in the Name field, while it is still the
     /// one the form offered rather than one somebody typed.
     fn offer_name(&mut self) {
-        if self.form.fields[NAME].text() != self.offered_name {
+        if self.form[NAME].text() != self.offered_name {
             return;
         }
         let names: Vec<&str> = self.on_board().iter().map(|s| s.name.as_str()).collect();
         let offered = next_name(&names).unwrap_or_default();
-        self.form.fields[NAME].set(Some(&offered));
+        self.form[NAME].set(Some(&offered));
         self.offered_name = offered;
     }
 
@@ -184,21 +184,21 @@ impl SprintScreen {
     /// screen had already closed.
     fn submit(&mut self) -> Flow<NewSprint> {
         for (index, what) in [(NAME, "a name"), (BOARD, "a board")] {
-            if self.form.fields[index].filled().is_none() {
+            if self.form[index].filled().is_none() {
                 return self.refuse(index, format!("{what} is required"));
             }
         }
 
         // No zone means the reader's own; only then is the date rewritten (ADR-0069).
         for index in [START, END] {
-            let Some(typed) = self.form.fields[index].filled().map(str::to_string) else {
+            let Some(typed) = self.form[index].filled().map(str::to_string) else {
                 continue;
             };
             match crate::api::model::parse_local_timestamp(&typed) {
                 None => return self.refuse(index, format!("`{typed}` is not a date")),
                 Some(t) if !crate::api::model::names_a_zone(&typed) => {
                     let spelled_out = crate::api::model::format_local_iso(&t);
-                    self.form.fields[index].set(Some(&spelled_out));
+                    self.form[index].set(Some(&spelled_out));
                 }
                 Some(_) => {}
             }
@@ -220,7 +220,7 @@ impl SprintScreen {
 
     /// A date field as an instant, when it holds one.
     fn at(&self, index: usize) -> Option<DateTime<Utc>> {
-        crate::api::model::parse_local_timestamp(self.form.fields[index].filled()?)
+        crate::api::model::parse_local_timestamp(self.form[index].filled()?)
     }
 
     fn refuse(&mut self, field: usize, complaint: String) -> Flow<NewSprint> {
@@ -233,10 +233,10 @@ impl SprintScreen {
     ///
     /// The offered name does not count: nobody typed it.
     fn dirty(&self) -> bool {
-        self.form.fields[NAME].text() != self.offered_name
+        self.form[NAME].text() != self.offered_name
             || [START, END, GOAL]
                 .iter()
-                .any(|&i| self.form.fields[i].filled().is_some())
+                .any(|&i| self.form[i].filled().is_some())
     }
 
     fn dispatch(&mut self, key: KeyEvent) -> Flow<NewSprint> {
@@ -245,7 +245,7 @@ impl SprintScreen {
             || (key.code == KeyCode::Char('l') && key.modifiers.contains(KeyModifiers::CONTROL));
         if asks_for_list && self.form.overlay.is_none() && self.form.focus == END {
             let from = self.at(START).unwrap_or(self.now);
-            self.form.fields[END].items = end_presets(from);
+            self.form[END].items = end_presets(from);
         }
         let dirty = self.dirty();
         match self.form.handle(key, dirty) {
@@ -269,10 +269,10 @@ impl Screen for SprintScreen {
     }
 
     fn render(&mut self, frame: &mut Frame) {
-        self.form.fields[NAME].detail = self.name_detail();
-        self.form.fields[BOARD].detail = self.board_detail();
-        self.form.fields[START].detail = self.date_detail(START);
-        self.form.fields[END].detail = self.date_detail(END);
+        self.form[NAME].detail = self.name_detail();
+        self.form[BOARD].detail = self.board_detail();
+        self.form[START].detail = self.date_detail(START);
+        self.form[END].detail = self.date_detail(END);
 
         let card = Card {
             title: "New sprint",
@@ -319,7 +319,7 @@ impl SprintScreen {
     /// an issue's `sprint:` by name and two sprints called the same thing make
     /// that ambiguous.
     fn name_taken(&self) -> bool {
-        let Some(name) = self.form.fields[NAME].filled() else {
+        let Some(name) = self.form[NAME].filled() else {
             return false;
         };
         self.on_board()
@@ -350,7 +350,7 @@ impl SprintScreen {
     /// A date in the words that let it be checked: nobody reads `2026-09-07`
     /// for whether it is a Monday.
     fn date_detail(&self, index: usize) -> Option<String> {
-        let typed = self.form.fields[index].filled()?;
+        let typed = self.form[index].filled()?;
         let Some(when) = crate::api::model::parse_local_timestamp(typed) else {
             return Some("not a date".to_string());
         };
@@ -367,10 +367,7 @@ impl SprintScreen {
         if let Some(error) = &self.form.error {
             return Line::from(Span::styled(format!("✗ {error}"), theme::error()));
         }
-        if let (Some(name), Some(board)) = (
-            self.form.fields[NAME].filled(),
-            self.form.fields[BOARD].filled(),
-        ) {
+        if let (Some(name), Some(board)) = (self.form[NAME].filled(), self.form[BOARD].filled()) {
             let mut line = vec![
                 Span::styled("creates ", theme::dim()),
                 Span::styled(name.to_string(), theme::value()),
@@ -386,7 +383,7 @@ impl SprintScreen {
             return Line::from(line);
         }
         Line::from(Span::styled(
-            self.form.fields[self.form.focus].hint.clone(),
+            self.form[self.form.focus].hint.clone(),
             theme::dim(),
         ))
     }
@@ -399,9 +396,9 @@ impl SprintScreen {
             keys.push(("⏎", "create"));
         }
         // The end dates are built on opening, so there are no items yet (ADR-0067).
-        if self.form.fields[self.form.focus].openable() || self.form.focus == END {
+        if self.form[self.form.focus].openable() || self.form.focus == END {
             keys.push(("^l", "list"));
-        } else if matches!(self.form.fields[self.form.focus].value, Value::Choice(_)) {
+        } else if matches!(self.form[self.form.focus].value, Value::Choice(_)) {
             keys.push(("←→", "change"));
         }
         keys.push(("esc", "cancel"));
@@ -534,8 +531,8 @@ mod tests {
     fn the_form_opens_on_the_name_the_board_is_due() {
         let screen = screen();
         assert_eq!(screen.form.focus, NAME);
-        assert_eq!(screen.form.fields[NAME].text(), "Sprint 43");
-        assert_eq!(screen.form.fields[BOARD].text(), "Platform Board");
+        assert_eq!(screen.form[NAME].text(), "Sprint 43");
+        assert_eq!(screen.form[BOARD].text(), "Platform Board");
     }
 
     /// Which board it is decides what the next sprint is called, so changing
@@ -545,22 +542,22 @@ mod tests {
         let mut screen = screen();
         screen.form.focus = BOARD;
         screen.handle(key(KeyCode::Right));
-        assert_eq!(screen.form.fields[BOARD].text(), "Support Board");
-        assert_eq!(screen.form.fields[NAME].text(), "Support 8");
+        assert_eq!(screen.form[BOARD].text(), "Support Board");
+        assert_eq!(screen.form[NAME].text(), "Support 8");
 
         screen.form.focus = NAME;
-        screen.form.fields[NAME].set(Some("Hardening week"));
+        screen.form[NAME].set(Some("Hardening week"));
         screen.form.focus = BOARD;
         screen.handle(key(KeyCode::Left));
-        assert_eq!(screen.form.fields[NAME].text(), "Hardening week");
+        assert_eq!(screen.form[NAME].text(), "Hardening week");
     }
 
     #[test]
     fn a_whole_sprint_can_be_typed_from_an_empty_form() {
         let mut screen = screen();
-        screen.form.fields[NAME].set(Some("Sprint 43"));
-        screen.form.fields[START].set(Some("2026-09-01T09:00:00Z"));
-        screen.form.fields[END].set(Some("2026-09-15T09:00:00Z"));
+        screen.form[NAME].set(Some("Sprint 43"));
+        screen.form[START].set(Some("2026-09-01T09:00:00Z"));
+        screen.form[END].set(Some("2026-09-15T09:00:00Z"));
         screen.form.focus = GOAL;
         typed(&mut screen, "Ship SSO.");
 
@@ -583,7 +580,7 @@ mod tests {
         };
         let mut screen = SprintScreen::new("PROJ", &boards(), &sprints(), now(), &seed);
         assert_eq!(screen.form.focus, BOARD);
-        assert_eq!(screen.form.fields[NAME].text(), "Hardening week");
+        assert_eq!(screen.form[NAME].text(), "Hardening week");
 
         let sprint = done(screen.handle(key(KeyCode::Enter)));
         assert_eq!(sprint.name, "Hardening week");
@@ -597,13 +594,13 @@ mod tests {
     fn a_bad_value_is_refused_with_the_cursor_on_the_field_that_caused_it() {
         let mut screen = screen();
 
-        screen.form.fields[NAME].set(None);
+        screen.form[NAME].set(None);
         assert!(matches!(screen.handle(key(KeyCode::Enter)), Flow::Continue));
         assert_eq!(screen.form.focus, NAME);
         assert_eq!(screen.form.error.as_deref(), Some("a name is required"));
 
-        screen.form.fields[NAME].set(Some("Sprint 43"));
-        screen.form.fields[END].set(Some("tuesday"));
+        screen.form[NAME].set(Some("Sprint 43"));
+        screen.form[END].set(Some("tuesday"));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.form.focus, END);
         assert_eq!(
@@ -611,7 +608,7 @@ mod tests {
             Some("`tuesday` is not a date")
         );
 
-        screen.form.fields[END].set(Some("2026-09-15"));
+        screen.form[END].set(Some("2026-09-15"));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.form.focus, START);
         assert_eq!(
@@ -619,7 +616,7 @@ mod tests {
             Some("an end date needs a start date")
         );
 
-        screen.form.fields[START].set(Some("2026-09-22"));
+        screen.form[START].set(Some("2026-09-22"));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.form.focus, END);
         assert_eq!(
@@ -627,7 +624,7 @@ mod tests {
             Some("the sprint ends before it starts")
         );
 
-        screen.form.fields[START].set(Some("2026-09-01"));
+        screen.form[START].set(Some("2026-09-01"));
         let sprint = done(screen.handle(key(KeyCode::Enter)));
         assert_eq!(
             sprint.start.as_deref(),
@@ -645,14 +642,14 @@ mod tests {
     #[test]
     fn a_name_the_board_already_uses_is_pointed_out_rather_than_refused() {
         let mut screen = screen();
-        screen.form.fields[NAME].set(Some("Sprint 42"));
+        screen.form[NAME].set(Some("Sprint 42"));
         assert_eq!(
             screen.name_detail().as_deref(),
             Some("this board already has one by that name")
         );
         assert_eq!(done(screen.handle(key(KeyCode::Enter))).name, "Sprint 42");
 
-        screen.form.fields[NAME].set(Some("Support 7"));
+        screen.form[NAME].set(Some("Support 7"));
         assert_eq!(screen.name_detail(), None, "that one is on the other board");
     }
 
@@ -666,7 +663,7 @@ mod tests {
 
         screen.handle(key(KeyCode::Down));
         screen.handle(key(KeyCode::Enter));
-        assert_eq!(screen.form.fields[START].text(), shown(now()));
+        assert_eq!(screen.form[START].text(), shown(now()));
     }
 
     /// The end dates are the ones that make sense for the start on screen, so
@@ -674,7 +671,7 @@ mod tests {
     #[test]
     fn the_end_list_counts_from_whatever_the_start_says() {
         let mut screen = screen();
-        screen.form.fields[START].set(Some("2026-09-01T09:00:00Z"));
+        screen.form[START].set(Some("2026-09-01T09:00:00Z"));
         screen.form.focus = END;
         screen.handle(ctrl('l'));
         let lines = render_lines(&mut screen, 80, 24).join("\n");
@@ -686,7 +683,7 @@ mod tests {
         screen.handle(key(KeyCode::Enter));
         let expected = crate::api::model::parse_timestamp("2026-09-01T09:00:00Z").unwrap()
             + Duration::weeks(2);
-        assert_eq!(screen.form.fields[END].text(), shown(expected));
+        assert_eq!(screen.form[END].text(), shown(expected));
     }
 
     #[test]
@@ -717,8 +714,8 @@ mod tests {
     #[test]
     fn the_screen_draws_its_fields_and_what_it_would_create() {
         let mut screen = screen();
-        screen.form.fields[START].set(Some("2026-09-01T09:00:00Z"));
-        screen.form.fields[END].set(Some("2026-09-15T09:00:00Z"));
+        screen.form[START].set(Some("2026-09-01T09:00:00Z"));
+        screen.form[END].set(Some("2026-09-15T09:00:00Z"));
         let lines = render_lines(&mut screen, 90, 24).join("\n");
 
         assert!(lines.contains("New sprint"), "{lines}");
@@ -739,9 +736,9 @@ mod tests {
     #[test]
     fn with_no_boards_to_choose_from_the_board_is_typed() {
         let mut screen = SprintScreen::new("PROJ", &[], &[], now(), &Seed::default());
-        assert_eq!(screen.form.fields[NAME].text(), "");
-        screen.form.fields[NAME].set(Some("Sprint 1"));
-        screen.form.fields[BOARD].set(Some("12"));
+        assert_eq!(screen.form[NAME].text(), "");
+        screen.form[NAME].set(Some("Sprint 1"));
+        screen.form[BOARD].set(Some("12"));
         let sprint = done(screen.handle(key(KeyCode::Enter)));
         assert_eq!(sprint.board, "12");
     }
@@ -778,8 +775,8 @@ mod tests {
     #[test]
     fn the_screen_prints_for_a_reader() {
         let mut s = screen();
-        s.form.fields[START].set(Some("2026-09-01T09:00:00Z"));
-        s.form.fields[END].set(Some("2026-09-15T09:00:00Z"));
+        s.form[START].set(Some("2026-09-01T09:00:00Z"));
+        s.form[END].set(Some("2026-09-15T09:00:00Z"));
         s.form.focus = GOAL;
         typed(&mut s, "Get SSO in front of the pilot customers.");
         s.form.focus = NAME;

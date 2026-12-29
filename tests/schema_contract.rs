@@ -48,14 +48,12 @@ fn emitted() -> BTreeSet<String> {
     /// `emit("name"` and `emit(\n    "name"` both count.
     fn collect(text: &str, out: &mut BTreeSet<String>) {
         let mut rest = text;
-        while let Some(idx) = rest.find(".emit(") {
-            rest = &rest[idx + ".emit(".len()..];
+        while let Some((_, call)) = rest.split_once(".emit(") {
+            rest = call;
             let head: String = rest.chars().take(80).collect();
-            if let Some(start) = head.find('"') {
-                let after = &head[start + 1..];
-                if let Some(end) = after.find('"') {
-                    let name = &after[..end];
-                    if head[..start].trim().is_empty()
+            if let Some((before, after)) = head.split_once('"') {
+                if let Some((name, _)) = after.split_once('"') {
+                    if before.trim().is_empty()
                         && !name.is_empty()
                         && name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
                     {

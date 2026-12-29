@@ -34,6 +34,7 @@ use crate::store::state::IssueRow;
 use crate::style::{self, BOLD, CYAN, DIM, GREEN, RED};
 use crate::sync::progress::Progress;
 use crate::sync::Engine;
+use crate::value::put;
 use chrono::{DateTime, Datelike, Duration, Local, Utc};
 use clap::Args;
 use similar::TextDiff;
@@ -263,23 +264,33 @@ impl Event<'_> {
         });
         match self.what {
             What::Change(items) => {
-                doc["items"] = serde_json::json!(items
-                    .iter()
-                    .map(|i| serde_json::json!({
-                        "field": i.field,
-                        "from": i.from,
-                        "to": i.to,
-                    }))
-                    .collect::<Vec<_>>());
+                put(
+                    &mut doc,
+                    "items",
+                    serde_json::json!(items
+                        .iter()
+                        .map(|i| serde_json::json!({
+                            "field": i.field,
+                            "from": i.from,
+                            "to": i.to,
+                        }))
+                        .collect::<Vec<_>>()),
+                );
             }
             What::Comment(c) => {
-                doc["text"] =
-                    serde_json::json!(crate::convert::to_markdown(&c.body).markdown.trim_end());
+                put(
+                    &mut doc,
+                    "text",
+                    serde_json::json!(crate::convert::to_markdown(&c.body).markdown.trim_end()),
+                );
             }
             What::Worklog(w) => {
-                doc["text"] =
-                    serde_json::json!(crate::convert::to_markdown(&w.comment).markdown.trim_end());
-                doc["time_spent"] = serde_json::json!(w.time_spent);
+                put(
+                    &mut doc,
+                    "text",
+                    serde_json::json!(crate::convert::to_markdown(&w.comment).markdown.trim_end()),
+                );
+                put(&mut doc, "time_spent", serde_json::json!(w.time_spent));
             }
         }
         doc
@@ -792,6 +803,7 @@ fn format_when(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
 /// have printed is the same heading. That is a claim about the row, not about
 /// the person: two unattributed events on one issue are not knowably the same
 /// hand, and the block does not say they are.
+#[expect(clippy::indexing_slicing, reason = "ADR-0088")]
 fn blocks<'a, 'e>(events: &'e [Event<'a>]) -> Vec<&'e [Event<'a>]> {
     let mut blocks: Vec<&[Event]> = Vec::new();
     for (i, e) in events.iter().enumerate() {
@@ -916,7 +928,9 @@ fn render(
         if i > 0 {
             out.say("");
         }
-        let e = &block[0];
+        let Some(e) = block.first() else {
+            continue;
+        };
         let key = pad(e.key, key_width);
         let key = if clickable {
             hyperlink(&browse_url(base_url, e.key), &key)

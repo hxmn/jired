@@ -235,7 +235,7 @@ fn is_spec(media_type: &str, bytes: &[u8]) -> bool {
     if media_type.contains("html") {
         return false;
     }
-    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(256)])
+    let head = String::from_utf8_lossy(bytes.get(..256).unwrap_or(bytes))
         .trim_start()
         .to_ascii_lowercase();
     !head.starts_with("<!doctype html") && !head.starts_with("<html") && !head.is_empty()

@@ -135,6 +135,8 @@ unsafe_code = "warn"
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 panic = "warn"
+indexing_slicing = "warn"
+string_slice = "warn"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"

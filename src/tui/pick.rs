@@ -87,7 +87,11 @@ impl Column {
 
     fn next(self) -> Column {
         let at = COLUMNS.iter().position(|c| *c == self).unwrap_or(0);
-        COLUMNS[(at + 1) % COLUMNS.len()]
+        COLUMNS
+            .get(at + 1)
+            .or(COLUMNS.first())
+            .copied()
+            .unwrap_or(self)
     }
 }
 

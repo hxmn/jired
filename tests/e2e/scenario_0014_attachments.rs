@@ -218,7 +218,7 @@ fn init_writes_the_attachment_mode_into_the_config() {
     let ws = Ws::new();
     ws.init();
     let config = ws.read(".jired/config.toml");
-    let section = &config[config.find("[attachments]").expect("[attachments]")..];
+    let (_, section) = config.split_once("[attachments]").expect("[attachments]");
     assert!(section.contains("mode = \"lazy\""), "{config}");
 
     let ws = Ws::attachless(Deployment::Cloud);
@@ -257,7 +257,7 @@ fn an_attachless_pull_fetches_nothing_and_writes_no_folder() {
         assert!(!ws.attachment_folder().exists(), "{deployment:?}");
         assert!(stubs_under(ws.path()).is_empty(), "{deployment:?}");
         let text = ws.read(ws.issue_file());
-        let section = &text[text.find("## Attachments").unwrap()..];
+        let (_, section) = text.split_once("## Attachments").unwrap();
         assert!(
             section.contains(ws.deployment.attachment()) && section.contains("KiB")
                 || section.contains("MiB"),

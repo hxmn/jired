@@ -220,9 +220,9 @@ fn removing_a_worklog_is_reported_rather_than_deleted_by_default() {
     ws.json(&["pull"]);
 
     let text = ws.read(ISSUE_FILE);
-    let start = text.find("### [w-10500]").unwrap();
-    let end = text.find("### [w-10501]").unwrap();
-    ws.write(ISSUE_FILE, &format!("{}{}", &text[..start], &text[end..]));
+    let (before, _) = text.split_once("### [w-10500]").unwrap();
+    let (_, after) = text.split_once("### [w-10501]").unwrap();
+    ws.write(ISSUE_FILE, &format!("{before}### [w-10501]{after}"));
 
     let push = ws.json(&["push"]);
     let warnings = push["warnings"].as_array().unwrap();

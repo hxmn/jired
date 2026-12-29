@@ -182,7 +182,7 @@ fn members(source: &Source) -> Vec<(usize, &str)> {
         }
         if !start.starts_with("let ") {
             for (at, _) in line.match_indices(": ") {
-                let name = line[..at].rsplit(|c| !is_word(c)).next().unwrap();
+                let name = line.split_at(at).0.rsplit(|c| !is_word(c)).next().unwrap();
                 if name.starts_with(|c: char| c.is_lowercase() || c == '_') {
                     found.push((n + 1, name));
                 }
@@ -268,7 +268,7 @@ fn document_id(name: &str) -> Option<String> {
     let number = rest.get(..4)?;
     (kind.chars().all(|c| c.is_ascii_uppercase())
         && number.chars().all(|c| c.is_ascii_digit())
-        && rest[4..].starts_with('-'))
+        && rest.get(4..).is_some_and(|r| r.starts_with('-')))
     .then(|| format!("{kind}-{number}"))
 }
 
@@ -496,7 +496,7 @@ fn every_scenario_has_its_module_and_every_module_its_scenario() {
             found.push(format!("tests/e2e/main.rs does not declare {module}"));
         }
         if let Some(slug) = scenario_slug(module) {
-            let number = &module["scenario_".len()..][..4];
+            let number = module.split('_').nth(1).unwrap();
             expected.insert(format!("SCENARIO-{number}-{}.md", slug.replace('_', "-")));
         }
     }

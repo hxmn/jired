@@ -664,6 +664,7 @@ fn auth_header(
     Ok(value)
 }
 
+#[expect(clippy::indexing_slicing, reason = "ADR-0088")]
 fn b64(s: &str) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let bytes = s.as_bytes();

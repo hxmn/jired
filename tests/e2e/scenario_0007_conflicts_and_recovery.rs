@@ -103,7 +103,7 @@ fn the_stale_message_names_the_zone_its_timestamps_are_in() {
     let report = ws.json_code(&["push"], 5);
     let message = report["results"][0]["error"].as_str().unwrap();
     let zoned = |stamp: &str| {
-        stamp.ends_with('Z') || stamp[10..].contains('+') || stamp[10..].contains('-')
+        stamp.ends_with('Z') || stamp.chars().skip(10).any(|c| matches!(c, '+' | '-'))
     };
     for stamp in message.split_whitespace().filter(|w| w.contains('T')) {
         assert!(zoned(stamp), "`{stamp}` names no timezone in: {message}");

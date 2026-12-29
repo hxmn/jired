@@ -27,6 +27,7 @@ use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
 use crate::rules::filter::{check_jql, checked_jql, find, resolve, Spec};
 use crate::style::{self, CYAN, DIM};
+use crate::value::put;
 use clap::{ArgGroup, Args, Subcommand};
 use serde_json::{json, Value};
 
@@ -280,7 +281,7 @@ fn shares(f: &Filter) -> String {
 /// A filter as the JSON documents carry it: the model, and where to open it.
 fn doc(f: &Filter, base: &str) -> Value {
     let mut v = serde_json::to_value(f).unwrap_or(Value::Null);
-    v["url"] = json!(plan::browse_url(base, &f.id));
+    put(&mut v, "url", json!(plan::browse_url(base, &f.id)));
     v
 }
 
@@ -435,14 +436,14 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
         .filter(|p| !asked.contains(&p.spec.to_lowercase()))
         .map(|p| p.spec.as_str())
         .collect();
-    if !extra.is_empty() {
+    if let Some(first) = extra.first() {
         out.warn(format!(
             "filter {} is also shared with {} — the account's default sharing, not \
              anything asked for here; `jired filter share {} --remove {}` takes it off",
             saved.id,
             extra.join(", "),
             saved.id,
-            extra[0]
+            first
         ));
     }
 

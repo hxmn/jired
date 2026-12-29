@@ -366,12 +366,11 @@ fn log_gives_one_hand_on_one_issue_a_single_heading() {
         "+comment:",
         "status: To Do",
     ];
-    let mut cursor = 0;
+    let mut rest = &*printed;
     for row in order {
-        let found = printed[cursor..]
-            .find(row)
-            .unwrap_or_else(|| panic!("{row} missing after byte {cursor}:\n{printed}"));
-        cursor += found;
+        (_, rest) = rest
+            .split_once(row)
+            .unwrap_or_else(|| panic!("{row} missing from:\n{rest}"));
     }
 
     let report = ws.json(&["log", "PROJ-142"]);

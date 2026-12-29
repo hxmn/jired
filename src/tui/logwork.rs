@@ -86,7 +86,7 @@ impl LogworkScreen {
             })
             .collect();
 
-        let mut fields = vec![
+        let fields = vec![
             Field::line(ISSUE_LABEL, "which issue the time went to")
                 .required()
                 .with_items(issue_items)
@@ -106,18 +106,18 @@ impl LogworkScreen {
                 .with_hint("when the work started, not when it is booked"),
             Field::body(NOTE_LABEL, "what the time went on", 4),
         ];
+        let mut form = FormController::new(fields, Some(NOTE)).completing();
 
-        fields[ISSUE].set(seed.issue.as_deref());
-        fields[TIME].set(seed.time.as_deref());
-        fields[NOTE].set(seed.note.as_deref());
-        fields[STARTED].set(Some(
+        form[ISSUE].set(seed.issue.as_deref());
+        form[TIME].set(seed.time.as_deref());
+        form[NOTE].set(seed.note.as_deref());
+        form[STARTED].set(Some(
             seed.started
                 .clone()
                 .unwrap_or_else(|| crate::api::model::format_local_iso(&now))
                 .as_str(),
         ));
 
-        let mut form = FormController::new(fields, Some(NOTE)).completing();
         form.focus = if seed.issue.is_some() { TIME } else { ISSUE };
         Self {
             form,
@@ -128,13 +128,13 @@ impl LogworkScreen {
 
     fn booking(&self) -> Booking {
         Booking {
-            issue: self.form.fields[ISSUE].text().trim().to_string(),
-            time: self.form.fields[TIME].text().trim().to_string(),
-            started: self.form.fields[STARTED].filled().map_or_else(
+            issue: self.form[ISSUE].text().trim().to_string(),
+            time: self.form[TIME].text().trim().to_string(),
+            started: self.form[STARTED].filled().map_or_else(
                 || crate::api::model::format_local_iso(&self.now),
                 str::to_string,
             ),
-            note: self.form.fields[NOTE].text().trim().to_string(),
+            note: self.form[NOTE].text().trim().to_string(),
         }
     }
 
@@ -145,34 +145,34 @@ impl LogworkScreen {
     /// screen had already closed, taking the half-filled form with it.
     fn submit(&mut self) -> Flow<Booking> {
         // Enter takes the suggestion on screen instead of refusing it (ADR-0067).
-        self.form.fields[ISSUE].complete();
+        self.form[ISSUE].complete();
 
         for (index, what) in [(ISSUE, "an issue"), (TIME, "a length of time")] {
-            if self.form.fields[index].filled().is_none() {
+            if self.form[index].filled().is_none() {
                 return self.refuse(index, format!("{what} is required"));
             }
         }
 
-        let time = self.form.fields[TIME].text().trim().to_string();
+        let time = self.form[TIME].text().trim().to_string();
         if crate::doc::parse_duration(&time).is_none() {
             return self.refuse(TIME, format!("`{time}` is not a length of time"));
         }
 
         // No zone means the reader's own; only then is the time rewritten (ADR-0069).
-        if let Some(started) = self.form.fields[STARTED].filled() {
+        if let Some(started) = self.form[STARTED].filled() {
             let named_a_zone = crate::api::model::names_a_zone(started);
             match crate::api::model::parse_local_timestamp(started) {
                 None => return self.refuse(STARTED, format!("`{started}` is not a timestamp")),
                 Some(t) if !named_a_zone => {
                     let spelled_out = crate::api::model::format_local_iso(&t);
-                    self.form.fields[STARTED].set(Some(&spelled_out));
+                    self.form[STARTED].set(Some(&spelled_out));
                 }
                 Some(_) => {}
             }
         }
 
-        let issue = self.form.fields[ISSUE].text().trim().to_string();
-        if !self.form.fields[ISSUE].items.is_empty() && self.known(&issue).is_none() {
+        let issue = self.form[ISSUE].text().trim().to_string();
+        if !self.form[ISSUE].items.is_empty() && self.known(&issue).is_none() {
             return self.refuse(ISSUE, format!("`{issue}` is not in this workspace"));
         }
 
@@ -187,7 +187,7 @@ impl LogworkScreen {
 
     /// The issue item a key names, matched the way a key is typed.
     fn known(&self, key: &str) -> Option<&Item> {
-        self.form.fields[ISSUE]
+        self.form[ISSUE]
             .items
             .iter()
             .find(|i| i.value.eq_ignore_ascii_case(key))
@@ -199,7 +199,7 @@ impl LogworkScreen {
     fn dirty(&self) -> bool {
         [ISSUE, TIME, NOTE]
             .iter()
-            .any(|&i| self.form.fields[i].filled().is_some())
+            .any(|&i| self.form[i].filled().is_some())
     }
 }
 
@@ -216,8 +216,8 @@ impl Screen for LogworkScreen {
     }
 
     fn render(&mut self, frame: &mut Frame) {
-        self.form.fields[ISSUE].detail = self.issue_detail();
-        self.form.fields[STARTED].detail = self.started_detail();
+        self.form[ISSUE].detail = self.issue_detail();
+        self.form[STARTED].detail = self.started_detail();
 
         let card = Card {
             title: "Log work",
@@ -264,10 +264,10 @@ impl LogworkScreen {
     /// this, then move on — visible rather than something to discover by having
     /// the next word land in the wrong field.
     fn issue_detail(&self) -> Option<String> {
-        if let Some(item) = self.form.fields[ISSUE].suggestion() {
+        if let Some(item) = self.form[ISSUE].suggestion() {
             return Some(format!("→ {}  {}   tab", item.label, item.detail));
         }
-        let key = self.form.fields[ISSUE].filled()?;
+        let key = self.form[ISSUE].filled()?;
         Some(match self.known(key) {
             Some(item) => item.detail.clone(),
             None => "not in this workspace".to_string(),
@@ -277,7 +277,7 @@ impl LogworkScreen {
     /// The start time in words, because nobody reads an ISO timestamp for
     /// whether it says this morning or last Tuesday.
     fn started_detail(&self) -> Option<String> {
-        let started = self.form.fields[STARTED].filled()?;
+        let started = self.form[STARTED].filled()?;
         match crate::api::model::parse_timestamp(started) {
             Some(when) => Some(ago(self.now, when)),
             None => Some("not a timestamp".to_string()),
@@ -290,10 +290,7 @@ impl LogworkScreen {
         if let Some(error) = &self.form.error {
             return Line::from(Span::styled(format!("✗ {error}"), theme::error()));
         }
-        if let (Some(issue), Some(time)) = (
-            self.form.fields[ISSUE].filled(),
-            self.form.fields[TIME].filled(),
-        ) {
+        if let (Some(issue), Some(time)) = (self.form[ISSUE].filled(), self.form[TIME].filled()) {
             if crate::doc::parse_duration(time).is_some() {
                 return Line::from(vec![
                     Span::styled("books ", theme::dim()),
@@ -304,7 +301,7 @@ impl LogworkScreen {
             }
         }
         Line::from(Span::styled(
-            self.form.fields[self.form.focus].hint.clone(),
+            self.form[self.form.focus].hint.clone(),
             theme::dim(),
         ))
     }
@@ -316,10 +313,10 @@ impl LogworkScreen {
         } else {
             keys.push(("⏎", "log"));
         }
-        if self.form.fields[self.form.focus].suggestion().is_some() {
+        if self.form[self.form.focus].suggestion().is_some() {
             keys.push(("tab", "complete"));
         }
-        if self.form.fields[self.form.focus].openable() {
+        if self.form[self.form.focus].openable() {
             keys.push(("^l", "list"));
         }
         keys.push(("esc", "cancel"));
@@ -395,7 +392,7 @@ mod tests {
     fn the_form_starts_on_the_issue_with_the_clock_already_filled_in() {
         let screen = screen();
         assert_eq!(screen.form.focus, ISSUE);
-        assert_eq!(screen.form.fields[STARTED].text(), shown(now()));
+        assert_eq!(screen.form[STARTED].text(), shown(now()));
     }
 
     /// With the issue already named, the duration is what is being asked for.
@@ -449,7 +446,7 @@ mod tests {
         assert!(screen.key_hints().contains(&("tab", "complete")));
 
         screen.handle(key(KeyCode::Tab));
-        assert_eq!(screen.form.fields[ISSUE].text(), "PROJ-142");
+        assert_eq!(screen.form[ISSUE].text(), "PROJ-142");
         assert_eq!(screen.form.focus, ISSUE, "completing is not moving on");
 
         assert!(!screen.key_hints().contains(&("tab", "complete")));
@@ -463,7 +460,7 @@ mod tests {
     fn submitting_a_half_typed_key_takes_the_completion() {
         let mut screen = screen();
         typed(&mut screen, "142");
-        screen.form.fields[TIME].set(Some("1h"));
+        screen.form[TIME].set(Some("1h"));
         let booking = done(screen.handle(key(KeyCode::Enter)));
         assert_eq!(booking.issue, "PROJ-142");
     }
@@ -494,15 +491,15 @@ mod tests {
             Some("`a while` is not a length of time")
         );
 
-        screen.form.fields[TIME].set(Some("90"));
+        screen.form[TIME].set(Some("90"));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(
             screen.form.error.as_deref(),
             Some("`90` is not a length of time")
         );
 
-        screen.form.fields[TIME].set(Some("90m"));
-        screen.form.fields[STARTED].set(Some("tuesday"));
+        screen.form[TIME].set(Some("90m"));
+        screen.form[STARTED].set(Some("tuesday"));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.form.focus, STARTED);
         assert_eq!(
@@ -510,7 +507,7 @@ mod tests {
             Some("`tuesday` is not a timestamp")
         );
 
-        screen.form.fields[STARTED].set(Some("2026-08-21T09:00:00Z"));
+        screen.form[STARTED].set(Some("2026-08-21T09:00:00Z"));
         let booking = done(screen.handle(key(KeyCode::Enter)));
         assert_eq!(booking.started, "2026-08-21T09:00:00Z");
     }
@@ -521,7 +518,7 @@ mod tests {
     fn an_issue_the_workspace_does_not_have_is_refused() {
         let mut screen = screen();
         typed(&mut screen, "PROJ-999");
-        screen.form.fields[TIME].set(Some("1h"));
+        screen.form[TIME].set(Some("1h"));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(screen.form.focus, ISSUE);
         assert_eq!(
@@ -539,7 +536,7 @@ mod tests {
     fn with_no_issues_to_check_against_any_key_is_taken_at_face_value() {
         let mut screen = LogworkScreen::new("PROJ", &[], now(), &Seed::default());
         typed(&mut screen, "PROJ-999");
-        screen.form.fields[TIME].set(Some("1h"));
+        screen.form[TIME].set(Some("1h"));
         let booking = done(screen.handle(key(KeyCode::Enter)));
         assert_eq!(booking.issue, "PROJ-999");
     }
@@ -552,7 +549,7 @@ mod tests {
         let lines = render_lines(&mut screen, 80, 24).join("\n");
         assert!(lines.contains("half an hour"), "{lines}");
         screen.handle(key(KeyCode::Enter));
-        assert_eq!(screen.form.fields[TIME].text(), "15m");
+        assert_eq!(screen.form[TIME].text(), "15m");
     }
 
     #[test]
@@ -563,7 +560,7 @@ mod tests {
         screen.handle(key(KeyCode::Down));
         screen.handle(key(KeyCode::Enter));
         assert_eq!(
-            screen.form.fields[STARTED].text(),
+            screen.form[STARTED].text(),
             shown(now() - Duration::hours(1))
         );
     }
@@ -597,7 +594,7 @@ mod tests {
     fn the_screen_draws_its_fields_and_what_it_would_book() {
         let mut screen = screen();
         typed(&mut screen, "PROJ-142");
-        screen.form.fields[TIME].set(Some("2h 30m"));
+        screen.form[TIME].set(Some("2h 30m"));
         let lines = render_lines(&mut screen, 80, 24).join("\n");
 
         assert!(lines.contains("Log work"), "{lines}");
@@ -640,8 +637,8 @@ mod tests {
     fn the_screen_prints_for_a_reader() {
         let mut s = screen();
         typed(&mut s, "PROJ-142");
-        s.form.fields[TIME].set(Some("2h 30m"));
-        s.form.fields[STARTED].set(Some("2026-08-21T09:00:00Z"));
+        s.form[TIME].set(Some("2h 30m"));
+        s.form[STARTED].set(Some("2026-08-21T09:00:00Z"));
         s.form.focus = NOTE;
         typed(
             &mut s,

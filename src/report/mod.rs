@@ -450,6 +450,7 @@ impl TimeReport {
         clippy::too_many_lines,
         reason = "one case after another, over the same state"
     )]
+    #[expect(clippy::indexing_slicing, reason = "ADR-0088")]
     pub fn build_with(
         window: &Window,
         me: &str,
@@ -781,6 +782,7 @@ impl TimeReport {
 }
 
 /// Turn the per-person breakdown the other way up: a row per issue.
+#[expect(clippy::indexing_slicing, reason = "ADR-0088")]
 fn issue_totals(people: &[Person], columns: usize) -> Vec<IssueTotal> {
     let mut out: Vec<IssueTotal> = Vec::new();
     for person in people {
@@ -806,8 +808,8 @@ fn issue_totals(people: &[Person], columns: usize) -> Vec<IssueTotal> {
             total.seconds += i.seconds;
             total.staged_seconds += i.staged_seconds;
             total.entries += i.entries;
-            for (day, seconds) in i.by_day.iter().enumerate() {
-                total.by_day[day] += seconds;
+            for (sum, seconds) in total.by_day.iter_mut().zip(&i.by_day) {
+                *sum += seconds;
             }
             for key in &i.rolled_up {
                 if !total.rolled_up.contains(key) {
@@ -951,7 +953,7 @@ fn duration_seconds(text: &str) -> Option<u64> {
         'm' => 60.0,
         _ => return None,
     };
-    let n: f64 = text[..text.len() - unit.len_utf8()].trim().parse().ok()?;
+    let n: f64 = text.strip_suffix(unit)?.trim().parse().ok()?;
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -1008,6 +1010,7 @@ impl Table {
 
     /// The same table padded to line up on a terminal, the labels column cut
     /// to `label_width`.
+    #[expect(clippy::indexing_slicing, reason = "ADR-0088")]
     pub fn text(&self, label_width: usize) -> Vec<String> {
         let mut widths: Vec<usize> = self.head.iter().map(|h| h.width()).collect();
         for row in &self.rows {

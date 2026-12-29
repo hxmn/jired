@@ -153,11 +153,11 @@ pub(crate) fn resolve(client: &dyn JiraApi, spec: &Spec) -> Result<ShareInput> {
             let pick = match (exact.as_slice(), found.as_slice()) {
                 ([one], _) => *one,
                 ([], [one]) => one,
-                ([], []) => {
+                (_, []) => {
                     return Err(JiredError::usage(format!("no user matches `{query}`"))
                         .with_detail("query", query.clone()))
                 }
-                _ => {
+                (_, [first, ..]) => {
                     let names: Vec<String> = found
                         .iter()
                         .map(|u| format!("{} ({})", u.display_name, u.id))
@@ -167,7 +167,7 @@ pub(crate) fn resolve(client: &dyn JiraApi, spec: &Spec) -> Result<ShareInput> {
                         found.len()
                     ))
                     .with_detail("matches", json!(names))
-                    .with_hint(format!("pass the id — `user:{}`", found[0].id)));
+                    .with_hint(format!("pass the id — `user:{}`", first.id)));
                 }
             };
             ShareInput::User(pick.id.clone())

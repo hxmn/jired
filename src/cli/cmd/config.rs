@@ -9,6 +9,7 @@ use crate::cli::GlobalArgs;
 use crate::config::keys;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
+use crate::value::put;
 use clap::{Args, Subcommand};
 use std::path::PathBuf;
 
@@ -381,10 +382,14 @@ fn edit_list(g: &GlobalArgs, out: Out, a: &AddArgs, add: bool) -> Result<()> {
         "scope": if a.global {"global"} else {"local"},
     });
     if a.key == "ignored_custom_fields" && changed && !a.global {
-        report["rewritten"] = rewritten
-            .iter()
-            .map(|(file, change)| serde_json::json!({ "file": file, "change": change }))
-            .collect();
+        put(
+            &mut report,
+            "rewritten",
+            rewritten
+                .iter()
+                .map(|(file, change)| serde_json::json!({ "file": file, "change": change }))
+                .collect::<serde_json::Value>(),
+        );
     }
     out.emit("config", &report);
     Ok(())

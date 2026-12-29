@@ -76,7 +76,7 @@ impl Scrubber {
 
         match field {
             "emailAddress" => format!("{assigned}@example.invalid"),
-            "displayName" => format!("Person {}", &assigned[6..]),
+            "displayName" => assigned.replacen("person", "Person ", 1),
             // A key is structure, not identity: `PROJ-1` stays `PROJ-1` (ADR-0035).
             "key" if is_issue_key(original) => original.to_string(),
             _ => assigned,

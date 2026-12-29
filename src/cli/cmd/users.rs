@@ -90,10 +90,11 @@ fn people(seen: BTreeMap<String, Sightings>) -> Vec<KnownPerson> {
                     .then_with(|| b.1.times.cmp(&a.1.times))
                     .then_with(|| a.0.cmp(&b.0))
             });
-            let display_name = names[0].0.clone();
+            let mut names = names.into_iter().map(|(name, _)| name);
+            let display_name = names.next().unwrap_or_default();
             KnownPerson {
                 mention: format!("@[{display_name}]({id})"),
-                also_known_as: names.into_iter().skip(1).map(|(n, _)| n).collect(),
+                also_known_as: names.collect(),
                 display_name,
                 account_id: id,
                 seen,
@@ -114,20 +115,21 @@ fn people(seen: BTreeMap<String, Sightings>) -> Vec<KnownPerson> {
 fn mentions(text: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let mut rest = text;
-    while let Some(start) = rest.find("@[") {
-        rest = &rest[start + 2..];
-        let Some(close) = rest.find("](") else { break };
-        let name = &rest[..close];
+    while let Some((_, mention)) = rest.split_once("@[") {
+        rest = mention;
+        let Some((name, after)) = rest.split_once("](") else {
+            break;
+        };
         if name.contains(['\n', '[', ']']) {
             continue;
         }
-        let after = &rest[close + 2..];
-        let Some(end) = after.find(')') else { break };
-        let id = &after[..end];
+        let Some((id, after)) = after.split_once(')') else {
+            break;
+        };
         if !id.is_empty() && !id.contains(char::is_whitespace) {
             found.push((name.to_string(), id.to_string()));
         }
-        rest = &after[end..];
+        rest = after;
     }
     found
 }

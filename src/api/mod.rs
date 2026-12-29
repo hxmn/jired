@@ -13,6 +13,7 @@ pub mod datacenter;
 pub mod directory;
 pub mod filter;
 #[cfg(feature = "fixtures")]
+#[expect(clippy::indexing_slicing, clippy::string_slice, reason = "ADR-0088")]
 pub mod fixture;
 pub mod http;
 #[cfg(test)]
@@ -333,21 +334,29 @@ pub fn worklogs_are_paged(issue: &model::RemoteIssue) -> bool {
 /// the worklog completion, which has worked this way since it was written,
 /// had never actually put a missing worklog in a file.
 pub fn set_comments(issue: &mut model::RemoteIssue, values: &[serde_json::Value], markup: Markup) {
-    issue.raw["fields"]["comment"] = serde_json::json!({
-        "comments": values,
-        "total": values.len(),
-    });
+    let page = serde_json::json!({ "comments": values, "total": values.len() });
+    set_field(&mut issue.raw, "comment", page);
     let (parsed, total) = normalize::comments_from(issue.raw.pointer("/fields/comment"), markup);
     issue.comment_total = total.max(issue.comment_total);
     issue.comments = parsed;
 }
 
+/// Set one of the fields of a raw issue, which may have come without any.
+fn set_field(raw: &mut serde_json::Value, name: &str, value: serde_json::Value) {
+    let Some(raw) = raw.as_object_mut() else {
+        return;
+    };
+    let fields = raw.entry("fields").or_insert_with(|| serde_json::json!({}));
+    if !fields.is_object() {
+        *fields = serde_json::json!({});
+    }
+    crate::value::put(fields, name, value);
+}
+
 /// The same for worklogs. See [`set_comments`].
 pub fn set_worklogs(issue: &mut model::RemoteIssue, values: &[serde_json::Value], markup: Markup) {
-    issue.raw["fields"]["worklog"] = serde_json::json!({
-        "worklogs": values,
-        "total": values.len(),
-    });
+    let page = serde_json::json!({ "worklogs": values, "total": values.len() });
+    set_field(&mut issue.raw, "worklog", page);
     let (parsed, total) = normalize::worklogs_from(issue.raw.pointer("/fields/worklog"), markup);
     issue.worklog_total = total.max(issue.worklog_total);
     issue.worklogs = parsed;

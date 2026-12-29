@@ -14,6 +14,7 @@ use crate::config::keys;
 use crate::doc::frontmatter;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
+use crate::value::put;
 use clap::{Args, CommandFactory};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -355,7 +356,7 @@ fn write_files(
             "permissions": permission_entries(),
         });
         if let Some(listed) = listed {
-            doc["workspaces"] = listed.into();
+            put(&mut doc, "workspaces", listed);
         }
         out.emit("init-agents", &doc);
         return Ok(ExitCode::Success);
@@ -399,7 +400,7 @@ fn write_files(
         "permissions": permission_entries(),
     });
     if let Some(listed) = listed {
-        doc["workspaces"] = listed.into();
+        put(&mut doc, "workspaces", listed);
     }
     out.emit("init-agents", &doc);
     Ok(ExitCode::Success)
@@ -441,9 +442,9 @@ pub enum DocState {
 /// `None` covers both "no block here" and "a block older than the stamp"; the
 /// caller separates those with [`DocState`].
 pub fn stamped_version(text: &str) -> Option<String> {
-    let start = text.find(BEGIN_PREFIX)?;
-    let line = text[start..].lines().next()?;
-    line.strip_prefix(BEGIN_PREFIX)?
+    let (_, rest) = text.split_once(BEGIN_PREFIX)?;
+    rest.lines()
+        .next()?
         .trim()
         .strip_suffix("-->")?
         .trim()
@@ -478,9 +479,9 @@ pub fn doc_states(root: &Path) -> Vec<(&'static str, DocState)> {
 
 /// The version stamped into a root block's opening marker.
 fn root_stamped_version(text: &str) -> Option<String> {
-    let start = text.find(ROOT_BEGIN_PREFIX)?;
-    let line = text[start..].lines().next()?;
-    line.strip_prefix(ROOT_BEGIN_PREFIX)?
+    let (_, rest) = text.split_once(ROOT_BEGIN_PREFIX)?;
+    rest.lines()
+        .next()?
         .trim()
         .strip_suffix("-->")?
         .trim()
@@ -547,6 +548,7 @@ pub(crate) fn refresh_root_docs(
 /// The existing block is located by `begin_prefix` rather than by `begin`, so a
 /// block an older jired opened with a different version stamp is replaced in
 /// place instead of being left behind with a second one appended under it.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 pub fn write_block(
     path: &Path,
     body: &str,

@@ -387,7 +387,9 @@ fn read_named(
     for key in keys {
         match crate::api::block_on(client.issue(key)) {
             Ok(issue) => found.push(issue),
-            Err(e) if e.details["status"] == 404 => missing.push(key.clone()),
+            Err(e) if e.details.get("status").is_some_and(|s| s == 404) => {
+                missing.push(key.clone());
+            }
             Err(e) => return Err(e),
         }
     }

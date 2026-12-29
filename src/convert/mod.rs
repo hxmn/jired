@@ -6,7 +6,9 @@
 
 pub mod adf;
 pub mod ast;
+#[expect(clippy::indexing_slicing, clippy::string_slice, reason = "ADR-0088")]
 pub mod markdown;
+#[expect(clippy::indexing_slicing, clippy::string_slice, reason = "ADR-0088")]
 pub mod wiki;
 
 use crate::api::{Markup, RichText};

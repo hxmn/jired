@@ -152,8 +152,8 @@ fn split_marker(line: &str) -> Option<(bool, Option<&'static str>, &str)> {
 /// at the start of the text, not a status called `docs`.
 fn custom_status(text: &str) -> Option<(&str, &str)> {
     let rest = text.strip_prefix('[')?;
-    let end = rest.find(']')?;
-    let (name, after) = (rest[..end].trim(), &rest[end + 1..]);
+    let (name, after) = rest.split_once(']')?;
+    let name = name.trim();
     let title = after.trim_start();
     (!name.is_empty() && after.starts_with(char::is_whitespace) && !title.is_empty())
         .then_some((name, title))
@@ -174,9 +174,9 @@ fn unescape(text: &str) -> String {
 /// text cannot be a status, and a leading link keeps working as a link.
 fn escaped(title: &str) -> String {
     if let Some(rest) = title.strip_prefix('[') {
-        if let Some(end) = rest.find(']') {
-            if !rest[end + 1..].starts_with('(') {
-                return format!("\\[{}\\]{}", &rest[..end], &rest[end + 1..]);
+        if let Some((inside, after)) = rest.split_once(']') {
+            if !after.starts_with('(') {
+                return format!("\\[{inside}\\]{after}");
             }
         }
     }
@@ -414,10 +414,9 @@ fn clean_description(text: &str) -> String {
 }
 
 fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let from = text.find(start)? + start.len();
-    let rest = &text[from..];
-    let to = rest.find(end)?;
-    Some(&rest[..to])
+    let (_, rest) = text.split_once(start)?;
+    let (inside, _) = rest.split_once(end)?;
+    Some(inside)
 }
 
 #[cfg(test)]

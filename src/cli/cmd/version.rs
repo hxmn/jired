@@ -122,7 +122,7 @@ mod tests {
         assert!(
             CHANGELOG.starts_with("# Changelog"),
             "{:?}",
-            &CHANGELOG[..40]
+            CHANGELOG.lines().next()
         );
         assert!(
             CHANGELOG.contains("## Unreleased") || CHANGELOG.contains("## ["),

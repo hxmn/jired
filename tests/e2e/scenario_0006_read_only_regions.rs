@@ -283,11 +283,13 @@ fn staging_a_field_in_an_old_rendering_stages_only_the_field() {
     let today = ws.read(file);
     assert!(today.contains("- [x] [02.11] Check the release"), "{today}");
     let region = |text: &str| -> Option<String> {
-        let label = text.find("**[jired: image image-1.png — read-only]**")?;
-        let open = text[..label].rfind("<!--jired:raw:")?;
-        let close = label + text[label..].find("<!--/jired:raw:")?;
-        let end = close + text[close..].find("-->")? + "-->".len();
-        Some(text[open..end].to_string())
+        let (before, after) = text.split_once("**[jired: image image-1.png — read-only]**")?;
+        let (_, open) = before.rsplit_once("<!--jired:raw:")?;
+        let (body, close) = after.split_once("<!--/jired:raw:")?;
+        let (id, _) = close.split_once("-->")?;
+        Some(format!(
+            "<!--jired:raw:{open}**[jired: image image-1.png — read-only]**{body}<!--/jired:raw:{id}-->"
+        ))
     };
     let image = region(&today).unwrap_or_else(|| panic!("no image region:\n{today}"));
 
@@ -399,10 +401,10 @@ fn a_region_copied_into_a_new_comment_is_refused_not_dropped() {
     ws.init();
     ws.json(&["pull"]);
     let text = ws.read(ISSUE_FILE);
-    let start = text.find("<!--jired:raw:").unwrap();
-    let close = text[start..].find("<!--/jired:raw:").unwrap() + start;
-    let end = text[close..].find("-->").unwrap() + close + 3;
-    let region = text[start..end].to_string();
+    let (_, open) = text.split_once("<!--jired:raw:").unwrap();
+    let (body, close) = open.split_once("<!--/jired:raw:").unwrap();
+    let (id, _) = close.split_once("-->").unwrap();
+    let region = format!("<!--jired:raw:{body}<!--/jired:raw:{id}-->");
     let edited = text.replace(
         "## Comments\n",
         &format!("## Comments\n\n### [new]\n\nAs the panel says:\n\n{region}\n"),

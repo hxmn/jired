@@ -37,7 +37,9 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn names(code: &str, module: &str) -> bool {
     let needle = format!("crate::{module}");
     code.match_indices(&needle).any(|(i, _)| {
-        !code[i + needle.len()..]
+        !code
+            .split_at(i + needle.len())
+            .1
             .chars()
             .next()
             .is_some_and(|c| c.is_alphanumeric() || c == '_')

@@ -107,8 +107,8 @@ pub(crate) fn move_version(versions: &mut Vec<String>, from: &str, to: &str) -> 
     };
     if versions.iter().any(|v| v.eq_ignore_ascii_case(to)) {
         versions.remove(at);
-    } else {
-        versions[at] = to.to_string();
+    } else if let Some(version) = versions.get_mut(at) {
+        *version = to.to_string();
     }
     true
 }

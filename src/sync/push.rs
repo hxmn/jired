@@ -555,8 +555,8 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         engine.projector.scan()?
     };
     for (from, to) in &rekeyed {
-        if let Some(pos) = wanted.iter().position(|k| k == from) {
-            wanted[pos].clone_from(to);
+        if let Some(key) = wanted.iter_mut().find(|k| *k == from) {
+            key.clone_from(to);
         }
     }
 
@@ -643,10 +643,10 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             let labels: Vec<String> = touched.into_iter().map(|(_, label)| label).collect();
 
             let cannot = unrepresentable(&base_doc, &working);
-            if !cannot.is_empty() && !args.allow_lossy {
+            if let Some((what, why)) = cannot.first().filter(|_| !args.allow_lossy) {
                 return Err(JiredError::lossy(format!(
-                    "{}: {} cannot be sent as written: {}",
-                    row.key, cannot[0].0, cannot[0].1
+                    "{}: {what} cannot be sent as written: {why}",
+                    row.key
                 ))
                 .with_detail("issue", row.key.clone())
                 .with_detail(
@@ -663,10 +663,10 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             }
 
             let foreign = foreign_regions(&engine.state, &row.key, &working)?;
-            if !foreign.is_empty() {
+            if let Some((what, ..)) = foreign.first() {
                 return Err(JiredError::usage(format!(
-                    "{}: {} holds a read-only region that is not its own",
-                    row.key, foreign[0].0
+                    "{}: {what} holds a read-only region that is not its own",
+                    row.key
                 ))
                 .with_detail("issue", row.key.clone())
                 .with_detail(
@@ -1300,18 +1300,19 @@ fn create_issue(
         let op_ids = engine
             .state
             .journal_ops(temp_key, &[("create_issue".into(), request.to_string())])?;
+        let op_id = *op_ids.first().expect("one operation was journaled");
         let created = crate::api::block_on(client.create_issue(payload));
         match &created {
-            Ok(_) => engine.state.mark_op(op_ids[0], OpStatus::Done, None)?,
+            Ok(_) => engine.state.mark_op(op_id, OpStatus::Done, None)?,
             // Left `pending`: the next push looks for it before it creates (ADR-0073).
-            Err(e) if e.details["outcome"] == "unknown" => {
+            Err(e) if e.details.get("outcome").is_some_and(|o| o == "unknown") => {
                 engine
                     .state
-                    .mark_op(op_ids[0], OpStatus::Pending, Some(&e.chain()))?;
+                    .mark_op(op_id, OpStatus::Pending, Some(&e.chain()))?;
             }
             Err(e) => engine
                 .state
-                .mark_op(op_ids[0], OpStatus::Failed, Some(&e.chain()))?,
+                .mark_op(op_id, OpStatus::Failed, Some(&e.chain()))?,
         }
         created
     };
@@ -1597,7 +1598,7 @@ fn finish_create(
     engine.state.clear_ops(&new_key)?;
 
     let others: Vec<Option<String>> = follow_ups.iter().map(|f| linked_issue(&f.action)).collect();
-    let touched = done_links(&others, &reports[1..]);
+    let touched = done_links(&others, reports.get(1..).unwrap_or_default());
 
     if failed.is_empty() {
         return Ok((
@@ -2288,9 +2289,9 @@ fn same_value(name: &str, want: &Value, have: &Value) -> bool {
     // Compare users by id: the display name can change (ADR-0072).
     let user = |v: &Value| -> String {
         let t = text(v);
-        match (t.rfind("]("), t.ends_with(')')) {
-            (Some(at), true) => t[at + 2..t.len() - 1].to_string(),
-            _ => t,
+        match t.strip_suffix(')').and_then(|t| t.rsplit_once("](")) {
+            Some((_, id)) => id.to_string(),
+            None => t,
         }
     };
     match name {

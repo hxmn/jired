@@ -237,14 +237,15 @@ impl Screen for WatchScreen {
             .take(list.height as usize)
             .enumerate()
         {
-            let row = &self.rows[index];
+            let (Some(row), Some(&ticked)) = (self.rows.get(index), self.ticked.get(index)) else {
+                continue;
+            };
             let selected = index == self.cursor;
             let style = if selected {
                 theme::selected()
             } else {
                 Style::default()
             };
-            let ticked = self.ticked[index];
             let box_style = match (selected, ticked == row.watching) {
                 (true, _) => style,
                 (false, true) => theme::value(),

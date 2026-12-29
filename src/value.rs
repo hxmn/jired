@@ -9,6 +9,14 @@
 use chrono::{DateTime, Local, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
+/// Set `key` of the JSON object `object`.
+pub fn put(object: &mut serde_json::Value, key: &str, value: impl Into<serde_json::Value>) {
+    object
+        .as_object_mut()
+        .expect("a document built here is a JSON object")
+        .insert(key.to_string(), value.into());
+}
+
 /// A user reference. Cloud identifies by `accountId`, Data Center by `name`;
 /// both land here so mention rendering has one shape.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -29,8 +37,7 @@ pub fn parse_user(value: &str) -> Option<String> {
         return None;
     }
     if let Some(rest) = value.strip_prefix("@[") {
-        if let Some(close) = rest.find("](") {
-            let id = &rest[close + 2..];
+        if let Some((_, id)) = rest.split_once("](") {
             return Some(id.trim_end_matches(')').to_string());
         }
     }

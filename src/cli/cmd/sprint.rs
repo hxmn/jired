@@ -212,6 +212,14 @@ pub struct CreateArgs {
     pub dry_run: bool,
 }
 
+/// The path of a request built for `--dry-run` to print.
+fn request_path(request: &serde_json::Value) -> &str {
+    request
+        .get("path")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+}
+
 pub fn run(g: &GlobalArgs, cmd: &SprintCmd, out: Out) -> Result<ExitCode> {
     match cmd {
         SprintCmd::Create(args) => create(g, args, out),
@@ -530,11 +538,8 @@ fn close(g: &GlobalArgs, args: &CloseArgs, out: Out) -> Result<ExitCode> {
                 &serde_json::json!({ "issues": keys }),
             )?);
         }
-        out.say(format!(
-            "POST {}",
-            request["path"].as_str().unwrap_or_default()
-        ));
-        out.say(serde_json::to_string_pretty(&request["body"])?);
+        out.say(format!("POST {}", request_path(&request)));
+        out.say(serde_json::to_string_pretty(&request.get("body"))?);
         out.emit(
             "sprint-close",
             &serde_json::json!({
@@ -768,11 +773,8 @@ fn send(
         "body": update.to_body(),
     });
     if dry_run {
-        out.say(format!(
-            "POST {}",
-            request["path"].as_str().unwrap_or_default()
-        ));
-        out.say(serde_json::to_string_pretty(&request["body"])?);
+        out.say(format!("POST {}", request_path(&request)));
+        out.say(serde_json::to_string_pretty(&request.get("body"))?);
         out.emit(
             "sprint-update",
             &serde_json::json!({
@@ -846,8 +848,8 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
         "body": input.to_body(),
     });
     if args.dry_run {
-        out.say(format!("POST {}", request["path"].as_str().unwrap_or("")));
-        out.say(serde_json::to_string_pretty(&request["body"])?);
+        out.say(format!("POST {}", request_path(&request)));
+        out.say(serde_json::to_string_pretty(&request.get("body"))?);
         for issue in &args.issues {
             out.say(format!(
                 "would move {} into it",
@@ -1033,7 +1035,10 @@ fn ask(ui: &Ui, boards: &[Board], seed: Seed) -> Result<NewSprint> {
             ui.ask("Board", Some("the id of the board it belongs to"), None)?
         } else {
             let chosen = ui.choose("Board", &options, 0)?;
-            options[chosen].clone()
+            options
+                .into_iter()
+                .nth(chosen)
+                .expect("the answer is one of the options")
         }
     };
 

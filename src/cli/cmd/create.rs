@@ -272,13 +272,16 @@ fn ask(ui: &Ui, catalog: &Catalog, seed: Seed) -> Result<Draft> {
         t
     } else {
         let chosen = ui.choose("Type", &types, 0)?;
-        types[chosen].clone()
+        types
+            .into_iter()
+            .nth(chosen)
+            .expect("the answer is one of the options")
     };
 
-    let project = match seed.project {
-        Some(p) => p,
-        None if catalog.projects.len() == 1 => catalog.projects[0].clone(),
-        None => ui.ask(
+    let project = match (seed.project, catalog.projects.as_slice()) {
+        (Some(p), _) => p,
+        (None, [only]) => only.clone(),
+        (None, _) => ui.ask(
             "Project",
             Some("the key of the project to create it in"),
             None,

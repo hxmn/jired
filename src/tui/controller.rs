@@ -49,6 +49,24 @@ pub struct FormController {
     pub tab_completes: bool,
 }
 
+/// A form is indexed by the constants of the screen that built it, and its
+/// fields are never added to or removed.
+impl std::ops::Index<usize> for FormController {
+    type Output = Field;
+
+    #[expect(clippy::indexing_slicing, reason = "ADR-0088")]
+    fn index(&self, field: usize) -> &Field {
+        &self.fields[field]
+    }
+}
+
+impl std::ops::IndexMut<usize> for FormController {
+    #[expect(clippy::indexing_slicing, reason = "ADR-0088")]
+    fn index_mut(&mut self, field: usize) -> &mut Field {
+        &mut self.fields[field]
+    }
+}
+
 impl FormController {
     pub fn new(fields: Vec<Field>, body: Option<usize>) -> Self {
         Self {
@@ -66,6 +84,11 @@ impl FormController {
     pub fn completing(mut self) -> Self {
         self.tab_completes = true;
         self
+    }
+
+    fn focused(&mut self) -> &mut Field {
+        let field = self.focus;
+        &mut self[field]
     }
 
     /// Handle one key. `dirty` says whether Esc has something to lose.
@@ -98,7 +121,7 @@ impl FormController {
                     Step::Cancel
                 }
             }
-            KeyCode::Tab if self.tab_completes && self.fields[self.focus].complete() => {
+            KeyCode::Tab if self.tab_completes && self.focused().complete() => {
                 self.error = None;
                 return Step::Continue;
             }
@@ -114,7 +137,7 @@ impl FormController {
             _ => {}
         }
 
-        if self.fields[self.focus].handle(key) {
+        if self.focused().handle(key) {
             self.error = None;
             return Step::Continue;
         }
@@ -130,7 +153,7 @@ impl FormController {
     /// Refuse to finish while `field` is empty: the cursor goes to it and the
     /// form says what is missing.
     pub fn require(&mut self, field: usize, what: &str) -> bool {
-        if self.fields[field].filled().is_some() {
+        if self[field].filled().is_some() {
             return true;
         }
         self.focus = field;
@@ -149,7 +172,7 @@ impl FormController {
 
     /// Open the focused field as a list, when it has one.
     pub fn open_list(&mut self) {
-        let field = &self.fields[self.focus];
+        let field = &self[self.focus];
         if !field.openable() {
             return;
         }
@@ -182,13 +205,13 @@ impl FormController {
                 }
                 picker::Outcome::Cancel => self.overlay = None,
                 picker::Outcome::ChoseMany(values) => {
-                    self.fields[field].set(Some(&values.join(", ")));
+                    self[field].set(Some(&values.join(", ")));
                     self.error = None;
                     self.overlay = None;
                 }
                 picker::Outcome::Chose(value) => {
-                    if self.fields[field].accumulate {
-                        let mut current = split_list(self.fields[field].text());
+                    if self[field].accumulate {
+                        let mut current = split_list(self[field].text());
                         match value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
                             Some(v) if !current.iter().any(|c| c == v) => {
                                 current.push(v.to_string());
@@ -196,9 +219,9 @@ impl FormController {
                             Some(_) => {}
                             None => current.clear(),
                         }
-                        self.fields[field].set(Some(&current.join(", ")));
+                        self[field].set(Some(&current.join(", ")));
                     } else {
-                        self.fields[field].set(value.as_deref());
+                        self[field].set(value.as_deref());
                     }
                     self.error = None;
                     self.overlay = None;

@@ -222,15 +222,15 @@ fn parse(
             .map(crate::project::naming::key_from_input)
             .collect()
     };
-    let Some(first) = words.first() else {
+    let Some((first, left)) = words.split_first() else {
         return Err(JiredError::usage("no issue given"));
     };
     let issues = keys(first)?;
     if web.is_some() {
-        if words.len() > 1 {
+        if !left.is_empty() {
             return Err(JiredError::usage(format!(
                 "with --web, name only the issue; `{}` is left over",
-                words[1..].join(" ")
+                left.join(" ")
             ))
             .with_hint("`jired link TSK-740 --web https://wiki.example/x --title \"Notes\"`"));
         }

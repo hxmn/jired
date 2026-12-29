@@ -171,12 +171,10 @@ fn doctor_moves_an_old_checklist_section_into_children() {
     let file = Deployment::DataCenter.issue_file();
     let current = ws.read(file);
 
-    let head = current.find("## Checklist").unwrap();
-    let tail = current.find("## Comments").unwrap();
+    let (head, _) = current.split_once("## Checklist").unwrap();
+    let (_, tail) = current.split_once("## Comments").unwrap();
     let old = format!(
-        "{}## Checklist\n\n- [ ] DC-79 Update the connector config\n\n{}",
-        &current[..head],
-        &current[tail..]
+        "{head}## Checklist\n\n- [ ] DC-79 Update the connector config\n\n## Comments{tail}"
     )
     .replace(
         "custom:\n",

@@ -5,6 +5,7 @@
 //! [`format_local`] is what it *shows*, and the two must not be confused —
 //! a record that moves with whoever reads it is not a record.
 
+use crate::value::put;
 pub use crate::value::{
     format_local, format_local_iso, format_timestamp, jql_timestamp, names_a_zone,
     parse_local_timestamp, parse_timestamp, UserRef,
@@ -173,13 +174,21 @@ impl SprintInput {
             "originBoardId": board,
         });
         if let Some(start) = &self.start {
-            body["startDate"] = serde_json::json!(format_timestamp(start));
+            put(
+                &mut body,
+                "startDate",
+                serde_json::json!(format_timestamp(start)),
+            );
         }
         if let Some(end) = &self.end {
-            body["endDate"] = serde_json::json!(format_timestamp(end));
+            put(
+                &mut body,
+                "endDate",
+                serde_json::json!(format_timestamp(end)),
+            );
         }
         if let Some(goal) = self.goal.as_deref().filter(|g| !g.trim().is_empty()) {
-            body["goal"] = serde_json::json!(goal);
+            put(&mut body, "goal", serde_json::json!(goal));
         }
         body
     }
@@ -292,13 +301,21 @@ impl VersionInput {
         };
         let mut body = serde_json::json!({ "name": self.name, "projectId": project });
         if let Some(text) = self.description.as_deref().filter(|d| !d.trim().is_empty()) {
-            body["description"] = serde_json::json!(text);
+            put(&mut body, "description", serde_json::json!(text));
         }
         if let Some(start) = &self.start {
-            body["startDate"] = serde_json::json!(format_day(*start));
+            put(
+                &mut body,
+                "startDate",
+                serde_json::json!(format_day(*start)),
+            );
         }
         if let Some(release) = &self.release {
-            body["releaseDate"] = serde_json::json!(format_day(*release));
+            put(
+                &mut body,
+                "releaseDate",
+                serde_json::json!(format_day(*release)),
+            );
         }
         body
     }
@@ -1026,10 +1043,14 @@ impl WorklogInput {
     pub fn to_body(&self) -> serde_json::Value {
         let mut body = serde_json::json!({ "timeSpent": self.time_spent });
         if let Some(started) = &self.started {
-            body["started"] = serde_json::json!(format_worklog_started(started));
+            put(
+                &mut body,
+                "started",
+                serde_json::json!(format_worklog_started(started)),
+            );
         }
         if !self.comment.is_empty() {
-            body["comment"] = self.comment.to_field_value();
+            put(&mut body, "comment", self.comment.to_field_value());
         }
         body
     }

@@ -16,6 +16,7 @@
 use super::ast::{
     normalize_inlines, Block, Document, Inline, ListItem, RawRef, RawStore, Table, TaskItem,
 };
+use crate::value::put;
 use serde_json::{json, Map, Value};
 
 /// Parse an ADF document into the internal AST, capturing unrepresentable
@@ -309,7 +310,7 @@ fn block_to_adf(block: &Block, store: &RawStore) -> Option<Value> {
                 })
                 .collect();
             let mut list = container("taskList", content);
-            list["attrs"] = json!({ "localId": local_id(&seed) });
+            put(&mut list, "attrs", json!({ "localId": local_id(&seed) }));
             list
         }
         Block::Table(table) => {
@@ -588,6 +589,7 @@ fn table_cells_fit(table: &Value) -> bool {
 /// A `localId` for a task list or item Markdown had nowhere to keep one for.
 /// ADF requires one on both; derived from the content, so the same document
 /// gets the same ids each time it is written.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 fn local_id(seed: &str) -> String {
     use sha2::{Digest, Sha256};
     let h = hex::encode(Sha256::digest(seed.as_bytes()));

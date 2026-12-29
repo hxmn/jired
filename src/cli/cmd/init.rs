@@ -953,8 +953,7 @@ fn choose_project(
         ui.caution("this account cannot see any projects yet");
         return Ok(None);
     }
-    if projects.len() == 1 {
-        let only = &projects[0];
+    if let [only] = projects.as_slice() {
         ui.good(format!("tracking {} — {}", only.key, only.name));
         return Ok(Some(only.key.clone()));
     }
@@ -997,7 +996,7 @@ fn pick_project(ui: &Ui, projects: &[crate::api::Project]) -> Result<Option<Stri
                 "a number, a project key, or part of a name to narrow the list\n\
                  `all` tracks every project you can see (`jired fetch --jql` picks the scope)",
             ),
-            Some(&matches[0].key),
+            matches.first().map(|p| p.key.as_str()),
         )?;
         if answer.eq_ignore_ascii_case("all") {
             ui.good("tracking every project this account can see");
@@ -1125,7 +1124,7 @@ fn normalize_url(url: &str) -> String {
             .split('/')
             .take_while(|s| !PAGES.contains(&s.to_ascii_lowercase().as_str()))
             .collect();
-        &path[..segments.join("/").len()]
+        path.get(..segments.join("/").len()).unwrap_or(path)
     };
     let path = path.trim_end_matches('/');
     if path.is_empty() {

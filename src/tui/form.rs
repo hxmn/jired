@@ -188,9 +188,12 @@ fn render_field(
     body_scroll: &mut usize,
     area: Rect,
 ) {
-    let label = fields[index].label;
-    let placeholder = fields[index].placeholder;
-    let detail = fields[index].detail.clone();
+    let Some(field) = fields.get_mut(index) else {
+        return;
+    };
+    let label = field.label;
+    let placeholder = field.placeholder;
+    let detail = field.detail.clone();
     let marker = Span::styled(
         if focused { "▌" } else { " " },
         if focused {
@@ -208,7 +211,7 @@ fn render_field(
         marker,
         Span::raw(" "),
         Span::styled(label, label_style),
-        Span::styled(if fields[index].changed { " •" } else { "" }, theme::key()),
+        Span::styled(if field.changed { " •" } else { "" }, theme::key()),
     ]);
 
     if card.body == Some(index) {
@@ -219,7 +222,7 @@ fn render_field(
             width: area.width.saturating_sub(3),
             height: area.height.saturating_sub(1),
         };
-        render_body(frame, fields, index, focused, body_scroll, body);
+        render_body(frame, field, focused, body_scroll, body);
         return;
     }
 
@@ -232,7 +235,7 @@ fn render_field(
         ..area
     };
 
-    match &mut fields[index].value {
+    match &mut field.value {
         Value::Choice(choice) => {
             let text = choice.selected().unwrap_or("—").to_string();
             frame.render_widget(
@@ -266,9 +269,9 @@ fn render_field(
     }
 
     if let Some(detail) = detail {
-        let text = cells(fields[index].text().chars().count());
+        let text = cells(field.text().chars().count());
         // Two columns of gap, plus the `‹ ` and ` ›` around a choice (ADR-0067).
-        let used = match &fields[index].value {
+        let used = match &field.value {
             Value::Choice(_) => text + 6,
             _ => text + 2,
         };
@@ -287,16 +290,15 @@ fn render_field(
 
 fn render_body(
     frame: &mut Frame,
-    fields: &mut [Field],
-    index: usize,
+    field: &mut Field,
     focused: bool,
     body_scroll: &mut usize,
     area: Rect,
 ) {
     let width = area.width.max(1) as usize;
     let height = area.height.max(1) as usize;
-    let placeholder = fields[index].placeholder;
-    let Some(input) = fields[index].input_mut() else {
+    let placeholder = field.placeholder;
+    let Some(input) = field.input_mut() else {
         return;
     };
     input.set_width(width);
@@ -318,7 +320,10 @@ fn render_body(
     }
     for (offset, row) in rows.iter().skip(*body_scroll).take(height).enumerate() {
         frame.render_widget(
-            Paragraph::new(Span::styled(&value[row.start..row.end], theme::value())),
+            Paragraph::new(Span::styled(
+                value.get(row.start..row.end).unwrap_or_default(),
+                theme::value(),
+            )),
             Rect {
                 y: area.y + cells(offset),
                 height: 1,

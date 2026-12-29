@@ -248,7 +248,8 @@ fn raw_id_of_len(node_json: &str, ordinal: usize, bytes: usize) -> String {
     hasher.update(node_json.as_bytes());
     hasher.update(ordinal.to_le_bytes());
     let digest = hasher.finalize();
-    format!("r{}", hex::encode(&digest[..bytes.min(digest.len())]))
+    let head: Vec<u8> = digest.into_iter().take(bytes).collect();
+    format!("r{}", hex::encode(head))
 }
 
 /// Flatten inline content to plain text, for approximations and summaries.

@@ -374,7 +374,7 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
                 ))
             })?,
     };
-    let mut sent = vec![calls[0].clone()];
+    let mut sent: Vec<_> = calls.iter().take(1).cloned().collect();
     for grp in &groups {
         crate::api::block_on(client.add_group_member(grp, &id)).map_err(|e| {
             e.with_detail("sent", sent.len())

@@ -169,7 +169,7 @@ pub struct Row {
 
 impl IssuesReport {
     pub fn build(by: &[Dim], issues: &[Facts]) -> Self {
-        let first = by[0];
+        let first = *by.first().expect("`--by` takes at least one field");
         let second = by.get(1).copied();
 
         let mut rows: BTreeMap<String, (BTreeMap<String, usize>, usize)> = BTreeMap::new();
@@ -281,7 +281,8 @@ impl IssuesReport {
             .map(|i| {
                 std::iter::once(&head)
                     .chain(body.iter())
-                    .map(|line| line[i].chars().count())
+                    .filter_map(|line| line.get(i))
+                    .map(|cell| cell.chars().count())
                     .max()
                     .unwrap_or(0)
             })
@@ -289,10 +290,11 @@ impl IssuesReport {
         let line = |cells: &[String]| {
             cells
                 .iter()
+                .zip(&widths)
                 .enumerate()
-                .map(|(i, c)| match i {
-                    0 => format!("{c:<w$}", w = widths[0]),
-                    _ => format!("{c:>w$}", w = widths[i]),
+                .map(|(i, (c, &w))| match i {
+                    0 => format!("{c:<w$}"),
+                    _ => format!("{c:>w$}"),
                 })
                 .collect::<Vec<_>>()
                 .join("  ")

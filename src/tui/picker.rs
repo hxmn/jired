@@ -121,10 +121,9 @@ impl Picker {
         let Some(&index) = self.matches.get(self.selected) else {
             return;
         };
-        if index == CLEAR {
+        let Some(value) = self.items.get(index).map(|item| item.value.clone()) else {
             return;
-        }
-        let value = self.items[index].value.clone();
+        };
         let Some(ticked) = self.ticked.as_mut() else {
             return;
         };
@@ -171,8 +170,8 @@ impl Picker {
     pub fn label_width(&self) -> usize {
         self.matches
             .iter()
-            .filter(|&&m| m != CLEAR)
-            .map(|&m| self.items[m].label.graphemes(true).count())
+            .filter_map(|&m| self.items.get(m))
+            .map(|item| item.label.graphemes(true).count())
             .max()
             .unwrap_or(0)
     }
@@ -180,10 +179,11 @@ impl Picker {
     /// Start the list on the value the field already holds, so opening it and
     /// pressing enter changes nothing.
     pub fn select(&mut self, value: &str) {
-        let hit = self
-            .matches
-            .iter()
-            .position(|&m| m != CLEAR && self.items[m].value.eq_ignore_ascii_case(value.trim()));
+        let hit = self.matches.iter().position(|&m| {
+            self.items
+                .get(m)
+                .is_some_and(|item| item.value.eq_ignore_ascii_case(value.trim()))
+        });
         if let Some(i) = hit {
             self.selected = i;
         }
@@ -209,10 +209,7 @@ impl Picker {
             .enumerate()
             .skip(self.scroll)
             .take(height.max(1))
-            .map(|(i, &m)| {
-                let item = (m != CLEAR).then(|| &self.items[m]);
-                (item, i == self.selected)
-            })
+            .map(|(i, &m)| (self.items.get(m), i == self.selected))
             .collect()
     }
 
@@ -237,8 +234,8 @@ impl Picker {
             KeyCode::Esc => return Outcome::Cancel,
             KeyCode::Enter => {
                 return match self.matches.get(self.selected) {
-                    Some(&CLEAR) => Outcome::Chose(None),
-                    Some(&i) => Outcome::Chose(Some(self.items[i].value.clone())),
+                    // `CLEAR` is past the end of every list (ADR-0068).
+                    Some(&i) => Outcome::Chose(self.items.get(i).map(|item| item.value.clone())),
                     // An unmatched filter is the answer, such as a key not held here (ADR-0068).
                     None if !self.filter.is_empty() => {
                         Outcome::Chose(Some(self.filter.value().trim().to_string()))
@@ -335,7 +332,11 @@ fn score(haystack: &str, needle: &str) -> Option<i32> {
             Some(p) if p + 1 == i => 8,
             _ => 0,
         };
-        if i == 0 || hay[i - 1].chars().all(|c| !c.is_alphanumeric()) {
+        if i == 0
+            || hay
+                .get(i - 1)
+                .is_none_or(|g| g.chars().all(|c| !c.is_alphanumeric()))
+        {
             total += 4;
         }
         previous = Some(i);

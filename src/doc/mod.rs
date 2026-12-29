@@ -341,6 +341,7 @@ pub fn section_headings(text: &str) -> Vec<String> {
 /// saying so: the next push made it again, and a pull kept it alongside the
 /// server's copy. Only the marker changes, so nothing else in the file is
 /// rewritten under the person editing it.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 pub fn assign_entry_id(text: &str, section: &str, nth: usize, id_marker: &str) -> Option<String> {
     let (_, body) = split_frontmatter(text).ok()?;
     let body_at = text.len() - body.len();
@@ -464,7 +465,7 @@ fn is_entry_heading(text: &str) -> bool {
         match c {
             _ if escaped => escaped = false,
             '\\' => escaped = true,
-            ']' => return !text[at + 1..].starts_with('('),
+            ']' => return text.get(at + 1..).is_none_or(|t| !t.starts_with('(')),
             _ => {}
         }
     }
@@ -503,6 +504,7 @@ pub fn misplaced_comment_headings(text: &str) -> Vec<String> {
 }
 
 /// Split `---` delimited frontmatter from the body.
+#[expect(clippy::string_slice, reason = "ADR-0088")]
 pub fn split_frontmatter(text: &str) -> Result<(String, String)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let rest = text
@@ -565,7 +567,7 @@ impl Fence {
     fn opening(line: &str) -> Option<Self> {
         let marker = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
         let len = line.chars().take_while(|c| *c == marker).count();
-        let info = &line[len..];
+        let info = line.trim_start_matches(marker);
         (len >= 3 && !(marker == '`' && info.contains('`'))).then_some(Self { marker, len })
     }
 
@@ -573,7 +575,7 @@ impl Fence {
     /// closes; a shorter run or one with an info string is code.
     fn closed_by(self, line: &str) -> bool {
         let len = line.chars().take_while(|c| *c == self.marker).count();
-        len >= self.len && line[len..].trim().is_empty()
+        len >= self.len && line.trim_start_matches(self.marker).trim().is_empty()
     }
 }
 
@@ -605,7 +607,7 @@ impl<'a> Iterator for ScanLines<'a> {
         }
         if let Some(rest) = trimmed.strip_prefix('#') {
             let hashes = 1 + rest.chars().take_while(|c| *c == '#').count();
-            let after = &trimmed[hashes..];
+            let after = trimmed.trim_start_matches('#');
             let level = u8::try_from(hashes).unwrap_or(u8::MAX);
             if level <= 6 && after.starts_with(' ') {
                 return Some(Scanned::Heading {

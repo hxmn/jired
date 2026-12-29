@@ -4,6 +4,7 @@ use crate::cli::context::Context;
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, Result};
 use crate::json::Out;
+use crate::value::put;
 use clap::Args;
 
 #[derive(Args, Debug, Clone, Default)]
@@ -175,16 +176,16 @@ pub fn run(g: &GlobalArgs, args: &PushArgs, out: Out) -> Result<ExitCode> {
                 plan.project_screens.len()
             ));
         }
-        let across = match parts.len() {
-            0 | 1 => parts.concat(),
-            n => format!("{} and {}", parts[..n - 1].join(", "), parts[n - 1]),
+        let across = match parts.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => parts.concat(),
         };
         let question = format!("send {} operation(s) across {across}?", plan.op_count());
         if !crate::cli::cmd::prompt::confirm(&question, false, true)? {
             out.say("cancelled — nothing was sent");
             // The whole plan: `jired/push/1` requires its fields (ADR-0056).
             let mut doc = serde_json::to_value(&plan)?;
-            doc["cancelled"] = serde_json::Value::Bool(true);
+            put(&mut doc, "cancelled", serde_json::Value::Bool(true));
             out.emit("push", &doc);
             return Ok(ExitCode::Success);
         }

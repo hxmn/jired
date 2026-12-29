@@ -16,6 +16,7 @@ use crate::api::datacenter::routes::{self, Route};
 use crate::api::model::{Filter, FilterInput, FilterListing, FilterUpdate, ShareInput};
 use crate::api::model::{SharePermission, UserRef};
 use crate::api::{normalize, Deployment};
+use crate::value::put;
 use serde_json::{json, Map, Value};
 
 /// What a dry run writes for the id a filter has not been given yet.
@@ -61,12 +62,12 @@ pub fn create(d: Deployment, input: &FilterInput, id: &str) -> Vec<Call> {
         .as_deref()
         .filter(|t| !t.trim().is_empty())
     {
-        body["description"] = json!(text);
+        put(&mut body, "description", json!(text));
     }
     let mut calls = Vec::new();
     match d {
         // Sent either way: over REST, Data Center stars only when asked (SPEC-0006).
-        Deployment::DataCenter => body["favourite"] = json!(input.favourite),
+        Deployment::DataCenter => put(&mut body, "favourite", input.favourite),
         Deployment::Cloud if input.favourite => calls.push(favourite(d, id, true)),
         Deployment::Cloud => {}
     }

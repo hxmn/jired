@@ -261,7 +261,8 @@ pub(crate) fn layout(cells: Vec<Vec<String>>, keyed: &[bool], tabs: bool) -> Vec
         .map(|i| {
             cells
                 .iter()
-                .map(|row| row[i].chars().count())
+                .filter_map(|row| row.get(i))
+                .map(|cell| cell.chars().count())
                 .max()
                 .unwrap_or(0)
         })
@@ -276,7 +277,10 @@ pub(crate) fn layout(cells: Vec<Vec<String>>, keyed: &[bool], tabs: bool) -> Vec
                 let text = if last {
                     value.clone()
                 } else {
-                    format!("{value:<width$}", width = widths[i])
+                    format!(
+                        "{value:<width$}",
+                        width = widths.get(i).copied().unwrap_or(0)
+                    )
                 };
                 line.push_str(&match keyed.get(i) {
                     Some(true) => style::out(CYAN, text),

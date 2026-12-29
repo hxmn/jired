@@ -13,6 +13,7 @@ use crate::config::file::ConfigFile;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
 use crate::style::{self, BOLD, GREEN, RED};
+use crate::value::put;
 use crate::workspace::Workspace;
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -267,7 +268,7 @@ pub(crate) fn finish(
 
     let mut doc = serde_json::json!({ "command": command, "results": ran });
     if let Some(checks) = checks {
-        doc["checks"] = checks;
+        put(&mut doc, "checks", checks);
     }
     out.emit("workspaces-run", &doc);
 }
