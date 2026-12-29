@@ -1,9 +1,8 @@
 [package]
 name = "jired"
 version = "0.48.3"
-edition = "2021"
-# std file locking (`File::try_lock`) stabilized in 1.89.
-rust-version = "1.89"
+edition.workspace = true
+rust-version.workspace = true
 description = "Offline-first CLI for working with Jira issues as Markdown files"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/hxmn/jired"
@@ -126,3 +125,7 @@ strip = true
 [lints.rust]
 # Denied, with an `allow` where a test has to set an environment variable.
 unsafe_code = "deny"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.100.1"

@@ -17,7 +17,7 @@
 - `init` appends `.jired/` to `.gitignore` idempotently between sentinel comments.
   Attachment dot-folders are user content and committed by default (settled;
   see the README's settled confirmations).
-- `.jired/lock`: advisory lock (std `File::try_lock`, hence the 1.89 MSRV) +
+- `.jired/lock`: advisory lock (std `File::try_lock`) +
   PID/timestamp; the OS releases a crashed run's lock, so nothing stale is
   left to break; a live lock → exit 8 naming the holder's PID.
 
@@ -50,8 +50,8 @@ is no CI service. A GitHub Actions workflow ran {ubuntu, macos,
 windows} × stable Rust — tests, fmt, clippy -D warnings, the API docs, a check
 on the minimum Rust version and `cargo deny` — until it was removed in 0.39.22.
 `make ci` runs the tests, the lints and the audit on the machine it is run on;
-the docs build, the minimum Rust version and the other two systems are checked
-by nothing.
+the docs build and the other two systems are checked by nothing. The minimum Rust
+version is the one `rust-toolchain.toml` pins, so every run checks it.
 
 What the matrix was to hold as well, and now needs somewhere to run:
 

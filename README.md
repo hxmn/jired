@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg"></a>
-  <a href="#install"><img alt="Rust 1.89 or newer" src="https://img.shields.io/badge/rust-1.89%2B-orange.svg"></a>
+  <a href="#install"><img alt="Rust 1.100.1 or newer" src="https://img.shields.io/badge/rust-1.100.1%2B-orange.svg"></a>
   <a href="#cloud-or-data-center"><img alt="Jira Cloud and Data Center" src="https://img.shields.io/badge/Jira-Cloud%20%C2%B7%20Data%20Center-0052CC.svg"></a>
 </p>
 
@@ -161,7 +161,7 @@ Or build it from source; there is no published crate:
 cargo install --git https://github.com/hxmn/jired --locked --bin jired
 ```
 
-Rust 1.89 or newer (`File::try_lock`, which the workspace lock uses). `--locked`
+Rust 1.100.1 or newer, the version `rust-toolchain.toml` pins. `--locked`
 builds against the versions the tree was tested with; drop it and you are on your
 own with a fresh resolver.
 

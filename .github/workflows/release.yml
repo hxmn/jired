@@ -34,10 +34,8 @@ jobs:
       # other code, a commit cannot. Nothing bumps it but a person.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install stable Rust
-        run: |
-          rustup toolchain install stable --profile minimal --no-self-update
-          rustup default stable
+      - name: Install the Rust that rust-toolchain.toml pins
+        run: rustup toolchain install --no-self-update
 
       # Fails before anything is built when the changelog was not given the
       # version's dated section, the second step of the release rule.
@@ -129,12 +127,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install stable Rust
+      - name: Install the Rust that rust-toolchain.toml pins
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal --no-self-update \
-            --target ${{ matrix.target }}
-          rustup default stable
+          rustup toolchain install --no-self-update
+          rustup target add ${{ matrix.target }}
 
       - name: musl C compiler, for the bundled SQLite and ring
         if: contains(matrix.target, 'musl')
