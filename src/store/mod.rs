@@ -22,8 +22,8 @@ pub struct Migration {
 ///
 /// A database written by a newer jired is refused rather than downgraded: a
 /// silent downgrade would corrupt state the newer version depends on.
-pub fn migrate(conn: &Connection, name: &str, migrations: &[Migration]) -> Result<()> {
-    let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+pub fn migrate(connection: &Connection, name: &str, migrations: &[Migration]) -> Result<()> {
+    let current: i64 = connection.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     let latest = migrations.last().map_or(0, |m| m.version);
 
     if current > latest {
@@ -38,7 +38,7 @@ pub fn migrate(conn: &Connection, name: &str, migrations: &[Migration]) -> Resul
     }
 
     for m in migrations.iter().filter(|m| m.version > current) {
-        let tx = conn.unchecked_transaction()?;
+        let tx = connection.unchecked_transaction()?;
         tx.execute_batch(m.sql).map_err(|e| {
             JiredError::corrupt(format!("migrating {name} to schema {}", m.version))
                 .with_source(e)

@@ -999,9 +999,11 @@ fn mark_close(text: &str, open: usize, delim: &str) -> Option<usize> {
 ///
 /// A path or a dotted name is not a word boundary even though its separators
 /// are punctuation: `a/-b-/c` is a path, not a strikethrough.
-fn opens_after(prev: char, delim: char) -> bool {
-    prev.is_whitespace()
-        || !(prev.is_alphanumeric() || prev == delim || matches!(prev, '/' | '\\' | '.'))
+fn opens_after(previous: char, delim: char) -> bool {
+    previous.is_whitespace()
+        || !(previous.is_alphanumeric()
+            || previous == delim
+            || matches!(previous, '/' | '\\' | '.'))
 }
 
 /// A Jira phrase mark with no Markdown form, kept verbatim.

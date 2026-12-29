@@ -2967,7 +2967,7 @@ pub enum Mapped {
 /// proves it, so a field added to the format cannot quietly go nowhere.
 pub fn issue_field(
     name: &str,
-    fm: &crate::doc::Frontmatter,
+    frontmatter: &crate::doc::Frontmatter,
     deployment: crate::api::Deployment,
     story_points_field: Option<&str>,
 ) -> Mapped {
@@ -2978,27 +2978,32 @@ pub fn issue_field(
             .collect::<Vec<_>>())
     };
     match name {
-        "summary" => Mapped::Send("summary".into(), json!(fm.summary)),
-        "labels" => Mapped::Send("labels".into(), json!(fm.labels)),
-        "components" => Mapped::Send("components".into(), named(&fm.components)),
-        "fix_versions" => Mapped::Send("fixVersions".into(), named(&fm.fix_versions)),
-        "affects_versions" => Mapped::Send("versions".into(), named(&fm.affects_versions)),
-        "type" => Mapped::Send("issuetype".into(), json!({ "name": fm.issue_type })),
-        "due_date" => Mapped::Send("duedate".into(), json!(fm.due_date)),
+        "summary" => Mapped::Send("summary".into(), json!(frontmatter.summary)),
+        "labels" => Mapped::Send("labels".into(), json!(frontmatter.labels)),
+        "components" => Mapped::Send("components".into(), named(&frontmatter.components)),
+        "fix_versions" => Mapped::Send("fixVersions".into(), named(&frontmatter.fix_versions)),
+        "affects_versions" => Mapped::Send("versions".into(), named(&frontmatter.affects_versions)),
+        "type" => Mapped::Send(
+            "issuetype".into(),
+            json!({ "name": frontmatter.issue_type }),
+        ),
+        "due_date" => Mapped::Send("duedate".into(), json!(frontmatter.due_date)),
         "priority" => Mapped::Send(
             "priority".into(),
-            fm.priority
+            frontmatter
+                .priority
                 .as_ref()
                 .map_or(Value::Null, |p| json!({ "name": p })),
         ),
         "parent" => Mapped::Send(
             "parent".into(),
-            fm.parent
+            frontmatter
+                .parent
                 .as_ref()
                 .map_or(Value::Null, |p| json!({ "key": p })),
         ),
         "assignee" => {
-            let id = fm
+            let id = frontmatter
                 .assignee
                 .as_deref()
                 .and_then(crate::doc::frontmatter::parse_user);
@@ -3008,7 +3013,7 @@ pub fn issue_field(
             )
         }
         "story_points" => match story_points_field {
-            Some(id) => Mapped::Send(id.to_string(), json!(fm.story_points)),
+            Some(id) => Mapped::Send(id.to_string(), json!(frontmatter.story_points)),
             None => Mapped::Refused("this instance has no Story Points field".to_string()),
         },
         "status" | "sprint" | "custom" | "links" => Mapped::Elsewhere,

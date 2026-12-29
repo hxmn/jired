@@ -188,7 +188,7 @@ fn show_one(
     Ok(report)
 }
 
-fn print_fields(fm: &crate::doc::Frontmatter, out: Out) {
+fn print_fields(frontmatter: &crate::doc::Frontmatter, out: Out) {
     let field = |name: &str, value: &str| {
         if value.is_empty() {
             return;
@@ -198,26 +198,26 @@ fn print_fields(fm: &crate::doc::Frontmatter, out: Out) {
             style::out(DIM, format!("{name:>14}"))
         ));
     };
-    field("type", &fm.issue_type);
+    field("type", &frontmatter.issue_type);
     out.say(format!(
         "{}  {}",
         style::out(DIM, format!("{:>14}", "status")),
-        style::status(&fm.status, "")
+        style::status(&frontmatter.status, "")
     ));
-    field("priority", fm.priority.as_deref().unwrap_or(""));
-    field("assignee", fm.assignee.as_deref().unwrap_or(""));
-    field("reporter", fm.reporter.as_deref().unwrap_or(""));
-    field("labels", &fm.labels.join(", "));
-    field("components", &fm.components.join(", "));
-    field("sprint", &fm.sprint.join(" → "));
-    field("parent", fm.parent.as_deref().unwrap_or(""));
-    field("epic", fm.epic.as_deref().unwrap_or(""));
-    field("due", fm.due_date.as_deref().unwrap_or(""));
+    field("priority", frontmatter.priority.as_deref().unwrap_or(""));
+    field("assignee", frontmatter.assignee.as_deref().unwrap_or(""));
+    field("reporter", frontmatter.reporter.as_deref().unwrap_or(""));
+    field("labels", &frontmatter.labels.join(", "));
+    field("components", &frontmatter.components.join(", "));
+    field("sprint", &frontmatter.sprint.join(" → "));
+    field("parent", frontmatter.parent.as_deref().unwrap_or(""));
+    field("epic", frontmatter.epic.as_deref().unwrap_or(""));
+    field("due", frontmatter.due_date.as_deref().unwrap_or(""));
     field(
         "story points",
-        &fm.story_points.map_or_default(|p| p.to_string()),
+        &frontmatter.story_points.map_or_default(|p| p.to_string()),
     );
-    for (id, value) in &fm.custom {
+    for (id, value) in &frontmatter.custom {
         field(id, &plain(value));
     }
 }

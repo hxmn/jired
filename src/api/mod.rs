@@ -279,20 +279,20 @@ fn fixture_dir() -> Option<std::path::PathBuf> {
 }
 
 /// Build a client for a connection, honouring fixture mode.
-pub fn open_client(conn: &Connection) -> Result<Box<dyn JiraApi>> {
+pub fn open_client(connection: &Connection) -> Result<Box<dyn JiraApi>> {
     #[cfg(feature = "fixtures")]
     if let Some(dir) = fixture_dir() {
         return Ok(Box::new(fixture::FixtureClient::open(
             &dir,
-            conn.deployment,
+            connection.deployment,
         )?));
     }
-    make_client(conn)
+    make_client(connection)
 }
 
-pub fn make_client(conn: &Connection) -> Result<Box<dyn JiraApi>> {
-    let deployment = conn.deployment;
-    let http = http::HttpClient::new(conn)?;
+pub fn make_client(connection: &Connection) -> Result<Box<dyn JiraApi>> {
+    let deployment = connection.deployment;
+    let http = http::HttpClient::new(connection)?;
     Ok(match deployment {
         Deployment::Cloud => Box::new(cloud::client(http)),
         Deployment::DataCenter => Box::new(datacenter::client(http)),

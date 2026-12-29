@@ -296,14 +296,14 @@ fn canonical(target: Target, types: &[crate::api::IssueLinkType]) -> Result<Targ
 /// Appended rather than re-sorted, so a file someone ordered by hand keeps its
 /// order; an issue link goes before the first web line, where a pull would
 /// have put it.
-fn add(fm: &mut Frontmatter, targets: &[Target]) -> bool {
+fn add(frontmatter: &mut Frontmatter, targets: &[Target]) -> bool {
     let mut changed = false;
     for t in targets {
         let (kind, value) = match t {
             Target::Issue(d, k) => (d.clone(), k.clone()),
             Target::Web(url, title) => (WEB.to_string(), web_value(url, title)),
         };
-        let present = fm.link_pairs().iter().any(|(d, v)| match t {
+        let present = frontmatter.link_pairs().iter().any(|(d, v)| match t {
             Target::Issue(..) => d.eq_ignore_ascii_case(&kind) && v.eq_ignore_ascii_case(&value),
             Target::Web(url, _) => d == WEB && parse_web(v).0 == *url && *v == value,
         });
@@ -311,28 +311,30 @@ fn add(fm: &mut Frontmatter, targets: &[Target]) -> bool {
             continue;
         }
         if let Target::Web(url, _) = t {
-            fm.links
+            frontmatter
+                .links
                 .retain(|m| !m.iter().any(|(d, v)| d == WEB && parse_web(v).0 == *url));
         }
         let line = BTreeMap::from([(kind.clone(), value)]);
         let at = if kind == WEB {
-            fm.links.len()
+            frontmatter.links.len()
         } else {
-            fm.links
+            frontmatter
+                .links
                 .iter()
                 .position(|m| m.contains_key(WEB))
-                .unwrap_or(fm.links.len())
+                .unwrap_or(frontmatter.links.len())
         };
-        fm.links.insert(at, line);
+        frontmatter.links.insert(at, line);
         changed = true;
     }
     changed
 }
 
 /// Take the matching lines out, reporting whether any were there.
-fn remove(fm: &mut Frontmatter, targets: &[Target]) -> bool {
-    let before = fm.links.len();
-    fm.links.retain(|m| {
+fn remove(frontmatter: &mut Frontmatter, targets: &[Target]) -> bool {
+    let before = frontmatter.links.len();
+    frontmatter.links.retain(|m| {
         !m.iter().any(|(d, v)| {
             targets.iter().any(|t| match t {
                 Target::Issue(dir, key) => {
@@ -344,7 +346,7 @@ fn remove(fm: &mut Frontmatter, targets: &[Target]) -> bool {
             })
         })
     });
-    fm.links.len() != before
+    frontmatter.links.len() != before
 }
 
 #[cfg(test)]

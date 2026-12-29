@@ -9,7 +9,7 @@
 //! who you are, and which project you want.
 
 use crate::api::{AuthKind, Deployment, TlsOptions};
-use crate::auth::CredStore;
+use crate::auth::CredentialStore;
 use crate::cli::cmd::prompt::{question_line, Ui};
 use crate::cli::context::Context;
 use crate::cli::GlobalArgs;
@@ -190,7 +190,7 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     ui.detail(ctx.workspace.root().display().to_string());
 
     let wanted_store = match ctx.resolver.resolve_quiet("creds.storage")? {
-        Some(v) => Some(CredStore::parse(&v)?),
+        Some(v) => Some(CredentialStore::parse(&v)?),
         None => None,
     };
 
@@ -584,7 +584,7 @@ struct Connected {
 fn connect(
     ctx: &mut Context,
     ui: &Ui,
-    store: Option<CredStore>,
+    store: Option<CredentialStore>,
     reuse_stored: bool,
 ) -> Result<Connected> {
     let mut tls = crate::cli::context::tls_options(&mut ctx.resolver)?;

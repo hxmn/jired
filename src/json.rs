@@ -266,20 +266,20 @@ pub fn json_mode() -> bool {
 
 /// Keep a warning for the result document, as [`Out::warn`] does in `--json`
 /// mode; for code that has a warning and no `Out` to give it to.
-pub fn park(msg: impl Into<String>) {
+pub fn park(message: impl Into<String>) {
     if let Ok(mut parked) = PARKED_WARNINGS.lock() {
-        parked.push(msg.into());
+        parked.push(message.into());
     }
 }
 
 /// A warning from code with no [`Out`]: parked in `--json` mode, printed on
 /// stderr otherwise. A bare `eprintln!` broke the promise that stderr holds
 /// only the structured error.
-pub fn warn(msg: impl AsRef<str>) {
+pub fn warn(message: impl AsRef<str>) {
     if json_mode() {
-        park(msg.as_ref());
+        park(message.as_ref());
     } else {
-        eprintln!("{} {}", style::err(YELLOW, "warning:"), msg.as_ref());
+        eprintln!("{} {}", style::err(YELLOW, "warning:"), message.as_ref());
     }
 }
 
@@ -352,12 +352,12 @@ impl Out {
     /// document, and prose on stderr would sit alongside the structured error
     /// and make *that* stream unparseable too. Everything narration conveys is
     /// already in the JSON.
-    pub fn say(self, msg: impl AsRef<str>) {
+    pub fn say(self, message: impl AsRef<str>) {
         if self.quiet || self.json || stdout_is_closed() {
             return;
         }
         let mut stdout = std::io::stdout().lock();
-        note_write(writeln!(stdout, "{}", msg.as_ref()));
+        note_write(writeln!(stdout, "{}", message.as_ref()));
     }
 
     /// Warning about something the user should act on.
@@ -367,23 +367,23 @@ impl Out {
     /// under `--silent` too: silence is about the streams a person reads, and
     /// dropping a warning out of the document a machine reads would be losing
     /// it rather than quieting it.
-    pub fn warn(self, msg: impl AsRef<str>) {
-        let msg = msg.as_ref();
+    pub fn warn(self, message: impl AsRef<str>) {
+        let message = message.as_ref();
         if self.json {
             if let Ok(mut parked) = PARKED_WARNINGS.lock() {
-                parked.push(msg.to_string());
+                parked.push(message.to_string());
             }
             return;
         }
         if self.silent {
             return;
         }
-        eprintln!("{} {msg}", style::err(YELLOW, "warning:"));
+        eprintln!("{} {message}", style::err(YELLOW, "warning:"));
     }
 
     /// A suggested next command, in git's trailer style.
-    pub fn hint(self, msg: impl AsRef<str>) {
-        self.say(style::out(DIM, format!("  ({})", msg.as_ref())));
+    pub fn hint(self, message: impl AsRef<str>) {
+        self.say(style::out(DIM, format!("  ({})", message.as_ref())));
     }
 
     pub fn report_error(self, err: &JiredError) {

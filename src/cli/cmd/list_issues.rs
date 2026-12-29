@@ -332,7 +332,7 @@ pub(crate) fn status_categories(
 /// somebody looking for `[ALL]` means; the rest match whole values, because a
 /// status half-named is a different status. A repeated `--status` is the one
 /// disjunction: an issue is in one status, so several can only mean "any of".
-fn matches(fm: &Frontmatter, args: &ListArgs, category: Option<&str>) -> bool {
+fn matches(frontmatter: &Frontmatter, args: &ListArgs, category: Option<&str>) -> bool {
     let contains = |haystack: &str, needle: &str| {
         haystack
             .to_lowercase()
@@ -341,19 +341,19 @@ fn matches(fm: &Frontmatter, args: &ListArgs, category: Option<&str>) -> bool {
     let same = |value: &str, wanted: &str| value.trim().eq_ignore_ascii_case(wanted.trim());
 
     if let Some(text) = &args.summary_contains {
-        if !contains(&fm.summary, text) {
+        if !contains(&frontmatter.summary, text) {
             return false;
         }
     }
     if let Some(label) = &args.label {
-        if !fm.labels.iter().any(|l| same(l, label)) {
+        if !frontmatter.labels.iter().any(|l| same(l, label)) {
             return false;
         }
     }
-    if !args.status.is_empty() && !args.status.iter().any(|s| same(&fm.status, s)) {
+    if !args.status.is_empty() && !args.status.iter().any(|s| same(&frontmatter.status, s)) {
         return false;
     }
-    if args.not_status.iter().any(|s| same(&fm.status, s)) {
+    if args.not_status.iter().any(|s| same(&frontmatter.status, s)) {
         return false;
     }
     if let Some(wanted) = &args.category {
@@ -362,12 +362,12 @@ fn matches(fm: &Frontmatter, args: &ListArgs, category: Option<&str>) -> bool {
         }
     }
     if let Some(issue_type) = &args.issue_type {
-        if !same(&fm.issue_type, issue_type) {
+        if !same(&frontmatter.issue_type, issue_type) {
             return false;
         }
     }
     if let Some(sprint) = &args.sprint {
-        match fm.sprint.last() {
+        match frontmatter.sprint.last() {
             Some(current) => {
                 if !same(current, sprint) {
                     return false;
@@ -377,7 +377,7 @@ fn matches(fm: &Frontmatter, args: &ListArgs, category: Option<&str>) -> bool {
         }
     }
     if let Some(user) = &args.assignee {
-        match &fm.assignee {
+        match &frontmatter.assignee {
             Some(mention) => {
                 if !contains(mention, user) {
                     return false;

@@ -331,31 +331,35 @@ fn new_key(engine: &Engine) -> Result<String> {
 /// it is about. What is left is the shape a team gives issues of this sort, and
 /// copying that by hand — read the model, read off six fields, type them back —
 /// is the whole of what "create a task like TSK-259" used to mean.
-fn copy_from(fm: &mut Frontmatter, model: &Frontmatter) {
-    fm.issue_type.clone_from(&model.issue_type);
-    fm.priority.clone_from(&model.priority);
-    fm.labels.clone_from(&model.labels);
-    fm.assignee.clone_from(&model.assignee);
-    fm.components.clone_from(&model.components);
-    fm.custom = model.custom.clone();
+fn copy_from(frontmatter: &mut Frontmatter, model: &Frontmatter) {
+    frontmatter.issue_type.clone_from(&model.issue_type);
+    frontmatter.priority.clone_from(&model.priority);
+    frontmatter.labels.clone_from(&model.labels);
+    frontmatter.assignee.clone_from(&model.assignee);
+    frontmatter.components.clone_from(&model.components);
+    frontmatter.custom = model.custom.clone();
 }
 
 /// Write the flags that name a field, and then whatever `--set` names.
 ///
 /// `--set` is applied last so it can override a flag as well as a template,
 /// which is what makes one template plus overrides a way to stamp out issues.
-fn apply_flags(fm: &mut Frontmatter, args: &CreateArgs, sprint: Option<&str>) -> Result<()> {
+fn apply_flags(
+    frontmatter: &mut Frontmatter,
+    args: &CreateArgs,
+    sprint: Option<&str>,
+) -> Result<()> {
     for (field, value) in [
         ("assignee", args.assignee.clone()),
         ("sprint", sprint.map(str::to_string)),
         ("epic", args.epic.clone()),
     ] {
         if let Some(v) = value {
-            fm.set_field(field, &v)?;
+            frontmatter.set_field(field, &v)?;
         }
     }
     if !args.components.is_empty() {
-        fm.set_field("components", &args.components.join(","))?;
+        frontmatter.set_field("components", &args.components.join(","))?;
     }
 
     for pair in &args.set {
@@ -363,7 +367,7 @@ fn apply_flags(fm: &mut Frontmatter, args: &CreateArgs, sprint: Option<&str>) ->
             JiredError::usage(format!("`{pair}` is not `field=value`"))
                 .with_hint("`--set story_points=5`, `--set customfield_10456=Platform`")
         })?;
-        fm.set_field(field.trim(), value)?;
+        frontmatter.set_field(field.trim(), value)?;
     }
     Ok(())
 }

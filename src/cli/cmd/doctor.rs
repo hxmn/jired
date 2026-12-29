@@ -266,7 +266,7 @@ struct Survey {
     /// The stored account's server, without a trailing slash.
     base_url: Option<String>,
     identity: Option<String>,
-    secret: Option<crate::auth::CredStore>,
+    secret: Option<crate::auth::CredentialStore>,
     /// `None` when the workspace could not be read: its own doctor has
     /// already said why, and the checks below leave it out.
     clean: Option<bool>,
@@ -441,16 +441,16 @@ fn across_outstanding(surveys: &[Survey]) -> Check {
 /// Whether the instance commands here can borrow a credential, and which
 /// workspaces keep theirs to themselves.
 fn across_lending(surveys: &[Survey]) -> Check {
-    use crate::auth::CredStore;
+    use crate::auth::CredentialStore;
     const NAME: &str = "lending";
     let kept: Vec<String> = surveys
         .iter()
-        .filter(|s| s.secret == Some(CredStore::LocalDb))
+        .filter(|s| s.secret == Some(CredentialStore::LocalDb))
         .map(|s| s.name.clone())
         .collect();
     let lends = surveys
         .iter()
-        .any(|s| s.secret.is_some_and(|c| c != CredStore::LocalDb));
+        .any(|s| s.secret.is_some_and(|c| c != CredentialStore::LocalDb));
     let said = match kept.as_slice() {
         [] => None,
         [one] => Some(format!(
@@ -725,9 +725,9 @@ fn describe_layout(missing: &[&str], loose: bool) -> String {
 }
 
 #[cfg(unix)]
-fn insecure_mode(ws: &crate::workspace::Workspace) -> bool {
+fn insecure_mode(workspace: &crate::workspace::Workspace) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    let path = ws.session_db_path();
+    let path = workspace.session_db_path();
     match std::fs::metadata(&path) {
         Ok(meta) => meta.permissions().mode() & 0o077 != 0,
         Err(_) => false,
@@ -735,7 +735,7 @@ fn insecure_mode(ws: &crate::workspace::Workspace) -> bool {
 }
 
 #[cfg(not(unix))]
-fn insecure_mode(_ws: &crate::workspace::Workspace) -> bool {
+fn insecure_mode(_workspace: &crate::workspace::Workspace) -> bool {
     false
 }
 
@@ -832,7 +832,7 @@ fn check_credentials(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
 
     let here = account.secret_location();
     let wanted = match ctx.resolver.resolve_quiet("creds.storage")? {
-        Some(v) => crate::auth::CredStore::parse(&v)?,
+        Some(v) => crate::auth::CredentialStore::parse(&v)?,
         None => here,
     };
     if wanted == here {

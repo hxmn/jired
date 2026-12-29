@@ -2,7 +2,7 @@
 //!
 //! Two independent questions, kept apart on purpose:
 //!
-//! **Where** the credential lives — [`CredStore`], chosen with `creds.storage`:
+//! **Where** the credential lives — [`CredentialStore`], chosen with `creds.storage`:
 //! the OS keychain, `.jired/session.db` in this workspace, or
 //! `~/.config/jired/credentials.toml` shared by every workspace on this machine.
 //! Unset means "keychain if this machine has one, otherwise the workspace".
@@ -32,7 +32,7 @@ fn keyring_disabled() -> bool {
 /// Where a credential is kept — the `creds.storage` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum CredStore {
+pub enum CredentialStore {
     /// The operating system's keychain; `session.db` holds only a reference.
     Keychain,
     /// `.jired/session.db`, so the credential belongs to this workspace alone.
@@ -41,21 +41,21 @@ pub enum CredStore {
     UserConfig,
 }
 
-impl CredStore {
+impl CredentialStore {
     pub fn as_str(self) -> &'static str {
         match self {
-            CredStore::Keychain => "keychain",
-            CredStore::LocalDb => "local_db",
-            CredStore::UserConfig => "user_config",
+            CredentialStore::Keychain => "keychain",
+            CredentialStore::LocalDb => "local_db",
+            CredentialStore::UserConfig => "user_config",
         }
     }
 
     /// Where this puts the secret, in words a person can act on.
     pub fn describe(self) -> &'static str {
         match self {
-            CredStore::Keychain => "the OS keychain",
-            CredStore::LocalDb => ".jired/session.db in this workspace",
-            CredStore::UserConfig => "credentials.toml in your user config directory",
+            CredentialStore::Keychain => "the OS keychain",
+            CredentialStore::LocalDb => ".jired/session.db in this workspace",
+            CredentialStore::UserConfig => "credentials.toml in your user config directory",
         }
     }
 
@@ -66,10 +66,12 @@ impl CredStore {
             .replace(['-', ' '], "_")
             .as_str()
         {
-            "keychain" | "keyring" | "os" | "os_keychain" => Ok(CredStore::Keychain),
-            "local_db" | "localdb" | "local" | "workspace" | "session_db" => Ok(CredStore::LocalDb),
+            "keychain" | "keyring" | "os" | "os_keychain" => Ok(CredentialStore::Keychain),
+            "local_db" | "localdb" | "local" | "workspace" | "session_db" => {
+                Ok(CredentialStore::LocalDb)
+            }
             "user_config" | "userconfig" | "user" | "global" | "config" => {
-                Ok(CredStore::UserConfig)
+                Ok(CredentialStore::UserConfig)
             }
             other => Err(JiredError::usage(format!(
                 "unknown creds.storage `{other}` (expected keychain, local_db, or user_config)"
@@ -99,13 +101,13 @@ impl SecretStorage {
 
 /// What `session.db` persists for a credential. Never contains a live secret
 /// unless storage is [`SecretStorage::Plaintext`] and the store is
-/// [`CredStore::LocalDb`].
+/// [`CredentialStore::LocalDb`].
 #[derive(Clone)]
 pub struct StoredSecret {
-    pub store: CredStore,
+    pub store: CredentialStore,
     /// Entry name in the keychain or the user credential file.
     pub reference: Option<String>,
-    /// The sealed bytes themselves — only for [`CredStore::LocalDb`].
+    /// The sealed bytes themselves — only for [`CredentialStore::LocalDb`].
     pub blob: Option<Vec<u8>>,
     /// Encryption parameters; absent means the bytes are the raw token.
     pub kdf: Option<String>,
@@ -130,7 +132,7 @@ impl std::fmt::Debug for StoredSecret {
 impl Default for StoredSecret {
     fn default() -> Self {
         Self {
-            store: CredStore::LocalDb,
+            store: CredentialStore::LocalDb,
             reference: None,
             blob: None,
             kdf: None,
@@ -141,13 +143,13 @@ impl Default for StoredSecret {
 impl StoredSecret {
     pub fn storage(&self) -> SecretStorage {
         match self.store {
-            CredStore::Keychain => SecretStorage::Keyring,
+            CredentialStore::Keychain => SecretStorage::Keyring,
             _ if self.kdf.is_some() => SecretStorage::EncryptedBlob,
             _ => SecretStorage::Plaintext,
         }
     }
 
-    pub fn location(&self) -> CredStore {
+    pub fn location(&self) -> CredentialStore {
         self.store
     }
 
@@ -160,9 +162,9 @@ impl StoredSecret {
         kdf: Option<String>,
     ) -> Result<Self> {
         let store = match store {
-            Some(s) => CredStore::parse(s)?,
-            None if reference.is_some() => CredStore::Keychain,
-            None => CredStore::LocalDb,
+            Some(s) => CredentialStore::parse(s)?,
+            None if reference.is_some() => CredentialStore::Keychain,
+            None => CredentialStore::LocalDb,
         };
         Ok(Self {
             store,
@@ -193,25 +195,25 @@ pub fn store(
     entry_user: &str,
     token: &SecretString,
     allow_plaintext: bool,
-    want: Option<CredStore>,
+    want: Option<CredentialStore>,
 ) -> Result<StoredSecret> {
     match want {
-        Some(CredStore::Keychain) => keychain(entry_user, token),
-        Some(CredStore::LocalDb) => {
-            let (blob, kdf) = seal(token, allow_plaintext, CredStore::LocalDb)?;
+        Some(CredentialStore::Keychain) => keychain(entry_user, token),
+        Some(CredentialStore::LocalDb) => {
+            let (blob, kdf) = seal(token, allow_plaintext, CredentialStore::LocalDb)?;
             Ok(StoredSecret {
-                store: CredStore::LocalDb,
+                store: CredentialStore::LocalDb,
                 reference: None,
                 blob: Some(blob),
                 kdf,
             })
         }
-        Some(CredStore::UserConfig) => {
-            let (blob, kdf) = seal(token, allow_plaintext, CredStore::UserConfig)?;
+        Some(CredentialStore::UserConfig) => {
+            let (blob, kdf) = seal(token, allow_plaintext, CredentialStore::UserConfig)?;
             let path = user_store::save(entry_user, &blob, kdf.as_deref())?;
             tracing::debug!("stored credential in {}", path.display());
             Ok(StoredSecret {
-                store: CredStore::UserConfig,
+                store: CredentialStore::UserConfig,
                 reference: Some(entry_user.to_string()),
                 blob: None,
                 kdf,
@@ -221,7 +223,12 @@ pub fn store(
             Ok(stored) => Ok(stored),
             Err(e) => {
                 tracing::debug!("keychain unavailable: {:#}", e);
-                store(entry_user, token, allow_plaintext, Some(CredStore::LocalDb))
+                store(
+                    entry_user,
+                    token,
+                    allow_plaintext,
+                    Some(CredentialStore::LocalDb),
+                )
             }
         },
     }
@@ -238,7 +245,7 @@ fn keychain(entry_user: &str, token: &SecretString) -> Result<StoredSecret> {
         Ok(()) => {
             tracing::debug!("stored credential in the OS keychain");
             Ok(StoredSecret {
-                store: CredStore::Keychain,
+                store: CredentialStore::Keychain,
                 reference: Some(entry_user.to_string()),
                 blob: None,
                 kdf: None,
@@ -257,7 +264,7 @@ fn keychain(entry_user: &str, token: &SecretString) -> Result<StoredSecret> {
 fn seal(
     token: &SecretString,
     allow_plaintext: bool,
-    into: CredStore,
+    into: CredentialStore,
 ) -> Result<(Vec<u8>, Option<String>)> {
     match std::env::var(SECRET_KEY_ENV) {
         Ok(key) if !key.is_empty() => {
@@ -293,12 +300,12 @@ fn seal(
 /// and identity does not need to be told the token again. `LocalDb` is
 /// deliberately absent: it belongs to one workspace, and the account in *this*
 /// workspace is read from `session.db` long before this is reached.
-pub fn existing(entry_user: &str, want: Option<CredStore>) -> Option<SecretString> {
-    let candidates: &[CredStore] = match want {
-        Some(CredStore::Keychain) => &[CredStore::Keychain],
-        Some(CredStore::UserConfig) => &[CredStore::UserConfig],
-        Some(CredStore::LocalDb) => &[],
-        None => &[CredStore::Keychain, CredStore::UserConfig],
+pub fn existing(entry_user: &str, want: Option<CredentialStore>) -> Option<SecretString> {
+    let candidates: &[CredentialStore] = match want {
+        Some(CredentialStore::Keychain) => &[CredentialStore::Keychain],
+        Some(CredentialStore::UserConfig) => &[CredentialStore::UserConfig],
+        Some(CredentialStore::LocalDb) => &[],
+        None => &[CredentialStore::Keychain, CredentialStore::UserConfig],
     };
     for store in candidates {
         let stored = StoredSecret {
@@ -308,7 +315,7 @@ pub fn existing(entry_user: &str, want: Option<CredStore>) -> Option<SecretStrin
             kdf: None,
         };
         // An entry we cannot decrypt would be reused, then fail at first request (ADR-0061).
-        if *store == CredStore::UserConfig
+        if *store == CredentialStore::UserConfig
             && matches!(user_store::load(entry_user), Ok(None) | Err(_))
         {
             continue;
@@ -322,7 +329,7 @@ pub fn existing(entry_user: &str, want: Option<CredStore>) -> Option<SecretStrin
 
 /// Recover a token previously persisted with [`store`].
 pub fn load(stored: &StoredSecret) -> Result<SecretString> {
-    if stored.store == CredStore::Keychain {
+    if stored.store == CredentialStore::Keychain {
         let reference = stored
             .reference
             .as_ref()
@@ -336,7 +343,7 @@ pub fn load(stored: &StoredSecret) -> Result<SecretString> {
     }
 
     let from_file = match (stored.store, &stored.reference) {
-        (CredStore::UserConfig, Some(name)) => user_store::load(name)?.ok_or_else(|| {
+        (CredentialStore::UserConfig, Some(name)) => user_store::load(name)?.ok_or_else(|| {
             JiredError::auth(format!(
                 "no credential for {name} in the user credential file"
             ))
@@ -379,13 +386,13 @@ pub fn delete(stored: &StoredSecret) {
         return;
     };
     match stored.store {
-        CredStore::Keychain => {
+        CredentialStore::Keychain => {
             if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, reference) {
                 let _ = entry.delete_credential();
             }
         }
-        CredStore::UserConfig => user_store::remove(reference),
-        CredStore::LocalDb => {}
+        CredentialStore::UserConfig => user_store::remove(reference),
+        CredentialStore::LocalDb => {}
     }
 }
 
@@ -416,13 +423,13 @@ mod tests {
     #[test]
     fn storage_kind_is_derived_from_where_it_went_and_how_it_was_sealed() {
         let keychain = StoredSecret {
-            store: CredStore::Keychain,
+            store: CredentialStore::Keychain,
             reference: Some("x".into()),
             ..Default::default()
         };
         assert_eq!(keychain.storage(), SecretStorage::Keyring);
 
-        for store in [CredStore::LocalDb, CredStore::UserConfig] {
+        for store in [CredentialStore::LocalDb, CredentialStore::UserConfig] {
             assert_eq!(
                 StoredSecret {
                     store,
@@ -452,41 +459,41 @@ mod tests {
     fn a_row_without_a_recorded_location_is_read_the_way_it_was_written() {
         let legacy_keychain =
             StoredSecret::from_row(None, Some("host:me".into()), None, None).unwrap();
-        assert_eq!(legacy_keychain.location(), CredStore::Keychain);
+        assert_eq!(legacy_keychain.location(), CredentialStore::Keychain);
 
         let legacy_blob =
             StoredSecret::from_row(None, None, Some(vec![1]), Some("{}".into())).unwrap();
-        assert_eq!(legacy_blob.location(), CredStore::LocalDb);
+        assert_eq!(legacy_blob.location(), CredentialStore::LocalDb);
 
         let recorded =
             StoredSecret::from_row(Some("user_config"), Some("host:me".into()), None, None)
                 .unwrap();
-        assert_eq!(recorded.location(), CredStore::UserConfig);
+        assert_eq!(recorded.location(), CredentialStore::UserConfig);
     }
 
     #[test]
     fn storage_names_round_trip_through_their_spellings() {
         for (input, expected) in [
-            ("keychain", CredStore::Keychain),
-            ("keyring", CredStore::Keychain),
-            ("local_db", CredStore::LocalDb),
-            ("local-db", CredStore::LocalDb),
-            ("workspace", CredStore::LocalDb),
-            ("user_config", CredStore::UserConfig),
-            ("USER-CONFIG", CredStore::UserConfig),
+            ("keychain", CredentialStore::Keychain),
+            ("keyring", CredentialStore::Keychain),
+            ("local_db", CredentialStore::LocalDb),
+            ("local-db", CredentialStore::LocalDb),
+            ("workspace", CredentialStore::LocalDb),
+            ("user_config", CredentialStore::UserConfig),
+            ("USER-CONFIG", CredentialStore::UserConfig),
         ] {
-            assert_eq!(CredStore::parse(input).unwrap(), expected, "{input}");
+            assert_eq!(CredentialStore::parse(input).unwrap(), expected, "{input}");
         }
         for store in [
-            CredStore::Keychain,
-            CredStore::LocalDb,
-            CredStore::UserConfig,
+            CredentialStore::Keychain,
+            CredentialStore::LocalDb,
+            CredentialStore::UserConfig,
         ] {
-            assert_eq!(CredStore::parse(store.as_str()).unwrap(), store);
+            assert_eq!(CredentialStore::parse(store.as_str()).unwrap(), store);
             assert_ne!(store.describe(), "");
         }
         assert_eq!(
-            CredStore::parse("mailbox")
+            CredentialStore::parse("mailbox")
                 .unwrap_err()
                 .exit_code()
                 .as_i32(),
@@ -497,7 +504,7 @@ mod tests {
     #[test]
     fn plaintext_blob_round_trips() {
         let stored = StoredSecret {
-            store: CredStore::LocalDb,
+            store: CredentialStore::LocalDb,
             blob: Some(b"token-value".to_vec()),
             ..Default::default()
         };

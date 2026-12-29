@@ -286,7 +286,7 @@ mod tests {
         assert_eq!(page.total, 1);
     }
 
-    fn dc_group(name: &str) -> GroupRef {
+    fn data_center_group(name: &str) -> GroupRef {
         GroupRef {
             name: name.into(),
             id: None,
@@ -366,8 +366,8 @@ mod tests {
         );
         assert_eq!(call.body, json!({"name": "release-team"}));
 
-        let qa = dc_group("qa");
-        let ops = dc_group("dc-ops");
+        let qa = data_center_group("qa");
+        let ops = data_center_group("dc-ops");
         assert_eq!(
             remove_group(Deployment::DataCenter, &qa, Some(&ops)).path,
             "/rest/api/2/group?groupname=qa&swapGroup=dc-ops"
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn membership_calls_name_the_group_and_the_user() {
-        let add = add_member(Deployment::DataCenter, &dc_group("dc-ops"), "omar");
+        let add = add_member(Deployment::DataCenter, &data_center_group("dc-ops"), "omar");
         assert_eq!(
             (add.method, add.path.as_str()),
             ("POST", "/rest/api/2/group/user?groupname=dc-ops")
@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(cadd.path, "/rest/api/3/group/user?groupId=g-ops");
         assert_eq!(cadd.body, json!({"accountId": "5b2c41omar"}));
 
-        let rm = remove_member(Deployment::DataCenter, &dc_group("dc-ops"), "jane");
+        let rm = remove_member(Deployment::DataCenter, &data_center_group("dc-ops"), "jane");
         assert_eq!(
             (rm.method, rm.path.as_str()),
             (
@@ -423,7 +423,12 @@ mod tests {
     #[test]
     fn a_group_name_with_a_space_is_escaped() {
         assert_eq!(
-            add_member(Deployment::DataCenter, &dc_group("release team"), "jane").path,
+            add_member(
+                Deployment::DataCenter,
+                &data_center_group("release team"),
+                "jane"
+            )
+            .path,
             "/rest/api/2/group/user?groupname=release%20team"
         );
     }

@@ -164,7 +164,7 @@ impl TextInput {
     }
 
     pub fn backspace(&mut self) {
-        if let Some(prev) = self.prev_boundary() {
+        if let Some(prev) = self.previous_boundary() {
             self.value.replace_range(prev..self.cursor, "");
             self.cursor = prev;
         }
@@ -177,7 +177,7 @@ impl TextInput {
     }
 
     pub fn move_left(&mut self) {
-        if let Some(prev) = self.prev_boundary() {
+        if let Some(prev) = self.previous_boundary() {
             self.cursor = prev;
         }
     }
@@ -260,7 +260,7 @@ impl TextInput {
         r.end
     }
 
-    fn prev_boundary(&self) -> Option<usize> {
+    fn previous_boundary(&self) -> Option<usize> {
         self.value[..self.cursor]
             .grapheme_indices(true)
             .next_back()

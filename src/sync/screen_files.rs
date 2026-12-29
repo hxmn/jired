@@ -84,10 +84,10 @@ fn key_of(tab: &crate::doc::screens::TabDoc) -> TabRef {
 
 /// The longest run of `want`'s fields that `cur` already holds in the same
 /// order: they stay where they are, and every other field is moved.
-fn kept(cur: &[String], want: &[String]) -> Vec<bool> {
+fn kept(current: &[String], want: &[String]) -> Vec<bool> {
     let pos: Vec<Option<usize>> = want
         .iter()
-        .map(|f| cur.iter().position(|c| c == f))
+        .map(|f| current.iter().position(|c| c == f))
         .collect();
     let n = want.len();
     let mut len = vec![0usize; n];
@@ -1354,9 +1354,9 @@ mod tests {
             .count()
     }
 
-    fn checked(cur: &model::Screen, want: &ScreenDoc) -> Vec<ScreenOp> {
-        let ops = plan(cur, want);
-        assert!(same(&apply(cur, &ops), want), "{ops:?}");
+    fn checked(current: &model::Screen, want: &ScreenDoc) -> Vec<ScreenOp> {
+        let ops = plan(current, want);
+        assert!(same(&apply(current, &ops), want), "{ops:?}");
         ops
     }
 

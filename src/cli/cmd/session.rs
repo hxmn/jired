@@ -12,7 +12,7 @@
 
 use crate::api::filter::Call;
 use crate::api::JiraApi;
-use crate::auth::CredStore;
+use crate::auth::CredentialStore;
 use crate::cli::context::Context;
 use crate::cli::GlobalArgs;
 use crate::error::{JiredError, Result};
@@ -177,7 +177,7 @@ fn lender(root: &Path, named: bool) -> Result<Account> {
 
     let (kept, lendable): (Vec<_>, Vec<_>) = found
         .into_iter()
-        .partition(|(_, a)| a.secret_location() == CredStore::LocalDb);
+        .partition(|(_, a)| a.secret_location() == CredentialStore::LocalDb);
     if let Some((name, account)) = lendable.into_iter().next() {
         tracing::info!("using the account of {name} for {}", account.base_url);
         Ok(account)

@@ -18,7 +18,7 @@ impl Context {
     }
 
     /// Context for `init` and `doctor`, which may override the connection.
-    pub fn open_with(g: &GlobalArgs, conn: &ConnectionArgs, out: Out) -> Result<Self> {
+    pub fn open_with(g: &GlobalArgs, connection: &ConnectionArgs, out: Out) -> Result<Self> {
         let workspace = match &g.dir {
             // Opening the stores would create `.jired/` inside a mistyped path (ADR-0064).
             Some(dir) => {
@@ -35,29 +35,33 @@ impl Context {
             }
             None => Workspace::discover(&std::env::current_dir()?)?,
         };
-        Self::build(g, conn, out, workspace, false)
+        Self::build(g, connection, out, workspace, false)
     }
 
     /// [`Context::open_with`] for `doctor`, which has to run on a workspace
     /// whose config does not parse: that is one of the things it is for.
-    pub fn open_with_lenient(g: &GlobalArgs, conn: &ConnectionArgs, out: Out) -> Result<Self> {
+    pub fn open_with_lenient(
+        g: &GlobalArgs,
+        connection: &ConnectionArgs,
+        out: Out,
+    ) -> Result<Self> {
         let workspace = match &g.dir {
             Some(dir) => Workspace::at(dir),
             None => Workspace::discover(&std::env::current_dir()?)?,
         };
-        Self::build(g, conn, out, workspace, true)
+        Self::build(g, connection, out, workspace, true)
     }
 
     pub fn open_uninitialized_with(
         g: &GlobalArgs,
-        conn: &ConnectionArgs,
+        connection: &ConnectionArgs,
         out: Out,
     ) -> Result<Self> {
         let root = match &g.dir {
             Some(dir) => dir.clone(),
             None => std::env::current_dir()?,
         };
-        Self::build(g, conn, out, Workspace::at(root), false)
+        Self::build(g, connection, out, Workspace::at(root), false)
     }
 
     /// Context for an instance command run outside any workspace, at `root`:
@@ -99,7 +103,7 @@ impl Context {
 
     fn build(
         g: &GlobalArgs,
-        conn: &ConnectionArgs,
+        connection: &ConnectionArgs,
         out: Out,
         workspace: Workspace,
         lenient: bool,
@@ -143,14 +147,14 @@ impl Context {
         let interactive = !no_input && is_interactive();
 
         let mut resolver = Resolver::builder()
-            .flag("server.url", conn.url.clone())
+            .flag("server.url", connection.url.clone())
             .flag(
                 "server.deployment",
-                conn.deployment.map(|d| d.as_str().to_string()),
+                connection.deployment.map(|d| d.as_str().to_string()),
             )
-            .flag("auth.email", conn.email.clone())
-            .flag("auth.kind", conn.auth.map(|a| a.as_str().to_string()))
-            .flag("auth.token", conn.token.clone())
+            .flag("auth.email", connection.email.clone())
+            .flag("auth.kind", connection.auth.map(|a| a.as_str().to_string()))
+            .flag("auth.token", connection.token.clone())
             .flag("workspace.project", g.project.clone())
             .flag(
                 "tls.ca_cert",

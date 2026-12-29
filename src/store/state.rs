@@ -256,14 +256,17 @@ pub struct ConflictRow {
     pub id: i64,
     pub issue_key: String,
     pub field: String,
-    pub base_val: Option<String>,
-    pub ours_val: Option<String>,
-    pub theirs_val: Option<String>,
+    #[serde(rename = "base_val")]
+    pub base: Option<String>,
+    #[serde(rename = "ours_val")]
+    pub ours: Option<String>,
+    #[serde(rename = "theirs_val")]
+    pub theirs: Option<String>,
     pub resolved: Option<String>,
 }
 
 pub struct StateStore {
-    conn: Connection,
+    connection: Connection,
 }
 
 /// A unit of work on `state.db` that nests: a savepoint, released by
@@ -272,19 +275,22 @@ pub struct StateStore {
 /// and a fetch was some three commits an issue; savepoints let a caller hold
 /// one around many such writes (see [`StateStore::write`]).
 pub struct Scope<'a> {
-    conn: &'a Connection,
+    connection: &'a Connection,
     done: bool,
 }
 
 impl<'a> Scope<'a> {
-    fn open(conn: &'a Connection) -> Result<Self> {
-        conn.execute_batch("SAVEPOINT jired")?;
-        Ok(Self { conn, done: false })
+    fn open(connection: &'a Connection) -> Result<Self> {
+        connection.execute_batch("SAVEPOINT jired")?;
+        Ok(Self {
+            connection,
+            done: false,
+        })
     }
 
     pub fn commit(mut self) -> Result<()> {
         self.done = true;
-        self.conn.execute_batch("RELEASE jired")?;
+        self.connection.execute_batch("RELEASE jired")?;
         Ok(())
     }
 }
@@ -292,14 +298,16 @@ impl<'a> Scope<'a> {
 impl std::ops::Deref for Scope<'_> {
     type Target = Connection;
     fn deref(&self) -> &Connection {
-        self.conn
+        self.connection
     }
 }
 
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
         if !self.done {
-            let _ = self.conn.execute_batch("ROLLBACK TO jired; RELEASE jired");
+            let _ = self
+                .connection
+                .execute_batch("ROLLBACK TO jired; RELEASE jired");
         }
     }
 }
@@ -342,21 +350,21 @@ const PER_ISSUE_TABLES: &[&str] = &[
 const PER_ISSUE_META: &[&str] = &["changelog_synced:", "new_issue_project:"];
 
 impl StateStore {
-    pub fn open(ws: &Workspace) -> Result<Self> {
-        let conn = open_db(&ws.state_db_path())?;
-        migrate(&conn, "state.db", MIGRATIONS)?;
-        Ok(Self { conn })
+    pub fn open(workspace: &Workspace) -> Result<Self> {
+        let connection = open_db(&workspace.state_db_path())?;
+        migrate(&connection, "state.db", MIGRATIONS)?;
+        Ok(Self { connection })
     }
 
     #[cfg(test)]
     pub fn in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
-        migrate(&conn, "state.db", MIGRATIONS)?;
-        Ok(Self { conn })
+        let connection = Connection::open_in_memory()?;
+        migrate(&connection, "state.db", MIGRATIONS)?;
+        Ok(Self { connection })
     }
 
     fn scope(&self) -> Result<Scope<'_>> {
-        Scope::open(&self.conn)
+        Scope::open(&self.connection)
     }
 
     /// Run `f` as one unit of work: everything it writes lands together, or
@@ -371,7 +379,7 @@ impl StateStore {
 
     pub fn read_meta(&self, key: &str) -> Result<Option<String>> {
         Ok(self
-            .conn
+            .connection
             .query_row("SELECT value FROM workspace WHERE key = ?1", [key], |r| {
                 r.get(0)
             })
@@ -379,7 +387,7 @@ impl StateStore {
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "INSERT INTO workspace (key, value) VALUES (?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![key, value],
@@ -400,14 +408,14 @@ impl StateStore {
         if let Some(at) = at {
             self.set_meta("fetch_resume_at", &crate::api::model::format_timestamp(at))
         } else {
-            self.conn
+            self.connection
                 .execute("DELETE FROM workspace WHERE key = 'fetch_resume_at'", [])?;
             Ok(())
         }
     }
 
     fn delete_meta(&self, key: &str) -> Result<()> {
-        self.conn
+        self.connection
             .execute("DELETE FROM workspace WHERE key = ?1", [key])?;
         Ok(())
     }
@@ -522,7 +530,7 @@ impl StateStore {
     /// likely to have moved since. `None` when nothing stored says.
     pub fn server_offset(&self) -> Result<Option<chrono::FixedOffset>> {
         let updated: Option<String> = self
-            .conn
+            .connection
             .query_row(
                 "SELECT json_extract(remote_raw, '$.fields.updated') FROM issue
                  WHERE remote_raw IS NOT NULL ORDER BY remote_updated DESC LIMIT 1",
@@ -541,7 +549,7 @@ impl StateStore {
     pub fn upsert_remote(&self, issue: &RemoteIssue) -> Result<bool> {
         let updated = crate::api::model::format_timestamp(&issue.updated);
         let previous: Option<(Option<String>, Option<String>)> = self
-            .conn
+            .connection
             .query_row(
                 "SELECT remote_updated, remote_raw FROM issue WHERE key = ?1",
                 [&issue.key],
@@ -554,7 +562,7 @@ impl StateStore {
             .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
             .and_then(|raw| exact_updated(&raw));
 
-        self.conn.execute(
+        self.connection.execute(
             "INSERT INTO issue (key, id, remote_raw, remote_updated, remote_fetched_at,
                                 parent_key, deleted_remote)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)
@@ -593,7 +601,7 @@ impl StateStore {
         md_hash: &str,
         file_path: &str,
     ) -> Result<()> {
-        let changed = self.conn.execute(
+        let changed = self.connection.execute(
             "UPDATE issue SET base_raw = remote_raw, base_updated = remote_updated,
                               base_desc = ?2, base_md_hash = ?3, file_path = ?4
              WHERE key = ?1",
@@ -606,7 +614,7 @@ impl StateStore {
             .with_detail("issue", key)
             .with_hint(crate::store::recovery_hint("state.db")));
         }
-        self.conn.execute(
+        self.connection.execute(
             "UPDATE comment SET base_body = remote_body, base_updated = remote_updated
              WHERE issue_key = ?1",
             [key],
@@ -632,7 +640,7 @@ impl StateStore {
     /// creates it rather than diffing it, and `rekey_issue` replaces the
     /// temporary key once the server assigns a real one.
     pub fn record_new_issue(&self, key: &str, project: &str, file_path: &str) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "INSERT INTO issue (key, id, file_path) VALUES (?1, '', ?2)
              ON CONFLICT(key) DO UPDATE SET file_path = excluded.file_path",
             params![key, file_path],
@@ -646,7 +654,7 @@ impl StateStore {
     /// row is new.
     pub fn adopt_new_issue(&self, key: &str, file_path: &str) -> Result<bool> {
         let known: Option<String> = self
-            .conn
+            .connection
             .query_row(
                 "SELECT key FROM issue WHERE key = ?1 OR file_path = ?2",
                 params![key, file_path],
@@ -656,7 +664,7 @@ impl StateStore {
         if known.is_some() {
             return Ok(false);
         }
-        self.conn.execute(
+        self.connection.execute(
             "INSERT INTO issue (key, id, file_path) VALUES (?1, '', ?2)",
             params![key, file_path],
         )?;
@@ -669,7 +677,7 @@ impl StateStore {
     }
 
     pub fn forget_new_issue_project(&self, key: &str) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "DELETE FROM workspace WHERE key = ?1",
             [format!("new_issue_project:{key}")],
         )?;
@@ -678,7 +686,7 @@ impl StateStore {
 
     pub fn issue(&self, key: &str) -> Result<Option<IssueRow>> {
         let mut stmt = self
-            .conn
+            .connection
             .prepare(&format!("SELECT {ISSUE_COLUMNS} FROM issue WHERE key = ?1"))?;
         let row = stmt
             .query_row([key], |r| Ok(issue_row_from(r)))
@@ -688,7 +696,7 @@ impl StateStore {
 
     pub fn issues(&self) -> Result<Vec<IssueRow>> {
         let mut stmt = self
-            .conn
+            .connection
             .prepare(&format!("SELECT {ISSUE_COLUMNS} FROM issue ORDER BY key"))?;
         let rows = stmt.query_map([], |r| Ok(issue_row_from(r)))?;
         rows.map(|r| r?).collect()
@@ -700,7 +708,7 @@ impl StateStore {
     /// the case for an issue named on the command line before the first fetch:
     /// a stamp is a convenience, and refusing one is no help to anybody.
     pub fn mark_viewed(&self, key: &str) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "UPDATE issue SET viewed_at = ?2 WHERE key = ?1",
             params![key, now_rfc3339()],
         )?;
@@ -713,7 +721,7 @@ impl StateStore {
     /// Without this, reformatting a clean file would make every later `pull`
     /// treat it as locally edited.
     pub fn set_base_md_hash(&self, key: &str, hash: &str) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "UPDATE issue SET base_md_hash = ?2 WHERE key = ?1 AND base_raw IS NOT NULL",
             params![key, hash],
         )?;
@@ -721,7 +729,7 @@ impl StateStore {
     }
 
     pub fn set_file_path(&self, key: &str, path: &str) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "UPDATE issue SET file_path = ?2 WHERE key = ?1",
             params![key, path],
         )?;
@@ -734,7 +742,7 @@ impl StateStore {
     /// What the list should say is [`crate::rules::subtasks::reconcile`]'s;
     /// this reads the snapshots it needs and writes back the ones it changed.
     pub fn reconcile_subtasks(&self) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT key, parent_key, remote_raw, remote_fetched_at FROM issue
              WHERE remote_raw IS NOT NULL AND deleted_remote = 0 ORDER BY key",
         )?;
@@ -758,7 +766,7 @@ impl StateStore {
         }
         let mut changed = Vec::new();
         for (key, raw) in crate::rules::subtasks::reconcile(&stored) {
-            self.conn.execute(
+            self.connection.execute(
                 "UPDATE issue SET remote_raw = ?2 WHERE key = ?1",
                 params![key, raw.to_string()],
             )?;
@@ -895,7 +903,7 @@ impl StateStore {
     }
 
     pub fn attachments(&self, issue_key: &str) -> Result<Vec<crate::api::RemoteAttachment>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT id, filename, size, mime, created, author, content_url
              FROM attachment WHERE issue_key = ?1 AND deleted_remote = 0
              ORDER BY filename, id",
@@ -920,7 +928,7 @@ impl StateStore {
     /// Attachments the server no longer lists whose content jired wrote into
     /// the folder, with the hash of what it wrote.
     pub fn attachment_tombstones(&self, issue_key: &str) -> Result<Vec<Tombstone>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT id, filename, sha256 FROM attachment
              WHERE issue_key = ?1 AND deleted_remote = 1 AND sha256 IS NOT NULL
              ORDER BY filename, id",
@@ -942,7 +950,7 @@ impl StateStore {
         &self,
         issue_key: &str,
     ) -> Result<std::collections::HashMap<String, String>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT id, sha256 FROM attachment
              WHERE issue_key = ?1 AND deleted_remote = 0 AND sha256 IS NOT NULL",
         )?;
@@ -952,7 +960,7 @@ impl StateStore {
 
     /// Drop a tombstone once the pull has dealt with its copy.
     pub fn forget_attachment(&self, issue_key: &str, id: &str) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "DELETE FROM attachment WHERE issue_key = ?1 AND id = ?2",
             params![issue_key, id],
         )?;
@@ -970,7 +978,7 @@ impl StateStore {
         size: u64,
         sha256: &str,
     ) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "INSERT INTO attachment (id, issue_key, filename, size, sha256, downloaded)
              VALUES (?1, ?2, ?3, ?4, ?5, 1)
              ON CONFLICT(issue_key, id) DO UPDATE SET
@@ -986,7 +994,7 @@ impl StateStore {
         id: &str,
         sha256: &str,
     ) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "UPDATE attachment SET downloaded = 1, sha256 = ?3 WHERE issue_key = ?1 AND id = ?2",
             params![issue_key, id, sha256],
         )?;
@@ -1015,7 +1023,7 @@ impl StateStore {
 
     pub fn boards(&self) -> Result<Vec<BoardRow>> {
         let mut stmt = self
-            .conn
+            .connection
             .prepare("SELECT id, name, type, columns_json FROM board ORDER BY name, id")?;
         let rows = stmt.query_map([], |r| {
             let columns: Option<String> = r.get(3)?;
@@ -1054,7 +1062,7 @@ impl StateStore {
 
     pub fn sprints(&self) -> Result<Vec<SprintRow>> {
         let mut stmt = self
-            .conn
+            .connection
             .prepare("SELECT id, board_id, name, state FROM sprint ORDER BY name, id")?;
         let rows = stmt.query_map([], |r| {
             Ok(SprintRow {
@@ -1131,7 +1139,7 @@ impl StateStore {
     /// creates them in, which is the order a person reads a release history.
     pub fn versions(&self, project: &str) -> Result<Vec<crate::api::Version>> {
         let mut stmt = self
-            .conn
+            .connection
             .prepare("SELECT raw FROM version WHERE project = ?1")?;
         let rows = stmt.query_map([project.to_ascii_uppercase()], |r| r.get::<_, String>(0))?;
         let mut out: Vec<crate::api::Version> = Vec::new();
@@ -1203,7 +1211,7 @@ impl StateStore {
     }
 
     pub fn changelog(&self, issue_key: &str) -> Result<Vec<crate::api::ChangelogEntry>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT entry_id, author, created, items_json FROM changelog
              WHERE issue_key = ?1 ORDER BY created DESC, entry_id DESC",
         )?;
@@ -1252,7 +1260,7 @@ impl StateStore {
 
     pub fn field_meta(&self) -> Result<Vec<crate::api::FieldMeta>> {
         let mut stmt = self
-            .conn
+            .connection
             .prepare("SELECT field_id, name, schema_json FROM field_meta ORDER BY field_id")?;
         let rows = stmt.query_map([], |r| {
             let id: String = r.get(0)?;
@@ -1308,7 +1316,7 @@ impl StateStore {
     }
 
     pub fn raw_blocks(&self, issue_key: &str, container: &str) -> Result<Vec<RawBlock>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT id, ordinal, node_json, approx_md, label FROM raw_block
              WHERE issue_key = ?1 AND container = ?2 ORDER BY ordinal",
         )?;
@@ -1340,7 +1348,7 @@ impl StateStore {
     }
 
     pub fn mark_op(&self, id: i64, status: OpStatus, error: Option<&str>) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "UPDATE pending_op SET status = ?2, error = ?3 WHERE id = ?1",
             params![id, status.as_str(), error],
         )?;
@@ -1348,7 +1356,7 @@ impl StateStore {
     }
 
     pub fn pending_ops(&self) -> Result<Vec<PendingOp>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT id, issue_key, kind, payload, status, error FROM pending_op
              WHERE status != 'done' ORDER BY id",
         )?;
@@ -1370,7 +1378,7 @@ impl StateStore {
     /// answer, or the answer was lost on the way.
     pub fn unsettled_create(&self, issue_key: &str) -> Result<Option<DateTime<Utc>>> {
         let at: Option<String> = self
-            .conn
+            .connection
             .query_row(
                 "SELECT created_at FROM pending_op
                  WHERE issue_key = ?1 AND kind = 'create_issue' AND status = 'pending'
@@ -1388,7 +1396,7 @@ impl StateStore {
     }
 
     pub fn clear_ops(&self, issue_key: &str) -> Result<()> {
-        self.conn
+        self.connection
             .execute("DELETE FROM pending_op WHERE issue_key = ?1", [issue_key])?;
         Ok(())
     }
@@ -1401,7 +1409,7 @@ impl StateStore {
         ours: Option<&str>,
         theirs: Option<&str>,
     ) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "INSERT INTO conflict (issue_key, field, base_val, ours_val, theirs_val)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(issue_key, field) DO UPDATE SET
@@ -1413,7 +1421,7 @@ impl StateStore {
     }
 
     pub fn conflicts(&self) -> Result<Vec<ConflictRow>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT id, issue_key, field, base_val, ours_val, theirs_val, resolved
              FROM conflict ORDER BY issue_key, field",
         )?;
@@ -1422,9 +1430,9 @@ impl StateStore {
                 id: r.get(0)?,
                 issue_key: r.get(1)?,
                 field: r.get(2)?,
-                base_val: r.get(3)?,
-                ours_val: r.get(4)?,
-                theirs_val: r.get(5)?,
+                base: r.get(3)?,
+                ours: r.get(4)?,
+                theirs: r.get(5)?,
                 resolved: r.get(6)?,
             })
         })?;
@@ -1438,13 +1446,13 @@ impl StateStore {
         issue_key: &str,
         transitions: &[crate::api::Transition],
     ) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "DELETE FROM transition_cache WHERE issue_key = ?1",
             [issue_key],
         )?;
         let now = crate::api::model::format_timestamp(&chrono::Utc::now());
         for t in transitions {
-            self.conn.execute(
+            self.connection.execute(
                 "INSERT OR REPLACE INTO transition_cache
                  (issue_key, tid, name, to_status, required_fields, fetched_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -1466,7 +1474,7 @@ impl StateStore {
         &self,
         issue_key: &str,
     ) -> Result<Option<(Vec<crate::api::Transition>, String)>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.connection.prepare(
             "SELECT tid, name, to_status, required_fields, fetched_at
              FROM transition_cache WHERE issue_key = ?1 ORDER BY tid",
         )?;
@@ -1496,7 +1504,7 @@ impl StateStore {
     }
 
     pub fn clear_conflicts(&self, issue_key: &str) -> Result<()> {
-        self.conn
+        self.connection
             .execute("DELETE FROM conflict WHERE issue_key = ?1", [issue_key])?;
         Ok(())
     }
@@ -1728,7 +1736,7 @@ mod tests {
     /// Whether each stored comment is marked deleted on the server.
     fn comments_deleted(s: &StateStore) -> Vec<bool> {
         let mut stmt = s
-            .conn
+            .connection
             .prepare("SELECT deleted_remote FROM comment")
             .unwrap();
         let rows = stmt.query_map([], |r| r.get(0)).unwrap();
@@ -1829,14 +1837,14 @@ mod tests {
             .record_new_issue("NEW-1", "PROJ", "NEW-1. a.md")
             .unwrap();
         store
-            .conn
+            .connection
             .execute(
                 "INSERT INTO changelog (issue_key, entry_id, items_json) VALUES ('NEW-1', '1', '[]')",
                 [],
             )
             .unwrap();
         store
-            .conn
+            .connection
             .execute(
                 "INSERT INTO transition_cache (issue_key, tid) VALUES ('NEW-1', '11')",
                 [],
@@ -1845,7 +1853,7 @@ mod tests {
         store.rekey_issue("NEW-1", "PROJ-9", "10009").unwrap();
         for table in PER_ISSUE_TABLES {
             let left: i64 = store
-                .conn
+                .connection
                 .query_row(
                     &format!("SELECT count(*) FROM {table} WHERE issue_key = 'NEW-1'"),
                     [],
@@ -2122,7 +2130,7 @@ mod tests {
     }
 
     fn fetched_at(s: &StateStore, key: &str, at: &str) {
-        s.conn
+        s.connection
             .execute(
                 "UPDATE issue SET remote_fetched_at = ?2 WHERE key = ?1",
                 params![key, at],

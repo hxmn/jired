@@ -80,22 +80,22 @@ pub struct Facts {
 impl Facts {
     /// From a working-copy file. `category` comes from the snapshots, since the
     /// bucket behind a status name is the server's and not in the file.
-    pub fn from_frontmatter(fm: &Frontmatter, category: Option<String>) -> Self {
+    pub fn from_frontmatter(frontmatter: &Frontmatter, category: Option<String>) -> Self {
         Self {
-            sprint: fm.sprint.clone(),
-            issue_type: fm.issue_type.clone(),
-            status: fm.status.clone(),
+            sprint: frontmatter.sprint.clone(),
+            issue_type: frontmatter.issue_type.clone(),
+            status: frontmatter.status.clone(),
             category,
-            assignee: fm
+            assignee: frontmatter
                 .assignee
                 .as_deref()
                 .map(crate::doc::frontmatter::display_name),
-            labels: fm.labels.clone(),
-            fix_versions: fm.fix_versions.clone(),
-            priority: fm.priority.clone(),
-            parent: fm.parent.clone(),
-            epic: fm.epic.clone(),
-            components: fm.components.clone(),
+            labels: frontmatter.labels.clone(),
+            fix_versions: frontmatter.fix_versions.clone(),
+            priority: frontmatter.priority.clone(),
+            parent: frontmatter.parent.clone(),
+            epic: frontmatter.epic.clone(),
+            components: frontmatter.components.clone(),
         }
     }
 

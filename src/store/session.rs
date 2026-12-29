@@ -1,7 +1,7 @@
 //! `.jired/session.db` — identity and credential references [M1.5].
 
 use crate::api::{AuthKind, Deployment, Myself};
-use crate::auth::{self, CredStore, StoredSecret};
+use crate::auth::{self, CredentialStore, StoredSecret};
 use crate::error::{JiredError, Result};
 use crate::store::{migrate, now_rfc3339, open_db, Migration};
 use crate::workspace::{restrict_file_mode, Workspace};
@@ -64,7 +64,7 @@ impl Account {
     }
 
     /// Where the credential is kept — the effective `creds.storage`.
-    pub fn secret_location(&self) -> CredStore {
+    pub fn secret_location(&self) -> CredentialStore {
         self.secret.location()
     }
 
@@ -87,19 +87,19 @@ pub struct NewAccount {
     pub token: SecretString,
     pub allow_plaintext: bool,
     /// Where to keep the credential; `None` means keychain if one exists.
-    pub store: Option<CredStore>,
+    pub store: Option<CredentialStore>,
 }
 
 pub struct SessionStore {
-    conn: Connection,
+    connection: Connection,
 }
 
 impl SessionStore {
-    pub fn open(ws: &Workspace) -> Result<Self> {
-        let path = ws.session_db_path();
+    pub fn open(workspace: &Workspace) -> Result<Self> {
+        let path = workspace.session_db_path();
         let existed = path.exists();
-        let conn = open_db(&path)?;
-        migrate(&conn, "session.db", MIGRATIONS)?;
+        let connection = open_db(&path)?;
+        migrate(&connection, "session.db", MIGRATIONS)?;
 
         // Checked on every open, so a careless chmod is corrected (ADR-0017).
         match restrict_file_mode(&path) {
@@ -109,14 +109,14 @@ impl SessionStore {
             Ok(_) => {}
             Err(e) => tracing::warn!("cannot set permissions on session.db: {e:#}"),
         }
-        Ok(Self { conn })
+        Ok(Self { connection })
     }
 
     #[cfg(test)]
     pub fn in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
-        migrate(&conn, "session.db", MIGRATIONS)?;
-        Ok(Self { conn })
+        let connection = Connection::open_in_memory()?;
+        migrate(&connection, "session.db", MIGRATIONS)?;
+        Ok(Self { connection })
     }
 
     pub fn upsert_account(&self, new: &NewAccount) -> Result<Account> {
@@ -124,7 +124,7 @@ impl SessionStore {
         let secret = auth::store(&entry_user, &new.token, new.allow_plaintext, new.store)?;
         let now = now_rfc3339();
 
-        self.conn.execute(
+        self.connection.execute(
             r"
 INSERT INTO account
   (profile, base_url, deployment, auth_kind, identity, display_name, account_id,
@@ -160,7 +160,7 @@ ON CONFLICT(profile) DO UPDATE SET
 
     pub fn account(&self) -> Result<Option<Account>> {
         let row = self
-            .conn
+            .connection
             .query_row(
                 r"SELECT id, profile, base_url, deployment, auth_kind, identity, display_name,
                           account_id, secret_ref, secret_blob, secret_kdf, tls_ca_path,
@@ -213,7 +213,7 @@ ON CONFLICT(profile) DO UPDATE SET
     }
 
     pub fn record_verification(&self, account_id: i64, me: &Myself) -> Result<()> {
-        self.conn.execute(
+        self.connection.execute(
             "UPDATE account SET display_name = ?1, account_id = ?2, last_verified_at = ?3 \
              WHERE id = ?4",
             params![me.display_name, me.account_id, now_rfc3339(), account_id],
@@ -229,14 +229,14 @@ ON CONFLICT(profile) DO UPDATE SET
     pub fn relocate_secret(
         &self,
         account: &Account,
-        to: CredStore,
+        to: CredentialStore,
         allow_plaintext: bool,
     ) -> Result<()> {
         let token = account.token()?;
         let entry_user = auth::keyring_user(&account.base_url, account.identity.as_deref());
         let secret = auth::store(&entry_user, &token, allow_plaintext, Some(to))?;
 
-        self.conn.execute(
+        self.connection.execute(
             "UPDATE account SET secret_ref = ?1, secret_blob = ?2, secret_kdf = ?3, \
              secret_store = ?4 WHERE id = ?5",
             params![
@@ -269,7 +269,7 @@ mod tests {
             tls_insecure: false,
             token: SecretString::from(token.to_string()),
             allow_plaintext: true,
-            store: Some(CredStore::LocalDb),
+            store: Some(CredentialStore::LocalDb),
         }
     }
 
@@ -281,7 +281,7 @@ mod tests {
             ..Default::default()
         };
         store
-            .conn
+            .connection
             .execute(
                 "INSERT INTO account (profile, base_url, deployment, auth_kind, identity,
                     secret_blob, created_at) VALUES ('default', ?1, 'cloud', 'api_token', ?2, ?3, ?4)",
@@ -312,7 +312,7 @@ mod tests {
     fn account_debug_output_never_contains_the_token() {
         let store = SessionStore::in_memory().unwrap();
         store
-            .conn
+            .connection
             .execute(
                 "INSERT INTO account (profile, base_url, deployment, auth_kind, secret_blob, created_at)
                  VALUES ('default', 'https://x', 'cloud', 'pat', ?1, ?2)",
@@ -329,7 +329,7 @@ mod tests {
         let _ = store.upsert_account(&new_account("one"));
         let _ = store.upsert_account(&new_account("two"));
         let n: i64 = store
-            .conn
+            .connection
             .query_row("SELECT count(*) FROM account", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1);

@@ -121,18 +121,18 @@ pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
 }
 
 impl HttpClient {
-    pub fn new(conn: &Connection) -> Result<Self> {
+    pub fn new(connection: &Connection) -> Result<Self> {
         install_crypto_provider();
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         // Per request: a default header goes to any host a payload names (ADR-0033).
-        let auth = auth_header(conn).map_err(|e| {
+        let auth = auth_header(connection).map_err(|e| {
             JiredError::auth("cannot build the authorization header").with_source(e)
         })?;
-        let origin = reqwest::Url::parse(&conn.base_url)
+        let origin = reqwest::Url::parse(&connection.base_url)
             .map(|u| u.origin().ascii_serialization())
             .map_err(|e| {
-                JiredError::usage(format!("server.url `{}` is not a URL", conn.base_url))
+                JiredError::usage(format!("server.url `{}` is not a URL", connection.base_url))
                     .with_source(e)
             })?;
         // Atlassian rejects some clients' POST and PUT without this (SPEC-0004).
@@ -147,10 +147,10 @@ impl HttpClient {
             .read_timeout(Duration::from_secs(60))
             .connect_timeout(Duration::from_secs(15));
 
-        if conn.tls.insecure {
+        if connection.tls.insecure {
             builder = builder.danger_accept_invalid_certs(true);
         }
-        if let Some(ca) = &conn.tls.ca_path {
+        if let Some(ca) = &connection.tls.ca_path {
             let pem = std::fs::read(ca).map_err(|e| {
                 JiredError::usage(format!("cannot read CA bundle {}", ca.display())).with_source(e)
             })?;
@@ -169,9 +169,9 @@ impl HttpClient {
             client,
             auth,
             origin,
-            base_url: conn.base_url.trim_end_matches('/').to_string(),
-            deployment: conn.deployment,
-            limiter: Arc::new(RateLimiter::new(default_rate(conn.deployment))),
+            base_url: connection.base_url.trim_end_matches('/').to_string(),
+            deployment: connection.deployment,
+            limiter: Arc::new(RateLimiter::new(default_rate(connection.deployment))),
         })
     }
 
@@ -439,14 +439,19 @@ impl HttpClient {
         self.page(Method::POST, action, resp).await
     }
 
-    async fn page(&self, method: Method, path: &str, resp: reqwest::Response) -> Result<WebPage> {
-        let status = resp.status();
-        let url = resp.url().to_string();
+    async fn page(
+        &self,
+        method: Method,
+        path: &str,
+        response: reqwest::Response,
+    ) -> Result<WebPage> {
+        let status = response.status();
+        let url = response.url().to_string();
         tracing::debug!("{method} {path} → {} at {url}", status.as_u16());
         if !status.is_success() {
-            return Err(self.status_error(status, &method, path, resp).await);
+            return Err(self.status_error(status, &method, path, response).await);
         }
-        let new_session = resp
+        let new_session = response
             .headers()
             .get_all(reqwest::header::SET_COOKIE)
             .iter()
@@ -458,7 +463,7 @@ impl HttpClient {
             });
         Ok(WebPage {
             url,
-            html: resp.text().await.unwrap_or_default(),
+            html: response.text().await.unwrap_or_default(),
             new_session,
         })
     }
@@ -556,13 +561,13 @@ impl HttpClient {
         status: StatusCode,
         method: &Method,
         path: &str,
-        resp: reqwest::Response,
+        response: reqwest::Response,
     ) -> JiredError {
         let moved_to = reqwest::Url::parse(&self.base_url)
             .ok()
-            .filter(|base| base.origin() != resp.url().origin())
-            .map(|_| resp.url().origin().ascii_serialization());
-        let body = resp.text().await.unwrap_or_default();
+            .filter(|base| base.origin() != response.url().origin())
+            .map(|_| response.url().origin().ascii_serialization());
+        let body = response.text().await.unwrap_or_default();
         let detail = extract_error_messages(&body);
 
         let subject = describe_target(path);
@@ -637,13 +642,13 @@ fn describe_target(path: &str) -> Option<String> {
 }
 
 fn auth_header(
-    conn: &Connection,
+    connection: &Connection,
 ) -> std::result::Result<HeaderValue, reqwest::header::InvalidHeaderValue> {
-    let token = conn.token.expose_secret();
-    let mut value = match conn.auth_kind {
+    let token = connection.token.expose_secret();
+    let mut value = match connection.auth_kind {
         // Every string that holds the token is wiped when dropped (ADR-0033).
         AuthKind::ApiToken | AuthKind::Basic => {
-            let user = conn.identity.clone().unwrap_or_default();
+            let user = connection.identity.clone().unwrap_or_default();
             let pair = zeroize::Zeroizing::new(format!("{user}:{token}"));
             let encoded = zeroize::Zeroizing::new(b64(&pair));
             let header = zeroize::Zeroizing::new(format!("Basic {}", encoded.as_str()));
@@ -748,8 +753,8 @@ fn should_retry_status(status: StatusCode) -> bool {
     status == StatusCode::TOO_MANY_REQUESTS || matches!(status.as_u16(), 502..=504)
 }
 
-fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
-    let value = resp.headers().get("retry-after")?.to_str().ok()?;
+fn retry_after(response: &reqwest::Response) -> Option<Duration> {
+    let value = response.headers().get("retry-after")?.to_str().ok()?;
     value
         .trim()
         .parse::<u64>()

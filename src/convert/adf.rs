@@ -500,8 +500,8 @@ impl MarkSet {
     }
 }
 
-fn container(ty: &str, content: Vec<Value>) -> Value {
-    json!({ "type": ty, "content": Value::Array(content) })
+fn container(kind: &str, content: Vec<Value>) -> Value {
+    json!({ "type": kind, "content": Value::Array(content) })
 }
 
 fn node_type(node: &Value) -> &str {
@@ -603,9 +603,9 @@ fn local_id(seed: &str) -> String {
 
 /// Degenerate containers (an empty list, a list holding a foreign node) are kept
 /// verbatim instead of being coerced into a shape that would not survive a push.
-fn all_children_are(node: &Value, ty: &str) -> bool {
+fn all_children_are(node: &Value, kind: &str) -> bool {
     let children = children(node);
-    !children.is_empty() && children.iter().all(|child| node_type(child) == ty)
+    !children.is_empty() && children.iter().all(|child| node_type(child) == kind)
 }
 
 fn is_well_formed_table(node: &Value) -> bool {
