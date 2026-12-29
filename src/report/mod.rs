@@ -434,17 +434,18 @@ impl<'a> Rows<'a> {
 }
 
 impl TimeReport {
-    /// Aggregate `issues`, attributing entries nobody has claimed to `me`.
-    ///
-    /// A staged entry has no author yet — the author is whoever pushes it — so
-    /// it counts towards the person running the report.
+    /// [`TimeReport::build_with`] nothing looked up and no roll-up.
     #[cfg(test)]
     pub fn build(window: &Window, me: &str, issues: &[IssueDoc]) -> Self {
         Self::build_with(window, me, issues, &Lookup::default(), false)
     }
 
-    /// [`TimeReport::build`], with the snapshots' word on who booked what and,
-    /// with `rollup`, each sub-task's time filed under its top-level parent.
+    /// Aggregate `issues`, attributing entries nobody has claimed to `me`.
+    ///
+    /// A staged entry has no author yet — the author is whoever pushes it — so
+    /// it counts towards the person running the report. `lookup` is the
+    /// snapshots' word on who booked what; with `rollup`, each sub-task's time
+    /// is filed under its top-level parent.
     #[expect(
         clippy::too_many_lines,
         reason = "one case after another, over the same state"

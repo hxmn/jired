@@ -7,7 +7,7 @@
 //! permission scheme or a role it cannot be merged as a set. What it can be is
 //! planned: from the screen as the server holds it to the screen as the file
 //! wants it, the fewest calls, in an order where every call is legal when it
-//! is sent. [`plan`] is that, and [`apply`] is the oracle its tests check it
+//! is sent. [`plan`] is that, and `apply` is the oracle its tests check it
 //! against.
 
 use crate::api::model;

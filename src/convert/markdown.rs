@@ -1,7 +1,7 @@
 //! Markdown ⇄ `JiredAst`: the dialect the working copy is written in
 //! [M1.9, M2.1, M2.6].
 //!
-//! [`render`] is the tail of the read path (ADF/wiki → `JiredAst` → Markdown)
+//! [`render_with`] is the tail of the read path (ADF/wiki → `JiredAst` → Markdown)
 //! and [`parse`] is the head of the write path (file → `JiredAst` → ADF/wiki).
 //! The two have to agree exactly — `parse(render(doc)) == doc` is what lets
 //! `diff` and `push` see only the edits a user actually made instead of the
@@ -106,6 +106,12 @@ impl Ctx<'_> {
     }
 }
 
+/// [`render_with`] and no attachment folder.
+#[cfg(test)]
+pub fn render(doc: &Document, store: &RawStore) -> String {
+    render_with(doc, store, None)
+}
+
 /// Render the AST to Markdown, expanding lossy regions into
 /// `<!--jired:raw:ID-->` … `<!--/jired:raw:ID-->` marker pairs whose body is
 /// the read-only approximation from the store.
@@ -113,13 +119,9 @@ impl Ctx<'_> {
 /// A `Raw` reference whose id is not in `store` renders as nothing: the region
 /// is unresolvable, and emitting a bare marker pair would invite the user to
 /// edit content that cannot be pushed back.
-#[cfg(test)]
-pub fn render(doc: &Document, store: &RawStore) -> String {
-    render_with(doc, store, None)
-}
-
-/// [`render`], with attachments written as links into `attachments`, the
-/// issue's attachment folder relative to its file.
+///
+/// Attachments are written as links into `attachments`, the issue's attachment
+/// folder relative to its file.
 ///
 /// Jira names an attachment by its file name alone — `!shot.png!`,
 /// `[^logs.zip]` — and a bare name in the file resolves next to the file, not
