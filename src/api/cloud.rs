@@ -293,14 +293,6 @@ pub fn user_field_value(user_id: Option<&str>) -> Value {
     }
 }
 
-/// Cloud renders a mention from the account id.
-pub fn mention_node(user_id: &str, display_name: &str) -> Value {
-    json!({
-        "type": "mention",
-        "attrs": { "id": user_id, "text": format!("@{display_name}") }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

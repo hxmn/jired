@@ -96,7 +96,6 @@ pub fn run(ctx: &mut Context, args: &DiffOptions) -> Result<DiffReport> {
     let fields = engine.field_map()?;
     let base_url = engine.base_url().to_string();
     let rctx = RenderContext {
-        markup,
         base_url: &base_url,
         ignored_custom: &fields.ignored,
     };

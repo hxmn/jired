@@ -4,7 +4,7 @@
 //! server payload, so `pull` and `push` (which rewrites the file after a
 //! confirmed write) cannot disagree about it.
 
-use crate::api::{Markup, RemoteIssue};
+use crate::api::RemoteIssue;
 use crate::convert::{self, ast::RawBlock};
 use crate::doc::frontmatter::format_user;
 use crate::doc::{
@@ -26,7 +26,6 @@ pub struct Rendered {
 }
 
 pub struct RenderContext<'a> {
-    pub markup: Markup,
     pub base_url: &'a str,
     /// Custom-field ids `ignored_custom_fields` names. They are left out of the
     /// file entirely — not emptied, which would push a clearing edit — while
@@ -36,6 +35,7 @@ pub struct RenderContext<'a> {
 
 impl RenderContext<'_> {
     /// A context that ignores nothing, for callers with no workspace config.
+    #[cfg(test)]
     pub fn none_ignored() -> &'static BTreeSet<String> {
         static NONE: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
         NONE.get_or_init(BTreeSet::new)
@@ -337,7 +337,6 @@ mod tests {
                     created: parse_timestamp("2026-08-16T09:00:00Z"),
                     updated: parse_timestamp("2026-08-16T09:00:00Z"),
                     time_spent: "1h".into(),
-                    time_spent_seconds: 3600,
                     comment: RichText::Empty,
                 },
                 RemoteWorklog {
@@ -350,7 +349,6 @@ mod tests {
                     created: parse_timestamp("2026-08-15T11:30:00Z"),
                     updated: parse_timestamp("2026-08-15T11:30:00Z"),
                     time_spent: "2h 30m".into(),
-                    time_spent_seconds: 9000,
                     comment: RichText::Wiki("Chased the redirect loop.".into()),
                 },
             ],
@@ -371,7 +369,6 @@ mod tests {
 
     fn ctx() -> RenderContext<'static> {
         RenderContext {
-            markup: Markup::Wiki,
             base_url: "https://x.atlassian.net",
             ignored_custom: RenderContext::none_ignored(),
         }
@@ -476,7 +473,6 @@ mod tests {
         let r = render_issue(
             &issue,
             &RenderContext {
-                markup: Markup::Wiki,
                 base_url: "https://x.atlassian.net",
                 ignored_custom: &ignored,
             },

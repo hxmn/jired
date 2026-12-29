@@ -23,13 +23,14 @@ pub mod permissions;
 pub mod rest;
 pub mod roles;
 pub mod screens;
+#[cfg(feature = "fixtures")]
 pub mod scrub;
 pub mod tls;
 pub mod wire;
 
 pub use client::{
-    Agile, ApiSpec, Catalog, Directory, FieldSet, Filters, Issues, JiraApi, Permissions, Projects,
-    Roles, Screens, SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
+    Agile, ApiSpec, FieldSet, Filters, Issues, JiraApi, SearchQuery, Server, SpecModule, UserScope,
+    Users,
 };
 pub use http::TlsOptions;
 pub use model::*;
@@ -267,7 +268,8 @@ fn check_supported(deployment: Deployment, version: Option<&str>) -> Result<()> 
 
 /// Environment variable that redirects every request to a recorded fixture
 /// directory. This is how the end-to-end tests exercise the CLI offline.
-pub const FIXTURES_ENV: &str = "JIRED_FIXTURES";
+#[cfg(feature = "fixtures")]
+const FIXTURES_ENV: &str = "JIRED_FIXTURES";
 
 #[cfg(feature = "fixtures")]
 fn fixture_dir() -> Option<std::path::PathBuf> {

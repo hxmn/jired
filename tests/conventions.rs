@@ -275,7 +275,7 @@ fn names_are_short_and_from_the_domain() {
     const TERMS: &[&str] = &["ServerInfo", "server_info", "common_name"];
     let mut found = Vec::new();
     for source in rust_sources() {
-        let mut is_test = source.name.starts_with("tests/");
+        let mut is_test = source.name.starts_with("tests/") || source.name.ends_with("/tests.rs");
         for (n, line) in source.code.iter().enumerate() {
             is_test |= line.contains("#[cfg(test)]");
             for (kind, name) in declared(line) {

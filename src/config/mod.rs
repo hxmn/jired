@@ -252,43 +252,15 @@ impl ResolverBuilder {
         self
     }
 
+    #[cfg(test)]
     pub fn env_map(mut self, map: HashMap<String, String>) -> Self {
         self.env = Some(map);
         self
     }
 
-    pub fn local_file(mut self, path: Option<PathBuf>) -> Result<Self> {
-        self.local = Some(match path {
-            Some(p) => ConfigFile::load(&p)?,
-            None => ConfigFile::empty(),
-        });
-        Ok(self)
-    }
-
-    /// The file `--config` names: a layer of its own, above the workspace's
-    /// file, since naming it on the command line is asking for it, and the
-    /// workspace's file holds every setting `init` wrote, so below it nothing
-    /// in this one would show. It stood in for the workspace's file when there
-    /// was none and was ignored when there was.
-    pub fn extra_file(mut self, path: Option<PathBuf>) -> Result<Self> {
-        self.extra = Some(match path {
-            Some(p) => ConfigFile::load(&p)?,
-            None => ConfigFile::empty(),
-        });
-        Ok(self)
-    }
-
     pub fn extra(mut self, cfg: ConfigFile) -> Self {
         self.extra = Some(cfg);
         self
-    }
-
-    pub fn global_file(mut self, path: Option<PathBuf>) -> Result<Self> {
-        self.global = Some(match path {
-            Some(p) => ConfigFile::load(&p)?,
-            None => ConfigFile::empty(),
-        });
-        Ok(self)
     }
 
     pub fn local(mut self, cfg: ConfigFile) -> Self {
@@ -298,11 +270,6 @@ impl ResolverBuilder {
 
     pub fn global(mut self, cfg: ConfigFile) -> Self {
         self.global = Some(cfg);
-        self
-    }
-
-    pub fn default_value(mut self, key: &str, value: impl Into<String>) -> Self {
-        self.defaults.insert(key.to_string(), value.into());
         self
     }
 

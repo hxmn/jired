@@ -284,7 +284,6 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         let base_doc = crate::sync::render::render_issue(
             &crate::api::normalize::issue_from_json(&base.raw, engine.markup(), &field_map)?,
             &crate::sync::render::RenderContext {
-                markup: engine.markup(),
                 base_url: engine.base_url(),
                 ignored_custom: &field_map.ignored,
             },

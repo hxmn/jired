@@ -433,6 +433,7 @@ impl TimeReport {
     ///
     /// A staged entry has no author yet — the author is whoever pushes it — so
     /// it counts towards the person running the report.
+    #[cfg(test)]
     pub fn build(window: &Window, me: &str, issues: &[IssueDoc]) -> Self {
         Self::build_with(window, me, issues, &Lookup::default(), false)
     }
@@ -616,19 +617,6 @@ impl TimeReport {
             .copied()
             .max()
             .unwrap_or(0)
-    }
-
-    /// How much of the total one person accounts for, as a fraction.
-    pub fn share(&self, person: &Person) -> f64 {
-        self.fraction(person.seconds)
-    }
-
-    /// How much of the total `seconds` is, as a fraction.
-    pub fn fraction(&self, seconds: u64) -> f64 {
-        match self.seconds {
-            0 => 0.0,
-            total => seconds as f64 / total as f64,
-        }
     }
 
     /// The window in the form a header shows it: `2026-08-16 → 2026-08-22`.
@@ -1203,6 +1191,7 @@ pub fn heat(seconds: u64, peak: u64) -> char {
 /// Staged time is real time — it is in the total either way — so it fills the
 /// bar; drawing it differently is what stops "on the server" and "on my disk"
 /// from looking like the same claim.
+#[cfg(test)]
 pub fn bar(share: f64, staged: f64, cells: usize) -> String {
     let filled = ((share * cells as f64).round() as usize).min(cells);
     let hollow = ((staged * cells as f64).round() as usize).min(filled);

@@ -248,10 +248,6 @@ impl FixtureClient {
         })
     }
 
-    pub fn calls(&self) -> Vec<RecordedCall> {
-        self.calls.lock().expect("fixture lock").clone()
-    }
-
     fn record(&self, method: &str, path: &str, body: Value) -> Result<()> {
         self.calls.lock().expect("fixture lock").push(RecordedCall {
             method: method.to_string(),
@@ -802,7 +798,6 @@ impl Server for FixtureClient {
             return Ok(None);
         };
         Ok(Some(ApiSpec {
-            module: module.clone(),
             media_type: "application/vnd.sun.wadl+xml".to_string(),
             bytes,
         }))
@@ -879,7 +874,6 @@ impl Users for FixtureClient {
                     names.push(format!("assignable-{project}.json"));
                 }
             }
-            UserScope::Project(project) => names.push(format!("assignable-{project}.json")),
         }
         names.push("users.json".to_string());
 
@@ -1332,11 +1326,6 @@ impl Issues for FixtureClient {
         Ok(())
     }
 
-    async fn worklogs(&self, key: &str) -> Result<Vec<RemoteWorklog>> {
-        let values = self.worklog_values(key);
-        Ok(normalize::worklogs_from(Some(&json!(values)), self.markup()).0)
-    }
-
     async fn add_worklog(&self, key: &str, worklog: &WorklogInput) -> Result<RemoteWorklog> {
         self.record("POST", &format!("/issue/{key}/worklog"), worklog.to_body())?;
         let id = self.next_id();
@@ -1429,15 +1418,6 @@ impl Issues for FixtureClient {
         }
         self.bump_updated(key);
         Ok(())
-    }
-
-    /// A recorded comment listing if there is one, else the issue's own.
-    ///
-    /// `comments-{key}.json` is how a fixture poses the case this call exists
-    /// for: an issue payload whose `comment.total` exceeds the comments in it.
-    async fn comments(&self, key: &str) -> Result<Vec<RemoteComment>> {
-        let values = self.comment_values(key);
-        Ok(normalize::comments_from(Some(&json!(values)), self.markup()).0)
     }
 
     async fn add_comment(&self, key: &str, body: &RichText) -> Result<RemoteComment> {
@@ -1767,15 +1747,6 @@ impl Projects for FixtureClient {
             .into_iter()
             .filter(|v| v.project_id.is_none() || v.project_id == id)
             .collect())
-    }
-
-    async fn version(&self, id: &str) -> Result<Version> {
-        self.stored_versions()
-            .into_iter()
-            .find(|v| v.id == id)
-            .ok_or_else(|| {
-                JiredError::usage(format!("no version with id {id}")).with_hint(FIXTURE_HINT)
-            })
     }
 
     async fn create_version(&self, input: &VersionInput) -> Result<Version> {

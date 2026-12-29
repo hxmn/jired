@@ -43,12 +43,6 @@ pub fn init(choice: ColorChoice) {
     STDERR_COLOR.store(1 + u8::from(err), Ordering::Relaxed);
 }
 
-/// Force both streams, for tests and for `Ui`'s own decoration decision.
-pub fn set_for_tests(on: bool) {
-    STDOUT_COLOR.store(1 + u8::from(on), Ordering::Relaxed);
-    STDERR_COLOR.store(1 + u8::from(on), Ordering::Relaxed);
-}
-
 pub fn stdout_color() -> bool {
     STDOUT_COLOR.load(Ordering::Relaxed) == 2
 }

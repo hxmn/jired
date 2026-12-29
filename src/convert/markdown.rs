@@ -113,6 +113,7 @@ impl Ctx<'_> {
 /// A `Raw` reference whose id is not in `store` renders as nothing: the region
 /// is unresolvable, and emitting a bare marker pair would invite the user to
 /// edit content that cannot be pushed back.
+#[cfg(test)]
 pub fn render(doc: &Document, store: &RawStore) -> String {
     render_with(doc, store, None)
 }
@@ -392,7 +393,7 @@ fn render_block(block: &Block, store: &RawStore, ctx: Ctx<'_>) -> Option<String>
                 format!("{hashes} {body}")
             }
         }
-        Block::CodeBlock { language, code } => {
+        Block::Code { language, code } => {
             let fence = "`".repeat(longest_run(code, '`').max(2) + 1);
             let info = language.as_deref().unwrap_or("");
             let mut out = format!("{fence}{info}\n");
@@ -403,7 +404,7 @@ fn render_block(block: &Block, store: &RawStore, ctx: Ctx<'_>) -> Option<String>
             out.push_str(&fence);
             out
         }
-        Block::BlockQuote(inner) => {
+        Block::Quote(inner) => {
             let body = render_blocks(inner, store, ctx);
             prefix_lines(&body, "> ", ">")
         }
@@ -1259,7 +1260,7 @@ fn convert_blocks<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Block> {
                         code.pop();
                     }
                 }
-                out.push(Block::CodeBlock { language, code });
+                out.push(Block::Code { language, code });
             }
             NodeValue::HtmlBlock(html) if is_break_tag(&html.literal) => {
                 out.push(Block::Paragraph(vec![Inline::LineBreak]))
@@ -1275,7 +1276,7 @@ fn convert_blocks<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Block> {
                 }
                 out.push(Block::Paragraph(normalize_inlines(inlines)));
             }
-            NodeValue::BlockQuote => out.push(Block::BlockQuote(convert_blocks(child, regions))),
+            NodeValue::BlockQuote => out.push(Block::Quote(convert_blocks(child, regions))),
             NodeValue::List(list) => out.push(convert_list(child, &list, regions)),
             NodeValue::ThematicBreak(_) => out.push(Block::Rule),
             NodeValue::Table(_) => out.push(convert_table(child, regions)),
@@ -1584,15 +1585,15 @@ mod tests {
                 content: vec![Inline::Text("Title".into())],
             },
             para("A plain paragraph."),
-            Block::CodeBlock {
+            Block::Code {
                 language: Some("rust".into()),
                 code: "fn main() {\n    let x = 1;\n}".into(),
             },
-            Block::CodeBlock {
+            Block::Code {
                 language: None,
                 code: "no language".into(),
             },
-            Block::BlockQuote(vec![para("quoted line"), para("second quoted line")]),
+            Block::Quote(vec![para("quoted line"), para("second quoted line")]),
             Block::BulletList(vec![
                 ListItem {
                     content: vec![para("first")],
@@ -1868,7 +1869,7 @@ mod tests {
                     }]),
                 ],
             }]),
-            Block::BlockQuote(vec![Block::BulletList(vec![ListItem {
+            Block::Quote(vec![Block::BulletList(vec![ListItem {
                 content: vec![para("quoted item")],
             }])]),
         ]);
@@ -1950,7 +1951,7 @@ mod tests {
         let fenced = "```\n<!--jired:raw:rabc-->\nx\n<!--/jired:raw:rabc-->\n```";
         assert_eq!(
             parse(fenced, &store).blocks,
-            [Block::CodeBlock {
+            [Block::Code {
                 language: None,
                 code: "<!--jired:raw:rabc-->\nx\n<!--/jired:raw:rabc-->".into()
             }]
@@ -2133,15 +2134,15 @@ mod tests {
                     Inline::Text("b".into()),
                 ],
             },
-            Block::CodeBlock {
+            Block::Code {
                 language: None,
                 code: "```\nnested fence\n```".into(),
             },
-            Block::CodeBlock {
+            Block::Code {
                 language: Some("md".into()),
                 code: String::new(),
             },
-            Block::CodeBlock {
+            Block::Code {
                 language: None,
                 code: "   indented".into(),
             },
@@ -2166,7 +2167,7 @@ mod tests {
             Block::BulletList(vec![ListItem {
                 content: vec![para("item"), Block::Raw(block.clone())],
             }]),
-            Block::BlockQuote(vec![Block::Raw(block.clone())]),
+            Block::Quote(vec![Block::Raw(block.clone())]),
             Block::Paragraph(vec![
                 Inline::Text("state ".into()),
                 Inline::Raw(inline.clone()),

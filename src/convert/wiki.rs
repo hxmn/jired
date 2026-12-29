@@ -120,7 +120,7 @@ fn parse_block(text: &str, pos: usize, store: &mut RawStore, out: &mut Vec<Block
     }
 
     if let Some(rest) = trimmed.strip_prefix("bq.") {
-        out.push(Block::BlockQuote(vec![Block::Paragraph(parse_inlines(
+        out.push(Block::Quote(vec![Block::Paragraph(parse_inlines(
             rest.trim(),
             store,
         ))]));
@@ -166,7 +166,7 @@ fn parse_macro(text: &str, m: &MacroSpan, store: &mut RawStore) -> (Option<Block
         match name.as_str() {
             "code" if code_params_fit(&m.params) => {
                 return (
-                    Some(Block::CodeBlock {
+                    Some(Block::Code {
                         language: code_language(&m.params),
                         code: trim_block_body(body).to_string(),
                     }),
@@ -175,7 +175,7 @@ fn parse_macro(text: &str, m: &MacroSpan, store: &mut RawStore) -> (Option<Block
             }
             "noformat" => {
                 return (
-                    Some(Block::CodeBlock {
+                    Some(Block::Code {
                         language: None,
                         code: trim_block_body(body).to_string(),
                     }),
@@ -184,10 +184,7 @@ fn parse_macro(text: &str, m: &MacroSpan, store: &mut RawStore) -> (Option<Block
             }
             "quote" => {
                 return (
-                    Some(Block::BlockQuote(parse_blocks(
-                        trim_block_body(body),
-                        store,
-                    ))),
+                    Some(Block::Quote(parse_blocks(trim_block_body(body), store))),
                     m.end,
                 );
             }
@@ -1121,11 +1118,11 @@ fn render_block(block: &Block, store: &RawStore, ctx: Ctx) -> Option<String> {
                 one_line(render_inlines(content, store, ctx))
             )
         }
-        Block::CodeBlock { language, code } => match language {
+        Block::Code { language, code } => match language {
             Some(lang) => format!("{{code:{lang}}}\n{code}\n{{code}}"),
             None => format!("{{noformat}}\n{code}\n{{noformat}}"),
         },
-        Block::BlockQuote(inner) => {
+        Block::Quote(inner) => {
             let body = render_blocks(inner, store, ctx);
             let simple = matches!(inner.as_slice(), [Block::Paragraph(_)]) && !body.contains('\n');
             if simple {
@@ -2062,7 +2059,7 @@ mod tests {
         let (doc, _) = parse("{code:rust}fn main(){}{code}");
         assert_eq!(
             doc.blocks,
-            vec![Block::CodeBlock {
+            vec![Block::Code {
                 language: Some("rust".into()),
                 code: "fn main(){}".into(),
             }]
@@ -2073,7 +2070,7 @@ mod tests {
         let (doc, _) = parse(src);
         assert_eq!(
             doc.blocks,
-            vec![Block::CodeBlock {
+            vec![Block::Code {
                 language: None,
                 code: "plain  text".into(),
             }]
@@ -2086,9 +2083,7 @@ mod tests {
         let (doc, _) = parse("bq. quoted");
         assert_eq!(
             doc.blocks,
-            vec![Block::BlockQuote(vec![Block::Paragraph(vec![text(
-                "quoted"
-            )])])]
+            vec![Block::Quote(vec![Block::Paragraph(vec![text("quoted")])])]
         );
         assert_eq!(round_trip("bq. quoted"), "bq. quoted");
 
@@ -2096,7 +2091,7 @@ mod tests {
         let (doc, _) = parse(src);
         assert_eq!(
             doc.blocks,
-            vec![Block::BlockQuote(vec![
+            vec![Block::Quote(vec![
                 Block::Paragraph(vec![text("first")]),
                 Block::Paragraph(vec![text("second")]),
             ])]

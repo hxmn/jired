@@ -63,11 +63,11 @@ fn block_to_ast(node: &Value, store: &mut RawStore) -> Block {
                 .clamp(1, 6) as u8,
             content: inlines_to_ast(children(node), store),
         },
-        "codeBlock" => Block::CodeBlock {
+        "codeBlock" => Block::Code {
             language: attr_str(node, "language").map(str::to_owned),
             code: collect_text(node),
         },
-        "blockquote" => Block::BlockQuote(blocks_to_ast(children(node), store)),
+        "blockquote" => Block::Quote(blocks_to_ast(children(node), store)),
         "bulletList" if all_children_are(node, "listItem") => {
             Block::BulletList(list_items_to_ast(node, store))
         }
@@ -254,7 +254,7 @@ fn block_to_adf(block: &Block, store: &RawStore) -> Option<Value> {
             "attrs": { "level": level },
             "content": inlines_to_adf(content, store),
         }),
-        Block::CodeBlock { language, code } => {
+        Block::Code { language, code } => {
             let content = if code.is_empty() {
                 Vec::new()
             } else {
@@ -269,7 +269,7 @@ fn block_to_adf(block: &Block, store: &RawStore) -> Option<Value> {
                 None => container("codeBlock", content),
             }
         }
-        Block::BlockQuote(inner) => container("blockquote", blocks_to_adf(inner, store)),
+        Block::Quote(inner) => container("blockquote", blocks_to_adf(inner, store)),
         Block::BulletList(items) => container("bulletList", list_items_to_adf(items, store)),
         Block::OrderedList { start, items } => {
             let content = list_items_to_adf(items, store);

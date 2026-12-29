@@ -285,7 +285,7 @@ impl Ws {
         for issue in issues.as_array_mut().unwrap() {
             if issue["key"] == key {
                 f(issue);
-                issue["fields"]["updated"] = jired::store::now_rfc3339().into();
+                issue["fields"]["updated"] = now_rfc3339().into();
             }
         }
         std::fs::write(&path, serde_json::to_string_pretty(&issues).unwrap()).unwrap();
@@ -296,7 +296,7 @@ impl Ws {
     /// Which is how a real Jira reports it, and the precision `mutate_remote`
     /// does not reproduce because it writes whole seconds.
     fn touch_remote_with_millis(&self, key: &str) -> String {
-        let stamp = jired::store::now_rfc3339().replace('Z', ".480Z");
+        let stamp = now_rfc3339().replace('Z', ".480Z");
         let path = self.fixtures.join("issues.json");
         let mut issues: Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -396,6 +396,17 @@ fn the_changelog_can_be_read_from_a_version_on() {
     assert!(text.contains("## [0.21.0]"), "{text}");
     assert!(!text.contains("## [0.20.0]"), "{text}");
     assert!(!text.contains("# Changelog"), "{text}");
+}
+
+/// Now, the way the server spells it: UTC, in whole seconds.
+fn now_rfc3339() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// The hash `state.db` keeps of a file it wrote.
+fn content_hash(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("sha256:{}", hex::encode(Sha256::digest(text)))
 }
 
 fn repo_root() -> &'static Path {
@@ -1774,7 +1785,7 @@ fn staging_a_field_in_an_old_rendering_stages_only_the_field() {
     let db = rusqlite::Connection::open(ws.path().join(".jired/state.db")).unwrap();
     db.execute(
         "UPDATE issue SET base_md_hash = ?1 WHERE key = 'DC-77'",
-        [jired::store::state::content_hash(&old)],
+        [content_hash(&old)],
     )
     .unwrap();
     assert_eq!(ws.json(&["status"])["dirty"], json!([]));
@@ -3204,7 +3215,7 @@ fn an_edit_in_the_same_second_as_the_last_sync_is_pulled() {
     ws.init();
     ws.json(&["pull"]);
 
-    let second = jired::store::now_rfc3339();
+    let second = now_rfc3339();
     let set = |millis: &str, description: Option<&str>| {
         let path = ws.fixtures.join("issues.json");
         let mut issues: Value =
@@ -3958,8 +3969,9 @@ fn an_incremental_fetch_west_of_utc_sees_what_changed_since_the_last() {
     for issue in issues.as_array_mut().unwrap() {
         let at = issue["fields"]["updated"]
             .as_str()
-            .and_then(jired::api::model::parse_timestamp)
-            .unwrap();
+            .map(|t| chrono::DateTime::parse_from_str(t, "%Y-%m-%dT%H:%M:%S%.f%z").unwrap())
+            .unwrap()
+            .to_utc();
         issue["fields"]["updated"] = rendered(at).into();
     }
     std::fs::write(&path, serde_json::to_string_pretty(&issues).unwrap()).unwrap();
@@ -8172,7 +8184,7 @@ fn a_sub_task_created_or_moved_on_the_server_reaches_its_parent_in_one_pull() {
     created["key"] = "DC-80".into();
     created["fields"]["summary"] = "Rehearse the rollback".into();
     created["fields"]["parent"] = serde_json::json!({"key": "DC-78"});
-    created["fields"]["updated"] = jired::store::now_rfc3339().into();
+    created["fields"]["updated"] = now_rfc3339().into();
     issues.as_array_mut().unwrap().push(created);
     std::fs::write(&path, serde_json::to_string_pretty(&issues).unwrap()).unwrap();
 

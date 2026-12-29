@@ -7,6 +7,7 @@ rust-version = "1.89"
 description = "Offline-first CLI for working with Jira issues as Markdown files"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/hxmn/jired"
+publish = false
 
 [[bin]]
 name = "jired"
@@ -91,7 +92,7 @@ tempfile = "3"
 # reqwest built on aws-lc, which put a C and cmake build into every test and
 # clippy run.
 jsonschema = { version = "0.65", default-features = false }
-# Reads the vendored WADLs in `tests/dc_spec_contract.rs`. Pure Rust with no
+# Reads the vendored WADLs in `src/api/datacenter/routes/tests.rs`. Pure Rust with no
 # dependencies of its own, and its `has_tag_name` matches on the local name,
 # which is what lets one parser read both the default-namespace documents a
 # Jersey 2 Jira writes and the `ns2:`-prefixed ones its predecessor wrote.

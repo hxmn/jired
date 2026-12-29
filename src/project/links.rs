@@ -31,15 +31,6 @@ impl LinkMode {
             ))),
         }
     }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            LinkMode::Auto => "auto",
-            LinkMode::Symlink => "symlink",
-            LinkMode::Hardlink => "hardlink",
-            LinkMode::Stub => "stub",
-        }
-    }
 }
 
 /// How a particular link ended up being represented.
@@ -100,6 +91,7 @@ pub fn is_stub_file(path: &Path) -> bool {
 }
 
 /// The issue file a stub points at, relative to the stub's own directory.
+#[cfg(test)]
 pub fn stub_target(path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     text.lines()

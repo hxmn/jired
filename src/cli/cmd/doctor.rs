@@ -1178,7 +1178,6 @@ fn check_custom_fields(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     };
     let field_map = engine.field_map()?;
     let render_ctx = crate::sync::render::RenderContext {
-        markup: engine.markup(),
         base_url: engine.base_url(),
         ignored_custom: &field_map.ignored,
     };

@@ -263,6 +263,7 @@ pub const GROUP_PARENT: &str = "by-parent";
 pub const GROUP_SPRINTS: &str = "sprints";
 pub const GROUP_BOARDS: &str = "boards";
 
+#[cfg(test)]
 pub fn is_group_root(name: &str) -> bool {
     matches!(name, GROUP_PARENT | GROUP_SPRINTS | GROUP_BOARDS)
 }

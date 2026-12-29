@@ -359,6 +359,37 @@ pub const INSECURE_TLS_WARNING: &str =
     "TLS certificate verification is disabled (--insecure / tls.insecure); \
      traffic can be intercepted";
 
+/// Runs `jired` with the arguments of this process.
+pub fn main() -> std::process::ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        // With `--json` a bad flag is a `jired/error/1`, not clap's prose (ADR-0062).
+        Err(e) if wants_json() && e.use_stderr() => {
+            let text = e.render().to_string();
+            let message = text
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim_start_matches("error: ")
+                .to_string();
+            let err = JiredError::usage(message)
+                .with_detail("clap", format!("{:?}", e.kind()))
+                .with_hint("`jired help` lists the commands, `jired <command> --help` their flags");
+            eprintln!("{}", err.to_json());
+            return std::process::ExitCode::from(err.exit_code().as_i32() as u8);
+        }
+        Err(e) => e.exit(),
+    };
+    let code = run(cli);
+    std::process::ExitCode::from(code.as_i32() as u8)
+}
+
+/// `--json` among the arguments, for an error clap raises before there is a
+/// parsed flag to ask.
+fn wants_json() -> bool {
+    std::env::args_os().skip(1).any(|a| a == "--json")
+}
+
 pub fn run(cli: Cli) -> ExitCode {
     // A reading command's output is its answer, not narration (ADR-0062).
     let quiet = cli.global.quiet && !prints_its_answer(&cli.command);
@@ -453,7 +484,7 @@ fn prints_its_answer(command: &Command) -> bool {
     }
 }
 
-fn dispatch(cli: &Cli, out: Out) -> crate::Result<ExitCode> {
+fn dispatch(cli: &Cli, out: Out) -> crate::error::Result<ExitCode> {
     let g = &cli.global;
     match &cli.command {
         Command::Assign(a) => cmd::assign::run(g, a, out),

@@ -417,10 +417,6 @@ pub fn one_worklog(w: &Value, markup: Markup) -> Option<RemoteWorklog> {
                         .unwrap_or(0),
                 )
             }),
-        time_spent_seconds: w
-            .get("timeSpentSeconds")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
         comment: rich_text(w.get("comment"), markup),
     })
 }
@@ -907,7 +903,6 @@ mod tests {
         assert_eq!(issue.worklogs.len(), 2);
         assert_eq!(issue.worklogs[0].id, "10500");
         assert_eq!(issue.worklogs[0].time_spent, "2h 30m");
-        assert_eq!(issue.worklogs[0].time_spent_seconds, 9000);
         assert_eq!(
             issue.worklogs[0].author.as_ref().unwrap().display_name,
             "Jane D"

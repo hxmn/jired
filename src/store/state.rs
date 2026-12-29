@@ -5,7 +5,6 @@
 //! why nothing irreplaceable is stored in it (ADR-0017).
 
 use crate::api::model::{parse_timestamp, RemoteIssue};
-use crate::api::{Markup, RichText};
 use crate::convert::ast::RawBlock;
 use crate::error::{JiredError, Result};
 use crate::store::{migrate, now_rfc3339, open_db, Migration};
@@ -159,7 +158,6 @@ pub struct Tombstone {
 pub struct BaseSnapshot {
     pub raw: serde_json::Value,
     pub updated: DateTime<Utc>,
-    pub description: String,
     pub md_hash: String,
 }
 
@@ -168,7 +166,6 @@ pub struct BaseSnapshot {
 pub struct RemoteSnapshot {
     pub raw: serde_json::Value,
     pub updated: DateTime<Utc>,
-    pub fetched_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -178,7 +175,6 @@ pub struct IssueRow {
     pub base: Option<BaseSnapshot>,
     pub remote: Option<RemoteSnapshot>,
     pub file_path: Option<String>,
-    pub parent_key: Option<String>,
     pub deleted_remote: bool,
     /// When this machine last opened the issue; `None` until it has.
     pub viewed_at: Option<DateTime<Utc>>,
@@ -222,23 +218,10 @@ impl IssueRow {
     }
 
     /// An issue fetched but never written to a file yet.
+    #[cfg(test)]
     pub fn is_new_locally(&self) -> bool {
         self.base.is_none()
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct CommentRow {
-    pub id: String,
-    pub issue_key: String,
-    pub author: Option<String>,
-    pub author_id: Option<String>,
-    pub created: Option<DateTime<Utc>>,
-    pub base_updated: Option<DateTime<Utc>>,
-    pub base_body: Option<String>,
-    pub remote_updated: Option<DateTime<Utc>>,
-    pub remote_body: Option<String>,
-    pub deleted_remote: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -365,6 +348,7 @@ impl StateStore {
         Ok(Self { conn })
     }
 
+    #[cfg(test)]
     pub fn in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         migrate(&conn, "state.db", MIGRATIONS)?;
@@ -865,60 +849,6 @@ impl StateStore {
             )?;
         }
         tx.commit()?;
-        Ok(())
-    }
-
-    pub fn comments(&self, issue_key: &str) -> Result<Vec<CommentRow>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, issue_key, author, author_id, created, base_updated, base_body,
-                    remote_updated, remote_body, deleted_remote
-             FROM comment WHERE issue_key = ?1 ORDER BY created, id",
-        )?;
-        let rows = stmt.query_map([issue_key], |r| {
-            Ok(CommentRow {
-                id: r.get(0)?,
-                issue_key: r.get(1)?,
-                author: r.get(2)?,
-                author_id: r.get(3)?,
-                created: r
-                    .get::<_, Option<String>>(4)?
-                    .as_deref()
-                    .and_then(parse_timestamp),
-                base_updated: r
-                    .get::<_, Option<String>>(5)?
-                    .as_deref()
-                    .and_then(parse_timestamp),
-                base_body: r.get(6)?,
-                remote_updated: r
-                    .get::<_, Option<String>>(7)?
-                    .as_deref()
-                    .and_then(parse_timestamp),
-                remote_body: r.get(8)?,
-                deleted_remote: r.get::<_, i64>(9)? != 0,
-            })
-        })?;
-        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
-    }
-
-    pub fn record_comment_base(
-        &self,
-        issue_key: &str,
-        id: &str,
-        body: &str,
-        updated: Option<&DateTime<Utc>>,
-    ) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO comment (id, issue_key, base_body, base_updated, remote_body, remote_updated)
-             VALUES (?1, ?2, ?3, ?4, ?3, ?4)
-             ON CONFLICT(issue_key, id) DO UPDATE SET
-               base_body = excluded.base_body, base_updated = excluded.base_updated",
-            params![
-                id,
-                issue_key,
-                body,
-                updated.map(crate::api::model::format_timestamp)
-            ],
-        )?;
         Ok(())
     }
 
@@ -1571,14 +1501,6 @@ impl StateStore {
             .execute("DELETE FROM conflict WHERE issue_key = ?1", [issue_key])?;
         Ok(())
     }
-
-    /// Description as rich text, for whichever snapshot the caller wants.
-    pub fn description_of(&self, raw: &serde_json::Value, markup: Markup) -> RichText {
-        crate::api::normalize::rich_text(
-            raw.get("fields").and_then(|f| f.get("description")),
-            markup,
-        )
-    }
 }
 
 const ISSUE_COLUMNS: &str = "key, id, base_raw, base_updated, base_desc, base_md_hash,
@@ -1640,7 +1562,6 @@ fn issue_row_from(r: &rusqlite::Row<'_>) -> Result<IssueRow> {
                 .with_detail("issue", key.clone())
                 .with_hint(crate::store::recovery_hint("state.db"))
             })?,
-            description: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
             md_hash: r.get::<_, Option<String>>(5)?.unwrap_or_default(),
         }),
         _ => None,
@@ -1655,10 +1576,6 @@ fn issue_row_from(r: &rusqlite::Row<'_>) -> Result<IssueRow> {
                 .with_detail("issue", key.clone())
                 .with_hint(crate::store::recovery_hint("state.db"))
             })?,
-            fetched_at: r
-                .get::<_, Option<String>>(8)?
-                .as_deref()
-                .and_then(parse_timestamp),
         }),
         _ => None,
     };
@@ -1669,7 +1586,6 @@ fn issue_row_from(r: &rusqlite::Row<'_>) -> Result<IssueRow> {
         base,
         remote,
         file_path: r.get(9)?,
-        parent_key: r.get(10)?,
         deleted_remote: r.get::<_, i64>(11)? != 0,
         viewed_at: r
             .get::<_, Option<String>>(12)?
@@ -1712,6 +1628,7 @@ pub fn content_hash(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::api::model::*;
+    use crate::api::RichText;
     use serde_json::{json, Value};
 
     fn issue(key: &str, updated: &str) -> RemoteIssue {
@@ -1804,6 +1721,16 @@ mod tests {
         );
     }
 
+    /// Whether each stored comment is marked deleted on the server.
+    fn comments_deleted(s: &StateStore) -> Vec<bool> {
+        let mut stmt = s
+            .conn
+            .prepare("SELECT deleted_remote FROM comment")
+            .unwrap();
+        let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+        rows.collect::<std::result::Result<_, _>>().unwrap()
+    }
+
     #[test]
     fn comments_track_remote_deletion_instead_of_vanishing() {
         let s = StateStore::in_memory().unwrap();
@@ -1816,17 +1743,15 @@ mod tests {
             body: RichText::Wiki("hi".into()),
         });
         s.upsert_remote(&i).unwrap();
-        assert_eq!(s.comments("P-1").unwrap().len(), 1);
+        assert_eq!(comments_deleted(&s), [false]);
 
         let empty = issue("P-1", "2026-08-02T00:00:00Z");
         s.upsert_remote(&empty).unwrap();
-        let comments = s.comments("P-1").unwrap();
         assert_eq!(
-            comments.len(),
-            1,
+            comments_deleted(&s),
+            [true],
             "the row must survive so a merge can see the deletion"
         );
-        assert!(comments[0].deleted_remote);
     }
 
     #[test]

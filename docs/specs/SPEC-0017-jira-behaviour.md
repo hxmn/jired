@@ -31,13 +31,13 @@ Scope: Jira Cloud and Data Center behaviour that `rules`, `value`, `tui` and the
 
 ## Content formats
 
-- ADF puts a set of marks into one order and takes an image as a link to it. `tests/roundtrip.rs` therefore compares the shape of a
+- ADF puts a set of marks into one order and takes an image as a link to it. `src/convert/tests.rs` therefore compares the shape of a
   Cloud table, and checks that a second trip changes nothing.
 - Wiki markup carries a mention's user, not the name shown for it. A table with mentions is compared by shape.
 - Jira links bare issue keys, and they are read back as keys.
 
 ## Data Center description and tokens
 
-- Some WADL resources start their path with a slash and some do not. `tests/dc_spec_contract.rs` trims it.
+- Some WADL resources start their path with a slash and some do not. `src/api/datacenter/routes/tests.rs` trims it.
 - `getUser` is the method id of both `myself` and `user`, and only one takes `expand`. The test finds an exception by id and parameter.
 - An Atlassian API token starts with `ATATT`. `tests/no_secrets.rs` refuses it in fixtures.

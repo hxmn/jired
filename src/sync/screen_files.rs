@@ -249,6 +249,7 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
 
 /// What a server holding `current` would hold after `ops`: a tab the plan
 /// created is given the id `new:<name>`.
+#[cfg(test)]
 pub fn apply(current: &model::Screen, ops: &[ScreenOp]) -> model::Screen {
     let mut screen = current.clone();
     let id_of = |r: &TabRef| match r {

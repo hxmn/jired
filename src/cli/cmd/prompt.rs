@@ -220,12 +220,6 @@ impl Ui {
         }
     }
 
-    /// Ask for a line of text, accepting an empty answer as "no answer".
-    pub fn ask_optional(&self, label: &str, help: Option<&str>) -> Result<Option<String>> {
-        let value = self.ask_raw(label, help, None)?;
-        Ok((!value.is_empty()).then_some(value))
-    }
-
     fn ask_raw(&self, label: &str, help: Option<&str>, default: Option<&str>) -> Result<String> {
         self.require_interactive(label)?;
         self.emit("");

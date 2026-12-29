@@ -59,6 +59,7 @@ pub fn user_field_value(user_id: Option<&str>) -> Value {
 }
 
 /// Wiki-markup mention syntax.
+#[cfg(test)]
 pub fn mention_markup(user_id: &str) -> String {
     format!("[~{user_id}]")
 }

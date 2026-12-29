@@ -77,10 +77,6 @@ impl WatchScreen {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-
     /// The plan as it stands: what ticking has added, and what it has taken off.
     pub fn changes(&self) -> Changes {
         let mut changes = Changes::default();

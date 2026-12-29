@@ -4,7 +4,7 @@
 
 ## Decision
 
-Data Center routes come from a hand-written table (`src/api/datacenter/routes.rs`), named by the WADL's own method ids and checked against the vendored 10.7.4 description by a test (`tests/dc_spec_contract.rs`); no codegen, since the WADL carries no payload schema.
+Data Center routes come from a hand-written table (`src/api/datacenter/routes.rs`), named by the WADL's own method ids and checked against the vendored 10.7.4 description by a test (`src/api/datacenter/routes/tests.rs`); no codegen, since the WADL carries no payload schema.
 
 ## Where it applies
 

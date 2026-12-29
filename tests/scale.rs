@@ -145,6 +145,21 @@ fn run(dir: &Path, fixtures: &Path, label: &'static str, args: &[&str]) -> Timed
     }
 }
 
+/// The file of issue `number`, whose key jired pads with zeros in the name.
+fn issue_path(dir: &Path, number: usize) -> PathBuf {
+    let is_issue = |name: &str| {
+        name.strip_prefix("BIG-")
+            .and_then(|rest| rest.split_once(". "))
+            .is_some_and(|(digits, _)| digits.parse() == Ok(number))
+    };
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_str().is_some_and(is_issue))
+        .unwrap()
+        .path()
+}
+
 fn db_size(dir: &Path) -> u64 {
     ["state.db", "state.db-wal", "session.db"]
         .iter()
@@ -182,12 +197,7 @@ fn a_large_workspace_stays_workable() {
 
     let dirty = ISSUES / 10;
     for i in 1..=dirty {
-        // Named by `naming`: a literal `BIG-1.` misses zero-padded names (ADR-0070).
-        let name = jired::project::naming::file_name(
-            &format!("BIG-{i}"),
-            &format!("Issue number {i} with a reasonably long summary line"),
-        );
-        let path = dir.path().join(&name);
+        let path = issue_path(dir.path(), i);
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, text.replace("- scale", "- scale\n- touched")).unwrap();
     }

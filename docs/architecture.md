@@ -46,7 +46,7 @@ and the project-settings and workflow-designer modules the administration work
 reads — recorded with the host replaced by a reserved name and otherwise byte for byte
 as the server sent them. `src/api/datacenter/routes.rs` names every REST route
 jired calls by the `method id` the description gives it, and
-`tests/dc_spec_contract.rs` checks the table against the files: a route that
+`src/api/datacenter/routes/tests.rs` checks the table against the files: a route that
 does not exist, a method spelled wrong, or a query parameter the server never
 declared fails the build. The routes jired calls are all in the platform and
 Agile descriptions, and the Data Center fixtures replay those same two files, so

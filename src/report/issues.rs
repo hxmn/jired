@@ -63,7 +63,6 @@ impl Dim {
 /// source the report reads.
 #[derive(Debug, Clone, Default)]
 pub struct Facts {
-    pub key: String,
     pub sprint: Vec<String>,
     pub issue_type: String,
     pub status: String,
@@ -82,7 +81,6 @@ impl Facts {
     /// bucket behind a status name is the server's and not in the file.
     pub fn from_frontmatter(fm: &Frontmatter, category: Option<String>) -> Self {
         Self {
-            key: fm.key.clone(),
             sprint: fm.sprint.clone(),
             issue_type: fm.issue_type.clone(),
             status: fm.status.clone(),
@@ -103,7 +101,6 @@ impl Facts {
     pub fn from_remote(issue: &crate::api::RemoteIssue) -> Self {
         let f = &issue.fields;
         Self {
-            key: issue.key.clone(),
             sprint: f.sprint.clone(),
             issue_type: f.issue_type.clone(),
             status: f.status.clone(),
@@ -356,9 +353,8 @@ fn chunks(s: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
-    fn issue(key: &str, sprints: &[&str], issue_type: &str) -> Facts {
+    fn issue(sprints: &[&str], issue_type: &str) -> Facts {
         Facts {
-            key: key.into(),
             sprint: sprints.iter().map(|s| s.to_string()).collect(),
             issue_type: issue_type.into(),
             ..Facts::default()
@@ -380,10 +376,10 @@ mod tests {
     #[test]
     fn a_matrix_counts_every_sprint_an_issue_was_in() {
         let issues = vec![
-            issue("T-1", &["Sprint 9", "Sprint 10"], "Story"),
-            issue("T-2", &["Sprint 10"], "Bug"),
-            issue("T-3", &["Sprint 10"], "Story"),
-            issue("T-4", &[], "Task"),
+            issue(&["Sprint 9", "Sprint 10"], "Story"),
+            issue(&["Sprint 10"], "Bug"),
+            issue(&["Sprint 10"], "Story"),
+            issue(&[], "Task"),
         ];
         let report = IssuesReport::build(&[Dim::Sprint, Dim::Type], &issues);
         assert_eq!(report.by, ["sprint", "type"]);
@@ -409,7 +405,7 @@ mod tests {
 
     #[test]
     fn one_field_is_a_list_of_counts() {
-        let issues = vec![issue("T-1", &[], "Story"), issue("T-2", &[], "Story")];
+        let issues = vec![issue(&[], "Story"), issue(&[], "Story")];
         let report = IssuesReport::build(&[Dim::Type], &issues);
         assert!(report.columns.is_empty());
         assert_eq!(report.rows.len(), 1);
@@ -419,7 +415,7 @@ mod tests {
 
     #[test]
     fn a_pipe_in_a_value_does_not_split_the_markdown_cell() {
-        let issues = vec![issue("T-1", &["A | B"], "Story")];
+        let issues = vec![issue(&["A | B"], "Story")];
         let md = IssuesReport::build(&[Dim::Sprint], &issues).markdown();
         assert!(md.contains("| A \\| B | 1 |"), "{md}");
     }

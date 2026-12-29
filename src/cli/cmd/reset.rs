@@ -26,7 +26,6 @@ impl ResetArgs {
     pub fn options(&self) -> crate::sync::reset::ResetOptions {
         crate::sync::reset::ResetOptions {
             issues: self.issues.clone(),
-            dry_run: self.dry_run,
             include_new: self.include_new,
         }
     }

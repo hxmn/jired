@@ -59,11 +59,7 @@ pub struct SearchPage {
     pub next_page_token: Option<String>,
 }
 
-impl SearchPage {
-    pub fn is_last(&self) -> bool {
-        self.next_page_token.is_none() && self.start_at + self.issues.len() >= self.total
-    }
-}
+impl SearchPage {}
 
 /// Who a user search may answer with.
 ///
@@ -78,9 +74,6 @@ pub enum UserScope<'a> {
     Any,
     /// Those who can be assigned this issue.
     Issue(&'a str),
-    /// Those who can be assigned anything in this project — the answer when
-    /// there is no issue yet, as when creating one.
-    Project(&'a str),
 }
 
 /// One REST module a server publishes a machine-readable description of.
@@ -105,7 +98,6 @@ pub struct SpecModule {
 /// A module's description, exactly as the server sent it.
 #[derive(Debug, Clone)]
 pub struct ApiSpec {
-    pub module: SpecModule,
     /// What the server said it sent, so a login page can be told from a spec.
     pub media_type: String,
     pub bytes: Vec<u8>,
@@ -215,9 +207,6 @@ pub trait Issues: Send + Sync {
     /// here, which is what lets `push` plan one operation for both.
     async fn move_subtask_parent(&self, key: &str, parent: &str) -> Result<()>;
 
-    /// Every worklog on an issue, for the case the issue payload paged them.
-    async fn worklogs(&self, key: &str) -> Result<Vec<RemoteWorklog>>;
-
     async fn add_worklog(&self, key: &str, worklog: &WorklogInput) -> Result<RemoteWorklog>;
 
     async fn update_worklog(
@@ -286,9 +275,6 @@ pub trait Issues: Send + Sync {
     /// update carrying `assignee` fails on those instances for a reason that
     /// names a screen rather than a person.
     async fn assign(&self, key: &str, user_id: Option<&str>) -> Result<()>;
-
-    /// Every comment on an issue, for the case the issue payload paged them.
-    async fn comments(&self, key: &str) -> Result<Vec<RemoteComment>>;
 
     async fn add_comment(&self, key: &str, body: &RichText) -> Result<RemoteComment>;
 
@@ -364,9 +350,6 @@ pub trait Projects: Send + Sync {
 
     /// Every version a project has, released and archived ones included.
     async fn versions(&self, project: &str) -> Result<Vec<Version>>;
-
-    /// One version by id, as the server holds it now.
-    async fn version(&self, id: &str) -> Result<Version>;
 
     async fn create_version(&self, input: &VersionInput) -> Result<Version>;
 

@@ -5,7 +5,6 @@
 //! [`format_local`] is what it *shows*, and the two must not be confused —
 //! a record that moves with whoever reads it is not a record.
 
-use crate::api::Markup;
 pub use crate::value::{
     format_local, format_local_iso, format_timestamp, jql_timestamp, names_a_zone,
     parse_local_timestamp, parse_timestamp, UserRef,
@@ -778,14 +777,6 @@ pub enum RichText {
 }
 
 impl RichText {
-    pub fn markup(&self) -> Option<Markup> {
-        match self {
-            RichText::Adf(_) => Some(Markup::Adf),
-            RichText::Wiki(_) => Some(Markup::Wiki),
-            RichText::Empty => None,
-        }
-    }
-
     pub fn is_empty(&self) -> bool {
         match self {
             RichText::Empty => true,
@@ -806,7 +797,9 @@ impl RichText {
         }
     }
 
-    pub fn from_storage(markup: Markup, raw: &str) -> Self {
+    #[cfg(test)]
+    pub fn from_storage(markup: crate::api::Markup, raw: &str) -> Self {
+        use crate::api::Markup;
         if raw.is_empty() {
             return RichText::Empty;
         }
@@ -974,15 +967,6 @@ impl RemoteIssue {
     pub fn summary(&self) -> &str {
         &self.fields.summary
     }
-    pub fn status(&self) -> &str {
-        &self.fields.status
-    }
-    pub fn assignee_name(&self) -> Option<&str> {
-        self.fields
-            .assignee
-            .as_ref()
-            .map(|u| u.display_name.as_str())
-    }
 
     /// Which of Jira's three buckets the status falls in: `new`,
     /// `indeterminate`, `done`, or empty when the server did not say.
@@ -1020,7 +1004,6 @@ pub struct RemoteWorklog {
     pub updated: Option<DateTime<Utc>>,
     /// Jira's own rendering of the duration — `2h 30m`.
     pub time_spent: String,
-    pub time_spent_seconds: u64,
     pub comment: RichText,
 }
 
@@ -1107,11 +1090,6 @@ impl ScreenMeta {
     pub fn carries(&self, id: &str) -> bool {
         self.fields.contains_key(id)
     }
-
-    /// What a person calls this field, if the screen named it.
-    pub fn display_name(&self, id: &str) -> Option<&str> {
-        self.fields.get(id).map(|f| f.name.as_str())
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1150,6 +1128,7 @@ pub struct ChangelogItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::Markup;
 
     #[test]
     fn timestamps_normalize_to_utc() {

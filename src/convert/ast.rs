@@ -19,6 +19,7 @@ impl Document {
         Self { blocks }
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.blocks.is_empty()
     }
@@ -29,7 +30,7 @@ impl Document {
             for b in blocks {
                 match b {
                     Block::Raw(r) => out.push(r.id.clone()),
-                    Block::BlockQuote(inner) => walk(inner, out),
+                    Block::Quote(inner) => walk(inner, out),
                     Block::BulletList(items) | Block::OrderedList { items, .. } => {
                         for i in items {
                             walk(&i.content, out);
@@ -51,7 +52,7 @@ impl Document {
                             walk_inlines(&i.content, out);
                         }
                     }
-                    Block::CodeBlock { .. } | Block::Rule => {}
+                    Block::Code { .. } | Block::Rule => {}
                 }
             }
         }
@@ -80,11 +81,11 @@ pub enum Block {
         level: u8,
         content: Vec<Inline>,
     },
-    CodeBlock {
+    Code {
         language: Option<String>,
         code: String,
     },
-    BlockQuote(Vec<Block>),
+    Quote(Vec<Block>),
     BulletList(Vec<ListItem>),
     OrderedList {
         start: u32,
@@ -213,6 +214,7 @@ impl RawStore {
         self.blocks.truncate(len);
     }
 
+    #[cfg(test)]
     pub fn blocks(&self) -> &[RawBlock] {
         &self.blocks
     }
@@ -225,6 +227,7 @@ impl RawStore {
         self.blocks.iter().find(|b| b.id == id)
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.blocks.is_empty()
     }
@@ -351,7 +354,7 @@ mod tests {
         let inner = store.insert("{\"b\":2}".into(), "".into(), "media".into());
         let doc = Document::new(vec![
             Block::Raw(outer.clone()),
-            Block::BlockQuote(vec![Block::Paragraph(vec![Inline::Raw(inner.clone())])]),
+            Block::Quote(vec![Block::Paragraph(vec![Inline::Raw(inner.clone())])]),
         ]);
         let mut ids = doc.raw_ids();
         ids.sort();

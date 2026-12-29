@@ -26,8 +26,6 @@ pub struct WriteOutcome {
     pub relative: String,
     pub renamed_from: Option<String>,
     pub content_hash: String,
-    /// False when the file already had exactly this content.
-    pub changed: bool,
 }
 
 pub struct Projector {
@@ -153,7 +151,6 @@ impl Projector {
             relative: target,
             renamed_from,
             content_hash: hash,
-            changed: !unchanged,
         })
     }
 
@@ -233,7 +230,6 @@ mod tests {
         let p = Projector::new(dir.path());
         let out = p.write(&doc("PROJ-1", "First task"), None).unwrap();
         assert_eq!(out.relative, "PROJ-0001. First task.md");
-        assert!(out.changed);
 
         let back = p.read(&out.relative).unwrap();
         assert_eq!(back.frontmatter.key, "PROJ-1");
@@ -252,13 +248,13 @@ mod tests {
             .unwrap();
 
         let second = p.write(&d, Some(&first.relative)).unwrap();
-        assert!(!second.changed, "an unchanged issue must not be rewritten");
         assert_eq!(
             modified,
             std::fs::metadata(p.path_of(&second.relative))
                 .unwrap()
                 .modified()
-                .unwrap()
+                .unwrap(),
+            "an unchanged issue must not be rewritten"
         );
     }
 

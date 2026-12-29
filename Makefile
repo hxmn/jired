@@ -50,8 +50,7 @@ run: ## Run jired; pass arguments with ARGS="..."
 check: fmt-check lint test ## Run what the pre-commit hook runs
 
 # Integration tests that only read the tree; they cost nothing beside the unit tests.
-FAST_TESTS := --test conventions --test dc_spec_contract --test exit_codes \
-	--test layering --test release_rule
+FAST_TESTS := --test conventions --test layering --test release_rule
 E2E_TESTS := --test e2e --test interactive --test no_secrets --test schema_contract
 
 .PHONY: test
@@ -59,8 +58,8 @@ test: ## Run the fast unit tests (budget: 1 minute)
 	$(TEST_ENV) $(CARGO) test --lib --bins $(FAST_TESTS)
 
 .PHONY: test-all
-test-all: test ## Run all unit tests, the property suite included
-	$(TEST_ENV) $(CARGO) test --test roundtrip
+test-all: ## Run all unit tests, the slow ones included
+	$(TEST_ENV) $(CARGO) test --lib --bins $(FAST_TESTS) -- --include-ignored
 
 .PHONY: e2e
 e2e: ## Run the end-to-end tests (budget: 3 minutes)

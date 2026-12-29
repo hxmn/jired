@@ -290,10 +290,8 @@ mod tests {
             remote: Some(RemoteSnapshot {
                 raw: serde_json::json!({ "fields": fields }),
                 updated: at(updated),
-                fetched_at: None,
             }),
             file_path: None,
-            parent_key: None,
             deleted_remote: false,
             viewed_at: None,
         }
@@ -377,7 +375,6 @@ mod tests {
         only_base.base = Some(BaseSnapshot {
             raw: serde_json::json!({"fields": {"summary": "From base", "issuetype": {"name": "Bug"}}}),
             updated: at("2026-08-01T00:00:00Z"),
-            description: String::new(),
             md_hash: String::new(),
         });
         only_base.remote = None;

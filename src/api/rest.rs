@@ -361,7 +361,6 @@ impl Server for Rest {
     async fn api_spec(&self, module: &SpecModule) -> Result<Option<ApiSpec>> {
         let doc = self.http.get_document(&module.path, &module.accept).await?;
         Ok(doc.map(|doc| ApiSpec {
-            module: module.clone(),
             media_type: doc.media_type,
             bytes: doc.bytes,
         }))
@@ -809,11 +808,6 @@ impl Issues for Rest {
             .await
     }
 
-    async fn worklogs(&self, key: &str) -> Result<Vec<RemoteWorklog>> {
-        let values = self.worklog_values(key).await?;
-        Ok(normalize::worklogs_from(Some(&json!(values)), self.markup()).0)
-    }
-
     async fn add_worklog(&self, key: &str, worklog: &WorklogInput) -> Result<RemoteWorklog> {
         let v = self
             .http
@@ -1054,15 +1048,6 @@ impl Issues for Rest {
             )
             .await?;
         Ok(())
-    }
-
-    /// Every comment, paged.
-    ///
-    /// Both deployments declare `startAt` and `maxResults` here — unlike the
-    /// worklog route, where only Cloud does — so one loop serves both.
-    async fn comments(&self, key: &str) -> Result<Vec<RemoteComment>> {
-        let values = self.comment_values(key).await?;
-        Ok(normalize::comments_from(Some(&json!(values)), self.markup()).0)
     }
 
     async fn add_comment(&self, key: &str, body: &RichText) -> Result<RemoteComment> {
@@ -1367,11 +1352,6 @@ impl Projects for Rest {
                     .collect()
             })
             .unwrap_or_default())
-    }
-
-    async fn version(&self, id: &str) -> Result<Version> {
-        let v = self.get(&routes::GET_VERSION, &[("id", id)], &[]).await?;
-        version_from_json(&v).ok_or_else(|| unreadable_version(id, v))
     }
 
     async fn create_version(&self, input: &VersionInput) -> Result<Version> {
@@ -2171,11 +2151,6 @@ pub(crate) fn cloud_user_search(prefix: &str, query: &str, scope: UserScope<'_>)
             prefix,
             &[],
             &[("query", query), ("issueKey", key), ("maxResults", "20")],
-        ),
-        UserScope::Project(project) => crate::api::cloud::FIND_ASSIGNABLE_USERS.url(
-            prefix,
-            &[],
-            &[("query", query), ("project", project), ("maxResults", "20")],
         ),
     }
 }

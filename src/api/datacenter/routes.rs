@@ -4,7 +4,7 @@
 //! describes itself: Jersey serves a WADL beside each REST module it mounts,
 //! listing every resource, method and query parameter. `jired fetch-spec`
 //! fetches those; `docs/specs/datacenter/10.7.4/` carries a recorded set; and
-//! `tests/dc_spec_contract.rs` checks this table against it, so a route that
+//! `src/api/datacenter/routes/tests.rs` checks this table against it, so a route that
 //! does not exist, a method spelled wrong, or a parameter the server never
 //! declared fails the build rather than a user's push.
 //!
@@ -205,7 +205,6 @@ route!(
     "project/{projectIdOrKey}/versions",
 );
 route!(CREATE_VERSION, "createVersion", "POST", Api, "version");
-route!(GET_VERSION, "getVersion", "GET", Api, "version/{id}");
 route!(
     /// Renaming, re-dating, releasing and archiving are all this one call, and
     /// it merges: a field the body leaves out is one the version keeps.
@@ -938,6 +937,7 @@ route!(
 );
 
 /// Every route above, for the contract test to check and for a reader to count.
+#[cfg(test)]
 pub const ALL: &[&Route] = &[
     &SERVER_INFO,
     &MYSELF,
@@ -952,7 +952,6 @@ pub const ALL: &[&Route] = &[
     &RESOLUTIONS,
     &PROJECT_VERSIONS,
     &CREATE_VERSION,
-    &GET_VERSION,
     &UPDATE_VERSION,
     &CREATE_FILTER,
     &GET_FILTER,
@@ -1047,6 +1046,7 @@ pub const ALL: &[&Route] = &[
 /// in the same place as the rule. The contract test asserts none of these is
 /// a route — if Atlassian ever gives one a REST equivalent, that test is where
 /// the news arrives.
+#[cfg(test)]
 pub const OUTSIDE_THE_SPEC: &[(&str, &str)] = &[
     (
         "/secure/MoveSubTaskParent!default.jspa",
@@ -1071,174 +1071,4 @@ pub const OUTSIDE_THE_SPEC: &[(&str, &str)] = &[
 ];
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_url_substitutes_and_encodes_its_arguments() {
-        assert_eq!(
-            GET_ISSUE.url(
-                "/rest/api/2",
-                &[("issueIdOrKey", "DC-77")],
-                &[("fields", "*all")]
-            ),
-            "/rest/api/2/issue/DC-77?fields=*all"
-        );
-        assert_eq!(
-            UPDATE_COMMENT.url(
-                "/rest/api/2",
-                &[("issueIdOrKey", "DC-77"), ("id", "10500")],
-                &[],
-            ),
-            "/rest/api/2/issue/DC-77/comment/10500"
-        );
-        assert_eq!(
-            BOARD_SPRINTS.url(
-                "/rest/agile/1.0",
-                &[("boardId", "12")],
-                &[("startAt", "0"), ("maxResults", "50")],
-            ),
-            "/rest/agile/1.0/board/12/sprint?startAt=0&maxResults=50"
-        );
-        assert_eq!(
-            GET_ISSUE.url("/rest/api/2", &[("issueIdOrKey", "A B/C")], &[]),
-            "/rest/api/2/issue/A%20B%2FC"
-        );
-        assert_eq!(
-            FIND_USERS.url("/rest/api/2", &[], &[("username", "a&b=c")]),
-            "/rest/api/2/user/search?username=a%26b%3Dc"
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "the server does not declare")]
-    fn an_undeclared_query_parameter_is_a_programming_error() {
-        GET_ISSUE.url(
-            "/rest/api/2",
-            &[("issueIdOrKey", "DC-77")],
-            &[("field", "*all")],
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "no argument for")]
-    fn a_missing_path_argument_is_a_programming_error() {
-        GET_ISSUE.url("/rest/api/2", &[], &[]);
-    }
-
-    /// A route nothing lists is a route the contract never checks, which is the
-    /// one way this table could quietly stop describing what jired sends.
-    #[test]
-    fn every_route_is_in_the_table() {
-        let listed: Vec<&str> = ALL.iter().map(|r| r.id).collect();
-        for id in [
-            "getServerInfo",
-            "getUser",
-            "getPermissions",
-            "getFields",
-            "getAllProjects",
-            "getProject",
-            "getIssueAllTypes",
-            "getStatuses",
-            "getAllStatuses",
-            "getPriorities",
-            "getResolutions",
-            "getProjectVersions",
-            "createVersion",
-            "getVersion",
-            "updateVersion",
-            "createFilter",
-            "getFilter",
-            "editFilter",
-            "deleteFilter",
-            "getFavouriteFilters",
-            "addSharePermission",
-            "deleteSharePermission",
-            "getAssignedPermissionScheme",
-            "getPermissionSchemes",
-            "getPermissionScheme",
-            "createPermissionScheme",
-            "updatePermissionScheme",
-            "deletePermissionScheme",
-            "assignPermissionScheme",
-            "getAllPermissions",
-            "getProjectRoles",
-            "findGroups",
-            "createPermissionGrant",
-            "deletePermissionSchemeEntity",
-            "getProjectRole",
-            "createProjectRole",
-            "partialUpdateProjectRole",
-            "deleteProjectRole",
-            "addActorUsers",
-            "deleteActor",
-            "getAllTabs",
-            "getAllFields",
-            "getFieldsToAdd",
-            "addTab",
-            "renameTab",
-            "deleteTab",
-            "moveTab",
-            "addField",
-            "removeField",
-            "moveField",
-            "getUsersFromGroup",
-            "createUser",
-            "updateUser",
-            "removeUser",
-            "createGroup",
-            "removeGroup",
-            "addUserToGroup",
-            "removeUserFromGroup",
-            "searchUsingSearchRequest",
-            "getIssue",
-            "editIssue",
-            "createIssue",
-            "getEditIssueMeta",
-            "getCreateIssueMetaProjectIssueTypes",
-            "getCreateIssueMetaFields",
-            "assign",
-            "getTransitions",
-            "doTransition",
-            "getComments",
-            "addComment",
-            "updateComment",
-            "deleteComment",
-            "getIssueWorklog",
-            "addWorklog",
-            "updateWorklog",
-            "deleteWorklog",
-            "getIssueLinkTypes",
-            "linkIssues",
-            "deleteIssueLink",
-            "getRemoteIssueLinks",
-            "createOrUpdateRemoteIssueLink",
-            "deleteRemoteIssueLinkById",
-            "setProperty",
-            "addAttachment",
-            "addWatcher",
-            "removeWatcher",
-            "findUsers",
-            "findAssignableUsers",
-            "getAllBoards",
-            "getConfiguration",
-            "getProjects",
-            "getAllSprints",
-            "createSprint",
-            "getSprint",
-            "partiallyUpdateSprint",
-            "moveIssuesToSprint",
-            "moveIssuesToBacklog",
-        ] {
-            assert!(listed.contains(&id), "{id} is missing from ALL");
-        }
-        assert_eq!(ALL.len(), 99, "a route was added without a test naming it");
-
-        assert_eq!(
-            ALL.iter().filter(|r| r.module == Module::Agile).count(),
-            9,
-            "the Agile routes: boards, configuration, projects, sprints, \
-             create, get one, update one, sprint issues, backlog issues"
-        );
-    }
-}
+mod tests;

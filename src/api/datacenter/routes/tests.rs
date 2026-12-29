@@ -17,9 +17,176 @@
 //! at all. What goes in a request body is checked by the end-to-end tests
 //! against the recorded fixtures, not here.
 
-use jired::api::datacenter::routes::{self, Module, Route};
+use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+
+#[test]
+fn a_url_substitutes_and_encodes_its_arguments() {
+    assert_eq!(
+        GET_ISSUE.url(
+            "/rest/api/2",
+            &[("issueIdOrKey", "DC-77")],
+            &[("fields", "*all")]
+        ),
+        "/rest/api/2/issue/DC-77?fields=*all"
+    );
+    assert_eq!(
+        UPDATE_COMMENT.url(
+            "/rest/api/2",
+            &[("issueIdOrKey", "DC-77"), ("id", "10500")],
+            &[],
+        ),
+        "/rest/api/2/issue/DC-77/comment/10500"
+    );
+    assert_eq!(
+        BOARD_SPRINTS.url(
+            "/rest/agile/1.0",
+            &[("boardId", "12")],
+            &[("startAt", "0"), ("maxResults", "50")],
+        ),
+        "/rest/agile/1.0/board/12/sprint?startAt=0&maxResults=50"
+    );
+    assert_eq!(
+        GET_ISSUE.url("/rest/api/2", &[("issueIdOrKey", "A B/C")], &[]),
+        "/rest/api/2/issue/A%20B%2FC"
+    );
+    assert_eq!(
+        FIND_USERS.url("/rest/api/2", &[], &[("username", "a&b=c")]),
+        "/rest/api/2/user/search?username=a%26b%3Dc"
+    );
+}
+
+#[test]
+#[should_panic(expected = "the server does not declare")]
+fn an_undeclared_query_parameter_is_a_programming_error() {
+    GET_ISSUE.url(
+        "/rest/api/2",
+        &[("issueIdOrKey", "DC-77")],
+        &[("field", "*all")],
+    );
+}
+
+#[test]
+#[should_panic(expected = "no argument for")]
+fn a_missing_path_argument_is_a_programming_error() {
+    GET_ISSUE.url("/rest/api/2", &[], &[]);
+}
+
+/// A route nothing lists is a route the contract never checks, which is the
+/// one way this table could quietly stop describing what jired sends.
+#[test]
+fn every_route_is_in_the_table() {
+    let listed: Vec<&str> = ALL.iter().map(|r| r.id).collect();
+    for id in [
+        "getServerInfo",
+        "getUser",
+        "getPermissions",
+        "getFields",
+        "getAllProjects",
+        "getProject",
+        "getIssueAllTypes",
+        "getStatuses",
+        "getAllStatuses",
+        "getPriorities",
+        "getResolutions",
+        "getProjectVersions",
+        "createVersion",
+        "updateVersion",
+        "createFilter",
+        "getFilter",
+        "editFilter",
+        "deleteFilter",
+        "getFavouriteFilters",
+        "addSharePermission",
+        "deleteSharePermission",
+        "getAssignedPermissionScheme",
+        "getPermissionSchemes",
+        "getPermissionScheme",
+        "createPermissionScheme",
+        "updatePermissionScheme",
+        "deletePermissionScheme",
+        "assignPermissionScheme",
+        "getAllPermissions",
+        "getProjectRoles",
+        "findGroups",
+        "createPermissionGrant",
+        "deletePermissionSchemeEntity",
+        "getProjectRole",
+        "createProjectRole",
+        "partialUpdateProjectRole",
+        "deleteProjectRole",
+        "addActorUsers",
+        "deleteActor",
+        "getAllTabs",
+        "getAllFields",
+        "getFieldsToAdd",
+        "addTab",
+        "renameTab",
+        "deleteTab",
+        "moveTab",
+        "addField",
+        "removeField",
+        "moveField",
+        "getUsersFromGroup",
+        "createUser",
+        "updateUser",
+        "removeUser",
+        "createGroup",
+        "removeGroup",
+        "addUserToGroup",
+        "removeUserFromGroup",
+        "searchUsingSearchRequest",
+        "getIssue",
+        "editIssue",
+        "createIssue",
+        "getEditIssueMeta",
+        "getCreateIssueMetaProjectIssueTypes",
+        "getCreateIssueMetaFields",
+        "assign",
+        "getTransitions",
+        "doTransition",
+        "getComments",
+        "addComment",
+        "updateComment",
+        "deleteComment",
+        "getIssueWorklog",
+        "addWorklog",
+        "updateWorklog",
+        "deleteWorklog",
+        "getIssueLinkTypes",
+        "linkIssues",
+        "deleteIssueLink",
+        "getRemoteIssueLinks",
+        "createOrUpdateRemoteIssueLink",
+        "deleteRemoteIssueLinkById",
+        "setProperty",
+        "addAttachment",
+        "addWatcher",
+        "removeWatcher",
+        "findUsers",
+        "findAssignableUsers",
+        "getAllBoards",
+        "getConfiguration",
+        "getProjects",
+        "getAllSprints",
+        "createSprint",
+        "getSprint",
+        "partiallyUpdateSprint",
+        "moveIssuesToSprint",
+        "moveIssuesToBacklog",
+    ] {
+        assert!(listed.contains(&id), "{id} is missing from ALL");
+    }
+    assert_eq!(ALL.len(), 98, "a route was added without a test naming it");
+
+    assert_eq!(
+        ALL.iter().filter(|r| r.module == Module::Agile).count(),
+        9,
+        "the Agile routes: boards, configuration, projects, sprints, \
+         create, get one, update one, sprint issues, backlog issues"
+    );
+}
 
 /// The version of Jira the vendored description came from. Named once: it is
 /// in three file names and in the message a failure prints.
@@ -129,7 +296,7 @@ fn every_route_jired_uses_is_declared_by_the_server_with_the_same_method() {
     let api = declared(Module::Api);
     let agile = declared(Module::Agile);
 
-    for route in routes::ALL {
+    for route in ALL {
         let spec = match route.module {
             Module::Api => &api,
             Module::Agile => &agile,
@@ -158,7 +325,7 @@ fn no_route_sends_a_query_parameter_the_server_does_not_declare() {
     let api = declared(Module::Api);
     let agile = declared(Module::Agile);
 
-    for route in routes::ALL {
+    for route in ALL {
         let spec = match route.module {
             Module::Api => &api,
             Module::Agile => &agile,
@@ -192,7 +359,7 @@ fn every_allowed_exception_is_still_an_exception() {
 
     for (id, param) in UNDECLARED_BUT_HONOURED {
         // By id and parameter: `getUser` is also the id of `myself` (SPEC-0017).
-        let route = routes::ALL
+        let route = ALL
             .iter()
             .find(|r| r.id == *id && r.query.contains(param))
             .unwrap_or_else(|| {
@@ -216,7 +383,7 @@ fn the_route_ids_match_the_servers_own_names() {
     let api = declared(Module::Api);
     let agile = declared(Module::Agile);
 
-    for route in routes::ALL {
+    for route in ALL {
         let spec = match route.module {
             Module::Api => &api,
             Module::Agile => &agile,
@@ -231,7 +398,7 @@ fn the_route_ids_match_the_servers_own_names() {
 }
 
 /// The four things jired reaches that the REST API does not offer are listed
-/// in `routes::OUTSIDE_THE_SPEC` with a reason each. This checks the list is
+/// in `OUTSIDE_THE_SPEC` with a reason each. This checks the list is
 /// honest: none of them is a route, and none has quietly become one.
 #[test]
 fn what_jired_reaches_outside_the_rest_api_is_listed_and_absent_from_it() {
@@ -239,16 +406,16 @@ fn what_jired_reaches_outside_the_rest_api_is_listed_and_absent_from_it() {
     let agile = declared(Module::Agile);
 
     assert_eq!(
-        routes::OUTSIDE_THE_SPEC.len(),
+        OUTSIDE_THE_SPEC.len(),
         4,
         "the wizard, the attachment bytes, the project settings page, and the \
          description itself"
     );
 
-    for (path, why) in routes::OUTSIDE_THE_SPEC {
+    for (path, why) in OUTSIDE_THE_SPEC {
         assert!(!why.is_empty(), "{path} is listed without a reason");
         assert!(
-            !routes::ALL.iter().any(|r| r.path == *path),
+            !ALL.iter().any(|r| r.path == *path),
             "{path} is both a route and an exception to the routes"
         );
         let trimmed = path.trim_start_matches('/');

@@ -20,7 +20,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::{Line, Span};
 use ratatui::Frame;
 
-pub use crate::tui::catalog::{Catalog, KnownIssue};
+pub use crate::tui::catalog::Catalog;
 
 /// Issue types every Jira has, used only when the workspace knows none.
 const STOCK_TYPES: &[&str] = &["Task", "Story", "Bug", "Epic", "Sub-task"];
@@ -331,6 +331,7 @@ fn split_labels(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::catalog::KnownIssue;
     use crate::tui::controller::keys::{ctrl, key, typed};
     use crate::tui::controller::Overlay;
     use crate::tui::render_lines;

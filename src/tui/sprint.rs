@@ -38,7 +38,6 @@ pub struct KnownBoard {
 pub struct BoardSprint {
     pub board_id: String,
     pub name: String,
-    pub state: crate::api::SprintState,
 }
 
 /// What the command line already supplied; the form starts from these.
@@ -506,17 +505,14 @@ mod tests {
             BoardSprint {
                 board_id: "12".into(),
                 name: "Sprint 41".into(),
-                state: "closed".into(),
             },
             BoardSprint {
                 board_id: "12".into(),
                 name: "Sprint 42".into(),
-                state: "active".into(),
             },
             BoardSprint {
                 board_id: "19".into(),
                 name: "Support 7".into(),
-                state: "active".into(),
             },
         ]
     }

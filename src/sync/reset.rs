@@ -142,7 +142,6 @@ impl Plan {
 #[derive(Debug, Clone, Default)]
 pub struct ResetOptions {
     pub issues: Vec<String>,
-    pub dry_run: bool,
     pub include_new: bool,
 }
 
@@ -172,7 +171,6 @@ pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
     let field_map = engine.field_map()?;
     let base_url = engine.base_url().to_string();
     let render_ctx = RenderContext {
-        markup: engine.markup(),
         base_url: &base_url,
         ignored_custom: &field_map.ignored,
     };
@@ -434,7 +432,6 @@ pub fn refresh(engine: &Engine, key: &str, file: &str) -> Result<String> {
     let field_map = engine.field_map()?;
     let base_url = engine.base_url().to_string();
     let render_ctx = RenderContext {
-        markup: engine.markup(),
         base_url: &base_url,
         ignored_custom: &field_map.ignored,
     };

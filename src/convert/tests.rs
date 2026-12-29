@@ -13,11 +13,231 @@
 //! | AST → ADF → AST | a Cloud issue changes shape on push |
 //! | AST → wiki → AST | a Data Center issue changes shape on push |
 
-use jired::convert::ast::{
-    normalize_inlines, Block, Document, Inline, ListItem, RawStore, Table, TaskItem,
-};
-use jired::convert::{adf, markdown, wiki};
+use super::ast::{normalize_inlines, Block, Document, Inline, ListItem, RawStore, Table, TaskItem};
+use super::*;
 use proptest::prelude::*;
+
+/// What a caller reports has to say what panicked and where, or the one
+/// line it is left with is no use to anyone fixing it.
+#[test]
+fn a_guarded_panic_comes_back_as_its_message_and_place() {
+    let caught = guarded(|| -> usize { "Ф"[1..].len() }).unwrap_err();
+    assert!(caught.contains("is not a char boundary"), "{caught}");
+    assert!(
+        caught.replace('\\', "/").contains("src/convert/tests.rs:"),
+        "{caught}"
+    );
+    assert_eq!(guarded(|| 7), Ok(7));
+}
+
+/// An image in a table cell is a block where a Markdown cell holds one
+/// line, so the cell rendered it flattened and an untouched file read as
+/// an edited region, refusing the issue's push. The table now comes in
+/// whole as one region, and goes back as it came.
+#[test]
+fn a_table_with_an_image_in_a_cell_pushes_back_untouched() {
+    let media = serde_json::json!({"type": "mediaSingle", "content": [
+        {"type": "media", "attrs": {"id": "m1", "type": "file", "collection": "c"}}]});
+    let adf = serde_json::json!({"type": "doc", "version": 1, "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "before"}]},
+        {"type": "table", "content": [{"type": "tableRow", "content": [
+            {"type": "tableCell", "content": [media]},
+            {"type": "tableCell", "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "x"}]}]}]}]}]});
+    let converted = to_markdown(&RichText::Adf(adf.clone()));
+    assert!(edited_regions(&converted.markdown, &converted.raw).is_empty());
+    let back = from_markdown(&converted.markdown, Markup::Adf, &converted.raw);
+    assert_eq!(back, RichText::Adf(adf));
+
+    let wiki = "|{color:red}hot{color}|b|";
+    let converted = to_markdown(&RichText::Wiki(wiki.into()));
+    assert!(edited_regions(&converted.markdown, &converted.raw).is_empty());
+    let back = from_markdown(&converted.markdown, Markup::Wiki, &converted.raw);
+    assert_eq!(back, RichText::Wiki(wiki.into()));
+}
+
+/// A region of a text written with `\r\n` is written into the file with
+/// `\n`, as everything else is, and that is not an edit to it. What goes
+/// back is still the original, `\r\n` and all.
+#[test]
+fn a_region_of_a_windows_text_is_untouched_in_the_file() {
+    let wiki = "Figures:\r\n\r\n||Site||Before||\r\n|north|61|\r\n|south||8|\r\n\r\nDone.";
+    let converted = to_markdown(&RichText::Wiki(wiki.into()));
+    assert_eq!(converted.raw.len(), 1, "{converted:?}");
+    assert!(converted.raw[0].approx_md.contains("\r\n"), "{converted:?}");
+    assert!(!converted.markdown.contains('\r'), "{converted:?}");
+
+    let file = converted.markdown.trim();
+    assert_eq!(edited_regions(file, &converted.raw), Vec::<String>::new());
+    let back = from_markdown(file, Markup::Wiki, &converted.raw);
+    let RichText::Wiki(back) = back else {
+        panic!("{back:?}")
+    };
+    assert!(
+        back.contains("||Site||Before||\r\n|north|61|\r\n|south||8|"),
+        "{back:?}"
+    );
+
+    let edited = file.replace("|north|61|", "|north|62|");
+    assert_eq!(
+        edited_regions(&edited, &converted.raw),
+        vec![converted.raw[0].id.clone()]
+    );
+}
+
+#[test]
+fn empty_rich_text_converts_to_nothing() {
+    let c = to_markdown(&RichText::Empty);
+    assert!(c.markdown.is_empty());
+    assert!(!c.is_lossy());
+    assert_eq!(from_markdown("", Markup::Adf, &[]), RichText::Empty);
+}
+
+/// The gate has to survive a region that is not at the left margin: a panel
+/// inside a quote or a list is rendered with its container's prefix on every
+/// line, markers included, and that prefix is not an edit.
+#[test]
+fn a_region_inside_a_container_is_not_an_edit() {
+    use ast::{Block, Document, ListItem, RawStore};
+
+    let mut store = RawStore::new();
+    let quoted = store.insert(
+        "{\"n\":1}".into(),
+        "> **Warning**\n\nmind the gap".into(),
+        "panel (warning)".into(),
+    );
+    let listed = store.insert(
+        "{\"n\":2}".into(),
+        "**[jired: mediaSingle — read-only]**".into(),
+        "mediaSingle".into(),
+    );
+    let doc = Document::new(vec![
+        Block::Quote(vec![Block::Raw(quoted)]),
+        Block::BulletList(vec![ListItem {
+            content: vec![Block::Raw(listed)],
+        }]),
+    ]);
+    let md = markdown::render(&doc, &store);
+
+    assert_eq!(
+        edited_regions(&md, store.blocks()),
+        Vec::<String>::new(),
+        "nothing was edited:\n{md}"
+    );
+
+    let touched = md.replace("mind the gap", "mind the step");
+    assert_eq!(
+        edited_regions(&touched, store.blocks()),
+        vec![store.blocks()[0].id.clone()]
+    );
+}
+
+/// The indent is not only on the marker's line. An inline region opens
+/// mid-line and its body runs on, so every line after the first carries the
+/// container's continuation indent — three spaces under `1. ` — while the
+/// store keeps the approximation without one.
+#[test]
+fn a_region_whose_body_runs_past_the_first_line_is_not_an_edit() {
+    use ast::{Block, Document, Inline, ListItem, RawStore};
+
+    let mut store = RawStore::new();
+    let numbered = store.insert(
+        "{\"n\":1}".into(),
+        "**[jired: color macro — read-only]**\ndополнен следующими величинами:".into(),
+        "color".into(),
+    );
+    let nested = store.insert(
+        "{\"n\":2}".into(),
+        "first\n  indented by the region itself\nlast".into(),
+        "expand".into(),
+    );
+    let doc = Document::new(vec![
+        Block::OrderedList {
+            start: 1,
+            items: vec![ListItem {
+                content: vec![Block::Paragraph(vec![Inline::Raw(numbered)])],
+            }],
+        },
+        Block::BulletList(vec![ListItem {
+            content: vec![Block::BulletList(vec![ListItem {
+                content: vec![Block::Paragraph(vec![
+                    Inline::Text("see ".into()),
+                    Inline::Raw(nested),
+                ])],
+            }])],
+        }]),
+    ]);
+    let md = markdown::render(&doc, &store);
+
+    assert_eq!(
+        edited_regions(&md, store.blocks()),
+        Vec::<String>::new(),
+        "nothing was edited:\n{md}"
+    );
+
+    let touched = md.replace("indented by the region itself", "moved by hand");
+    assert_eq!(
+        edited_regions(&touched, store.blocks()),
+        vec![store.blocks()[1].id.clone()]
+    );
+}
+
+/// `--allow-lossy` leaves the file's own text behind as Markdown — and
+/// leaves the list it was written inside standing, which a marker line
+/// removed wholesale would not.
+#[test]
+fn unwrapping_a_region_keeps_its_text_and_its_container() {
+    use ast::{Block, Document, Inline, ListItem, RawStore};
+
+    let mut store = RawStore::new();
+    let alone = store.insert("{\"n\":1}".into(), "at the margin".into(), "media".into());
+    let listed = store.insert("{\"n\":2}".into(), "inside a bullet".into(), "media".into());
+    let inline = store.insert(
+        "{\"n\":3}".into(),
+        "first line\nsecond line".into(),
+        "color".into(),
+    );
+    let doc = Document::new(vec![
+        Block::Raw(alone),
+        Block::BulletList(vec![ListItem {
+            content: vec![
+                Block::Paragraph(vec![Inline::Text("a note".into())]),
+                Block::Raw(listed),
+            ],
+        }]),
+        Block::OrderedList {
+            start: 1,
+            items: vec![ListItem {
+                content: vec![Block::Paragraph(vec![
+                    Inline::Text("step ".into()),
+                    Inline::Raw(inline),
+                ])],
+            }],
+        },
+    ]);
+    let md = markdown::render(&doc, &store);
+    let ids: Vec<String> = store.blocks().iter().map(|b| b.id.clone()).collect();
+
+    let flat = markdown::unwrap_regions(&md, &ids);
+    assert!(!flat.contains("jired:raw"), "markers remain:\n{flat}");
+    assert_eq!(
+        flat,
+        "at the margin\n\n- a note\n\n  inside a bullet\n\n1. step first line\n   second line\n",
+        "{flat}"
+    );
+}
+
+#[test]
+fn a_missing_region_counts_as_edited() {
+    let raw = vec![RawBlock {
+        id: "rabc123".into(),
+        ordinal: 0,
+        node_json: "{}".into(),
+        approx_md: "approx".into(),
+        label: "panel".into(),
+    }];
+    assert_eq!(edited_regions("no markers here", &raw), vec!["rabc123"]);
+}
 
 /// Text fragments that stress escaping without generating shapes the format
 /// itself cannot hold (leading/trailing space, empty strings, newlines).
@@ -117,7 +337,7 @@ fn leaf_block() -> impl Strategy<Value = Block> {
                 content: vec![Inline::Text(name.to_string())],
             }),
         2 => (prop::option::of("[a-z]{2,6}"), code())
-            .prop_map(|(language, code)| Block::CodeBlock { language, code }),
+            .prop_map(|(language, code)| Block::Code { language, code }),
         1 => Just(Block::Rule),
     ]
 }
@@ -134,7 +354,7 @@ fn block() -> impl Strategy<Value = Block> {
         2 => prop::collection::vec(list_item(), 1..4).prop_map(Block::BulletList),
         2 => (1u32..5, prop::collection::vec(list_item(), 1..4))
             .prop_map(|(start, items)| Block::OrderedList { start, items }),
-        1 => prop::collection::vec(leaf_block(), 1..3).prop_map(Block::BlockQuote),
+        1 => prop::collection::vec(leaf_block(), 1..3).prop_map(Block::Quote),
     ]
 }
 
@@ -449,16 +669,16 @@ fn an_edited_region_is_detected_as_edited() {
     let text = markdown::render(&ast, &store);
     let raw = store.blocks().to_vec();
 
-    assert!(jired::convert::edited_regions(&text, &raw).is_empty());
+    assert!(crate::convert::edited_regions(&text, &raw).is_empty());
 
     let tampered = text.replace("original text", "tampered text");
     assert_eq!(
-        jired::convert::edited_regions(&tampered, &raw),
+        crate::convert::edited_regions(&tampered, &raw),
         vec![raw[0].id.clone()],
     );
 
     assert_eq!(
-        jired::convert::edited_regions("nothing here", &raw),
+        crate::convert::edited_regions("nothing here", &raw),
         vec![raw[0].id.clone()],
     );
 }
@@ -474,44 +694,44 @@ proptest! {
     #[test]
     fn rich_text_survives_the_issue_file_around_it(doc in document()) {
         let md = markdown::render(&doc, &RawStore::new()).trim().to_string();
-        let mut issue = jired::doc::IssueDoc::parse(
+        let mut issue = crate::doc::IssueDoc::parse(
             "---\nkey: A-1\nid: \"1\"\nsummary: s\njired: {}\n---\n\n# s\n",
         )
         .unwrap();
         issue.description = md.clone();
         for id in ["1", "2"] {
-            issue.comments.push(jired::doc::CommentBlock {
-                id: jired::doc::CommentId::Existing(id.into()),
+            issue.comments.push(crate::doc::CommentBlock {
+                id: crate::doc::CommentId::Existing(id.into()),
                 author: "A".into(),
                 timestamp: "t".into(),
                 note: String::new(),
                 body: md.clone(),
             });
         }
-        issue.comments.push(jired::doc::CommentBlock {
-            id: jired::doc::CommentId::New,
+        issue.comments.push(crate::doc::CommentBlock {
+            id: crate::doc::CommentId::New,
             author: String::new(),
             timestamp: String::new(),
             note: String::new(),
             body: md.clone(),
         });
-        issue.worklogs.push(jired::doc::WorklogEntry {
-            id: jired::doc::WorklogId::Existing("9".into()),
+        issue.worklogs.push(crate::doc::WorklogEntry {
+            id: crate::doc::WorklogId::Existing("9".into()),
             time_spent: "1h".into(),
             author: "A".into(),
             started: String::new(),
             body: md.clone(),
         });
         let file = issue.render().unwrap();
-        let back = jired::doc::IssueDoc::parse(&file).unwrap();
+        let back = crate::doc::IssueDoc::parse(&file).unwrap();
         prop_assert_eq!(&back.description, &md, "\n--- file ---\n{}", file);
         let ids: Vec<_> = back.comments.iter().map(|c| c.id.clone()).collect();
         prop_assert_eq!(
             ids,
             vec![
-                jired::doc::CommentId::Existing("1".into()),
-                jired::doc::CommentId::Existing("2".into()),
-                jired::doc::CommentId::New,
+                crate::doc::CommentId::Existing("1".into()),
+                crate::doc::CommentId::Existing("2".into()),
+                crate::doc::CommentId::New,
             ],
             "\n--- file ---\n{}", file
         );

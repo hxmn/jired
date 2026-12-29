@@ -181,7 +181,6 @@ pub(crate) fn existing(client: &dyn Agile, boards: &[Board]) -> Vec<BoardSprint>
         out.extend(sprints.into_iter().map(|s| BoardSprint {
             board_id: s.board_id.unwrap_or_else(|| board.id.clone()),
             name: s.name,
-            state: s.state,
         }));
     }
     out

@@ -42,15 +42,6 @@ pub fn user_search_url(prefix: &str, query: &str, scope: UserScope<'_>) -> Strin
             &[],
             &[("username", query), ("issueKey", key), ("maxResults", "20")],
         ),
-        UserScope::Project(project) => routes::FIND_ASSIGNABLE_USERS.url(
-            prefix,
-            &[],
-            &[
-                ("username", query),
-                ("project", project),
-                ("maxResults", "20"),
-            ],
-        ),
     }
 }
 
@@ -167,10 +158,6 @@ mod tests {
         assert_eq!(
             user_search_url("/rest/api/2", "ja", UserScope::Issue("DC-77")),
             "/rest/api/2/user/assignable/search?username=ja&issueKey=DC-77&maxResults=20"
-        );
-        assert_eq!(
-            user_search_url("/rest/api/2", "ja", UserScope::Project("DC")),
-            "/rest/api/2/user/assignable/search?username=ja&project=DC&maxResults=20"
         );
         assert_eq!(
             crate::api::rest::cloud_user_search("/rest/api/3", "ja", UserScope::Issue("PROJ-1")),

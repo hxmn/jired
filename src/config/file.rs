@@ -52,10 +52,6 @@ impl ConfigFile {
         }
     }
 
-    pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
-    }
-
     /// Read a dotted key such as `server.url`, stringifying scalars.
     pub fn get(&self, key: &str) -> Option<String> {
         let mut item: &Item = self.doc.as_item();

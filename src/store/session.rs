@@ -1,7 +1,7 @@
 //! `.jired/session.db` — identity and credential references [M1.5].
 
 use crate::api::{AuthKind, Deployment, Myself};
-use crate::auth::{self, CredStore, SecretStorage, StoredSecret};
+use crate::auth::{self, CredStore, StoredSecret};
 use crate::error::{JiredError, Result};
 use crate::store::{migrate, now_rfc3339, open_db, Migration};
 use crate::workspace::{restrict_file_mode, Workspace};
@@ -45,7 +45,6 @@ UPDATE account SET secret_store =
 #[derive(Debug, Clone)]
 pub struct Account {
     pub id: i64,
-    pub profile: String,
     pub base_url: String,
     pub deployment: Deployment,
     pub auth_kind: AuthKind,
@@ -192,7 +191,6 @@ ON CONFLICT(profile) DO UPDATE SET
             None => None,
             Some(r) => Some(Account {
                 id: r.0,
-                profile: r.1,
                 base_url: r.2,
                 deployment: Deployment::parse(&r.3)?,
                 auth_kind: AuthKind::parse(&r.4)?,
@@ -220,19 +218,6 @@ ON CONFLICT(profile) DO UPDATE SET
             params![me.display_name, me.account_id, now_rfc3339(), account_id],
         )?;
         Ok(())
-    }
-
-    /// Forget the account, removing the keychain entry too.
-    pub fn logout(&self) -> Result<()> {
-        if let Some(account) = self.account()? {
-            auth::delete(&account.secret);
-        }
-        self.conn.execute("DELETE FROM account", [])?;
-        Ok(())
-    }
-
-    pub fn secret_storage(&self) -> Result<Option<SecretStorage>> {
-        Ok(self.account()?.map(|a| a.secret.storage()))
     }
 
     /// Move an account's credential to another backend.

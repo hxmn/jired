@@ -51,10 +51,6 @@ pub const READ_ONLY: &[&str] = &["reporter", "created", "updated", "url", "jired
 /// jired would otherwise write one issue's content over another's.
 pub const IDENTITY: &[&str] = &["key", "id"];
 
-pub fn is_editable(field: &str) -> bool {
-    EDITABLE.contains(&field)
-}
-
 /// Whether two `sprint:` lists differ only in the sprints the issue has been
 /// through, and not in the one it is in now.
 ///

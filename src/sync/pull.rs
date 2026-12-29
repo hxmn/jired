@@ -229,7 +229,6 @@ pub fn run_scoped(
     let fields = engine.field_map()?;
     let base_url = engine.base_url().to_string();
     let render_ctx = RenderContext {
-        markup,
         base_url: &base_url,
         ignored_custom: &fields.ignored,
     };
@@ -1326,7 +1325,6 @@ pub fn settle_in_place(
     let base_doc = render_issue(
         &parse_snapshot(&base.raw, markup, &names, key)?,
         &RenderContext {
-            markup,
             base_url: &base_url,
             ignored_custom: &names.ignored,
         },

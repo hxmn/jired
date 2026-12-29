@@ -48,13 +48,6 @@ impl Context {
         Self::build(g, conn, out, workspace, true)
     }
 
-    /// Context for `init`: the workspace is *this* directory, whether or not it
-    /// exists yet. Deliberately not `discover`ing — running `init` inside a
-    /// subdirectory of an existing workspace must set up here, not up there.
-    pub fn open_uninitialized(g: &GlobalArgs, out: Out) -> Result<Self> {
-        Self::open_uninitialized_with(g, &ConnectionArgs::default(), out)
-    }
-
     pub fn open_uninitialized_with(
         g: &GlobalArgs,
         conn: &ConnectionArgs,

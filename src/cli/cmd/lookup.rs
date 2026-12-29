@@ -44,7 +44,6 @@ pub fn doc(engine: &Engine, key: &str) -> Result<(crate::doc::IssueDoc, Source)>
     let rendered = render_issue(
         &issue,
         &RenderContext {
-            markup: engine.markup(),
             base_url: engine.base_url(),
             ignored_custom: &fields.ignored,
         },

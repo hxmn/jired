@@ -618,7 +618,6 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             let base_doc = render_issue(
                 &base_issue,
                 &RenderContext {
-                    markup,
                     base_url: &base_url,
                     ignored_custom: &fields.ignored,
                 },
@@ -816,7 +815,6 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             ops,
             args,
             &file.relative,
-            markup,
             &base_url,
         ) {
             Ok(result) => {
@@ -1417,18 +1415,11 @@ fn finish_unsettled_creates(
             )?;
             let confirmed = crate::api::block_on(client.issue(&row.key))?;
             let confirmed = with_web_links(ctx, engine, client, confirmed);
-            rewrite_keeping(
-                engine,
-                &confirmed,
-                path,
-                engine.markup(),
-                &base_url,
-                |rebuilt| {
-                    for f in &follow_ups {
-                        keep_unapplied(rebuilt, &doc, &f.action);
-                    }
-                },
-            )
+            rewrite_keeping(engine, &confirmed, path, &base_url, |rebuilt| {
+                for f in &follow_ups {
+                    keep_unapplied(rebuilt, &doc, &f.action);
+                }
+            })
         })();
         match finished {
             Ok(()) => {
@@ -1509,7 +1500,6 @@ fn finish_create(
     notify: bool,
 ) -> Result<(IssueResult, Vec<String>)> {
     let new_key = new_key.to_string();
-    let markup = engine.markup();
 
     // A failed follow-up does not stop the others: the issue exists anyway (ADR-0073).
     let mut failure_kinds: Vec<Option<&'static str>> = vec![None];
@@ -1590,7 +1580,7 @@ fn finish_create(
         .map(|(f, _)| f)
         .collect();
     let base_url = engine.base_url().to_string();
-    rewrite_keeping(engine, &confirmed, file, markup, &base_url, |rebuilt| {
+    rewrite_keeping(engine, &confirmed, file, &base_url, |rebuilt| {
         for f in &failed {
             keep_unapplied(rebuilt, doc, &f.action);
         }
@@ -2056,7 +2046,6 @@ fn verify(
         let rendered = render_issue(
             &issue,
             &RenderContext {
-                markup: engine.markup(),
                 base_url: &base_url,
                 ignored_custom: &ignored,
             },
@@ -3828,7 +3817,6 @@ fn execute(
     ops: Vec<Op>,
     args: &PushOptions,
     file: &str,
-    markup: Markup,
     base_url: &str,
 ) -> Result<IssueResult> {
     let journal: Vec<(String, String)> = ops
@@ -3978,7 +3966,7 @@ fn execute(
         });
     }
 
-    rewrite_after_push(engine, &confirmed, file, markup, base_url)?;
+    rewrite_after_push(engine, &confirmed, file, base_url)?;
     engine.state.clear_ops(key)?;
 
     Ok(IssueResult {
@@ -4252,10 +4240,9 @@ fn rewrite_after_push(
     engine: &Engine,
     issue: &RemoteIssue,
     file: &str,
-    markup: Markup,
     base_url: &str,
 ) -> Result<()> {
-    rewrite_keeping(engine, issue, file, markup, base_url, |_| {})
+    rewrite_keeping(engine, issue, file, base_url, |_| {})
 }
 
 /// [`rewrite_after_push`], with `keep` given the rebuilt file to put local
@@ -4268,7 +4255,6 @@ fn rewrite_keeping(
     engine: &Engine,
     issue: &RemoteIssue,
     file: &str,
-    markup: Markup,
     base_url: &str,
     keep: impl FnOnce(&mut IssueDoc),
 ) -> Result<()> {
@@ -4277,7 +4263,6 @@ fn rewrite_keeping(
     let rendered = render_issue(
         issue,
         &RenderContext {
-            markup,
             base_url,
             ignored_custom: &ignored,
         },

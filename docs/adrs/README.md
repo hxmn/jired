@@ -87,3 +87,4 @@ decision it depends on by its ID.
 | [ADR-0080](ADR-0080-never-drop-an-edit-silently.md) | Push refuses or reports an edit it cannot send, and never guesses |
 | [ADR-0081](ADR-0081-administration-file-push-and-pull.md) | Administration files change the server in a safe order and infer nothing drastic |
 | [ADR-0082](ADR-0082-grouping-folders-are-views-over-base.md) | Grouping folders are disposable views over base |
+| [ADR-0083](ADR-0083-the-library-is-private.md) | The library is private |

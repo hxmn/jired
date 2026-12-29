@@ -41,7 +41,7 @@
 | Recorded fixtures | `JiraApi` trait mocked by a fixture player; fixtures written by hand, and the Data Center ones replay the vendored 10.7.4 description (ADR-0027); `jired-record` can record from a live Cloud site but writes only part of what the fixture client reads (M7.4). Cover: pagination, 429/Retry-After, stale-update, partial push failure, ADF vs wiki payloads |
 | E2E CLI | `assert_cmd` over stdout/stderr/exit codes for init→pull→edit→diff→push --dry-run→push against the fixture client (`tests/e2e.rs`); JSON validated against shipped schemas (`jsonschema`, `tests/schema_contract.rs`) |
 | Interactive | `rexpect` drives the forms and prompts through a pseudo-terminal (`tests/interactive.rs`, Unix only) |
-| Contract | Every Data Center route checked against the vendored WADL (`tests/dc_spec_contract.rs`); exit codes, error schema, README and this plan kept in step (`tests/exit_codes.rs`) |
+| Contract | Every Data Center route checked against the vendored WADL (`src/api/datacenter/routes/tests.rs`); exit codes, error schema, README and the specification kept in step (`src/error.rs`) |
 
 ## The gate: `make ci`
 

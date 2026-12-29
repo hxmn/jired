@@ -3,7 +3,7 @@
 //! Every failure path in jired maps to exactly one [`ExitCode`]. The mapping is a
 //! public contract documented in `docs/specs/SPEC-0001-commands.md` and consumed by agents,
 //! so it must never drift silently: [`ExitCode::ALL`] is the one table, the
-//! generated agent docs are rendered from it, and `tests/exit_codes.rs` holds
+//! generated agent docs are rendered from it, and the tests below hold
 //! the schema, the README and the specification to it.
 
 use std::fmt;
@@ -451,5 +451,75 @@ mod tests {
         assert_eq!(json["kind"], "conflict");
         assert_eq!(json["details"]["issue"], "PROJ-1");
         assert_eq!(json["hint"], "run jired pull");
+    }
+
+    fn read(name: &str) -> String {
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name))
+            .unwrap()
+            .replace("\r\n", "\n")
+    }
+
+    #[test]
+    fn the_error_schema_lists_exactly_the_codes_and_kinds() {
+        let schema: serde_json::Value = serde_json::from_str(&read("schemas/error.json")).unwrap();
+        let codes: Vec<i64> = schema["properties"]["code"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        let kinds: Vec<&str> = schema["properties"]["kind"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        let failures: Vec<_> = ExitCode::ALL
+            .iter()
+            .filter(|(_, kind, _)| kind.is_some())
+            .collect();
+        assert_eq!(
+            codes,
+            failures
+                .iter()
+                .map(|(c, _, _)| i64::from(c.as_i32()))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            kinds,
+            failures
+                .iter()
+                .map(|(_, k, _)| k.unwrap())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn the_readme_table_is_the_table() {
+        let readme = read("README.md");
+        for (code, _, meaning) in ExitCode::ALL {
+            let row = format!("| {} | {meaning} |", code.as_i32());
+            assert!(readme.contains(&row), "README.md has no row `{row}`");
+        }
+    }
+
+    #[test]
+    fn the_specification_names_every_code() {
+        let spec = read("docs/specs/SPEC-0001-commands.md");
+        let line = spec
+            .lines()
+            .skip_while(|l| !l.starts_with("**Exit codes:**"))
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" ");
+        for (code, kind, _) in ExitCode::ALL {
+            let name = kind.unwrap_or("ok").replace('_', " ");
+            let short = name.split(' ').next().unwrap();
+            assert!(
+                line.contains(&format!("`{}`", code.as_i32())) && line.contains(short),
+                "commands.md's exit-code line lacks {} ({name}): {line}",
+                code.as_i32()
+            );
+        }
     }
 }
