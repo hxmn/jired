@@ -80,13 +80,17 @@ impl Window {
     /// From `first` to `last`, both counted: the window a person names when
     /// the question is "the week of the 19th" rather than "the last N days".
     ///
-    /// `None` when the dates run backwards or span more than [`MAX_DAYS`].
+    /// `None` when the dates run backwards, span more than [`MAX_DAYS`] or
+    /// have a year of more than four digits.
     pub fn between(
         first: NaiveDate,
         last: NaiveDate,
         now: DateTime<Utc>,
         offset: FixedOffset,
     ) -> Option<Self> {
+        if !(1..=9999).contains(&first.year()) || !(1..=9999).contains(&last.year()) {
+            return None;
+        }
         let days = u32::try_from((last - first).num_days() + 1).ok()?;
         if !(1..=MAX_DAYS).contains(&days) {
             return None;
@@ -556,7 +560,7 @@ impl TimeReport {
                         by_day: vec![0; columns],
                         entries: 0,
                     });
-                    person.issues.last_mut().expect("just pushed")
+                    person.issues.last_mut().expect("an issue was pushed above")
                 };
                 booked.seconds += seconds;
                 booked.by_day[column] += seconds;
@@ -1562,6 +1566,7 @@ mod tests {
         assert_eq!(w.dates().last().unwrap().to_string(), "2026-10-23");
         assert_eq!(w.back(now), Some(4));
         assert!(Window::between(day("2026-10-23"), day("2026-10-19"), now, utc()).is_none());
+        assert!(Window::between(NaiveDate::MAX, NaiveDate::MAX, now, utc()).is_none());
         let ahead = Window::between(day("2026-10-26"), day("2026-10-30"), now, utc()).unwrap();
         assert_eq!(ahead.back(now), None);
     }

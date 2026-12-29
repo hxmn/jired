@@ -678,8 +678,8 @@ fn split_leading_status(text: &str) -> (Option<String>, &str) {
     let Some(rest) = text.strip_prefix('`') else {
         return (None, text);
     };
-    match rest.find('`') {
-        Some(end) => (Some(rest[..end].to_string()), rest[end + 1..].trim_start()),
+    match rest.split_once('`') {
+        Some((status, title)) => (Some(status.to_string()), title.trim_start()),
         None => (None, text),
     }
 }
@@ -778,21 +778,19 @@ fn parse_comments(content: &str) -> Result<Vec<CommentBlock>> {
 /// `[c-10812] Jane Doe — 2026-08-15T10:32:00Z` or `[new] optional note`.
 fn parse_comment_heading(text: &str) -> Result<CommentBlock> {
     let rest = text.trim();
-    let inner_end = rest.find(']').ok_or_else(|| {
+    let (before, tail) = rest.split_once(']').ok_or_else(|| {
         JiredError::usage(format!(
             "comment heading has no `[id]` marker: `### {rest}`"
         ))
         .with_hint("use `### [new]` for a new comment")
     })?;
-    let marker = rest[1..inner_end].trim();
-    let tail = rest[inner_end + 1..].trim();
-
-    if !rest.starts_with('[') {
+    let Some(marker) = before.strip_prefix('[') else {
         return Err(JiredError::usage(format!(
             "comment heading must start with `[`: `### {rest}`"
         ))
         .with_hint("use `### [new]` for a new comment, or leave an existing `[c-…]` id alone"));
-    }
+    };
+    let (marker, tail) = (marker.trim(), tail.trim());
 
     if marker.eq_ignore_ascii_case("new") {
         return Ok(CommentBlock {
@@ -875,22 +873,22 @@ fn parse_worklogs(content: &str) -> Result<Vec<WorklogEntry>> {
 /// without inventing an author for the person writing it.
 fn parse_worklog_heading(text: &str) -> Result<WorklogEntry> {
     let rest = text.trim();
-    if !rest.starts_with('[') {
+    let Some(inner) = rest.strip_prefix('[') else {
         return Err(JiredError::generic(format!(
             "worklog heading must start with `[`: `### {rest}`"
         ))
         .with_hint("use `### [new] 2h 30m` to book time"));
-    }
-    let inner_end = rest.find(']').ok_or_else(|| {
+    };
+    let (marker, tail) = inner.split_once(']').ok_or_else(|| {
         JiredError::generic(format!(
             "worklog heading has no `[id]` marker: `### {rest}`"
         ))
         .with_hint("use `### [new] 2h 30m` to book time")
     })?;
-    let marker = rest[1..inner_end].trim();
+    let marker = marker.trim();
 
     // Editors mangle the em dash, so a hyphen separates too (ADR-0043).
-    let tail = rest[inner_end + 1..].trim().replace(" - ", " — ");
+    let tail = tail.trim().replace(" - ", " — ");
     let mut parts = tail
         .split('—')
         .map(str::trim)
@@ -962,20 +960,15 @@ fn parse_attachments(content: &str) -> Vec<AttachmentLine> {
     content
         .lines()
         .filter_map(|line| {
-            let t = line.trim().strip_prefix("- ")?;
-            let name_end = t.find("](")?;
-            let filename = t[1..name_end].to_string();
-            let rest = &t[name_end + 2..];
+            let link = line.trim().strip_prefix("- [")?;
+            let (filename, rest) = link.split_once("](")?;
             // Older files hold the path bare, without `<…>` (ADR-0043).
             let (path, after) = if let Some(inner) = rest.strip_prefix('<') {
-                let end = inner.find(">)")?;
-                (
-                    inner[..end].replace("%3C", "<").replace("%3E", ">"),
-                    &inner[end + 2..],
-                )
+                let (path, after) = inner.split_once(">)")?;
+                (path.replace("%3C", "<").replace("%3E", ">"), after)
             } else {
-                let end = rest.find(')')?;
-                (rest[..end].to_string(), &rest[end + 1..])
+                let (path, after) = rest.split_once(')')?;
+                (path.to_string(), after)
             };
             let note = after
                 .trim()
@@ -983,7 +976,7 @@ fn parse_attachments(content: &str) -> Vec<AttachmentLine> {
                 .trim_end_matches(')')
                 .to_string();
             Some(AttachmentLine {
-                filename,
+                filename: filename.to_string(),
                 path,
                 note,
             })
@@ -994,6 +987,77 @@ fn parse_attachments(content: &str) -> Vec<AttachmentLine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    /// Lines a person could leave behind: the file's own syntax, cut short,
+    /// doubled or mixed with letters of more than one byte.
+    fn edited_text() -> impl Strategy<Value = String> {
+        let piece = prop::sample::select(vec![
+            "\n",
+            "\n",
+            "- ",
+            "[",
+            "]",
+            "](",
+            "(",
+            ")",
+            "<",
+            ">)",
+            ">",
+            "é",
+            "— ",
+            " - ",
+            "`",
+            "```",
+            "~~~",
+            "#",
+            "## Comments",
+            "## Attachments",
+            "## Worklogs",
+            "## Checklist",
+            "### ",
+            "### [new]",
+            "[c-1]",
+            "[w-1]",
+            "@[",
+            "x",
+            " ",
+            "\\",
+            "- [x] ",
+            "- [ ] ",
+            "---",
+            ": ",
+            "\r\n",
+        ]);
+        prop::collection::vec(piece, 0..24).prop_map(|pieces| pieces.concat())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(4000))]
+
+        /// The file is edited by hand, so any text may stand in it.
+        #[test]
+        fn no_edited_body_panics_the_parser(body in edited_text(), section in prop::sample::select(vec!["Comments", "Worklogs", "Attachments", "Checklist"])) {
+            for text in [
+                format!("---\nkey: A-1\nid: \"1\"\njired: {{}}\n---\n\n{body}"),
+                format!("---\nkey: A-1\nid: \"1\"\njired: {{}}\n---\n\n# s\n\n## {section}\n\n{body}"),
+            ] {
+                if let Ok(doc) = IssueDoc::parse(&text) {
+                    let _ = doc.render();
+                }
+                let _ = section_headings(&text);
+                let _ = misplaced_comment_headings(&text);
+                let _ = assign_entry_id(&text, section, 0, "c-9");
+            }
+            let _ = split_leading_key(&body);
+            let _ = split_leading_status(&body);
+            let _ = parse_comment_heading(&body);
+            let _ = parse_worklog_heading(&body);
+            let _ = frontmatter::parse_web(&body);
+            let _ = frontmatter::display_name(&body);
+            let _ = crate::value::parse_user(&body);
+        }
+    }
 
     /// An attachment folder named after a summary with spaces and brackets in
     /// it is still one link, and reads back as the same line; a line in the

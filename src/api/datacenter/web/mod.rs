@@ -231,6 +231,31 @@ pub(crate) fn admin_page(page: &crate::api::http::WebPage) -> crate::api::model:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(2000))]
+
+        /// A proxy can answer with any page, cut off anywhere.
+        #[test]
+        fn no_page_panics_the_readers(
+            pieces in prop::collection::vec(prop::sample::select(vec![
+                "<", ">", "</", "<form", "</form", "<input ", "<select ", "<textarea", "<option", "<title",
+                "<!--", "-->", " action=", " name=", " value=", " class=", "error", "aui-lozenge", "\"", "'",
+                "é", "İ", "&amp;", "&#", ";", " ", "x", "project-config-panel-screens", " id=", "<tr", "<div",
+                "project-config-screenScheme",
+            ]), 0..32)
+        ) {
+            let html = pieces.concat();
+            let _ = Form::find(&html, "x");
+            let _ = controls(&html);
+            let _ = attr(&html, "name");
+            let _ = complaint(&html);
+            let _ = strip_tags(&html);
+            let _ = unescape(&html);
+            let _ = project_screens::parse(&html);
+        }
+    }
 
     /// A page shaped like the ones Jira serves: a header form nothing here may
     /// touch, then the one wanted.

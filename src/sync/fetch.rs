@@ -462,16 +462,16 @@ fn updated_since(text: &str, now: DateTime<Utc>) -> Result<DateTime<Utc>> {
     let trimmed = text.trim();
     let ago = trimmed.strip_prefix('-').unwrap_or(trimmed);
     let unit = ago.chars().last().unwrap_or(' ');
-    let amount = ago[..ago.len() - unit.len_utf8().min(ago.len())].parse::<i64>();
+    let amount = ago.strip_suffix(unit).unwrap_or(ago).parse::<i64>();
     let duration = match (unit, amount) {
-        ('m', Ok(n)) => Some(Duration::minutes(n)),
-        ('h', Ok(n)) => Some(Duration::hours(n)),
-        ('d', Ok(n)) => Some(Duration::days(n)),
-        ('w', Ok(n)) => Some(Duration::weeks(n)),
+        ('m', Ok(n)) => Duration::try_minutes(n),
+        ('h', Ok(n)) => Duration::try_hours(n),
+        ('d', Ok(n)) => Duration::try_days(n),
+        ('w', Ok(n)) => Duration::try_weeks(n),
         _ => None,
     };
     duration
-        .map(|d| now - d)
+        .and_then(|d| now.checked_sub_signed(d))
         .or_else(|| crate::value::parse_local_timestamp(trimmed))
         .ok_or_else(|| {
             JiredError::usage(format!("`{text}` is not a time --updated-since can read"))
@@ -506,6 +506,9 @@ mod tests {
         assert_eq!(at("-30m"), parse_timestamp("2026-12-01T11:30:00Z").unwrap());
         assert_eq!(at("1w"), parse_timestamp("2026-11-24T12:00:00Z").unwrap());
         assert!(updated_since("2026-12-01", now).is_ok());
+        for beyond in ["99999999999w", "9223372036854775807m", "200000000d"] {
+            assert!(updated_since(beyond, now).is_err(), "{beyond}");
+        }
         assert!(updated_since("2026-12-01 10:00", now).is_ok());
         for nonsense in ["yesterday", "", "h", "2x", "12/01/2026"] {
             let err = updated_since(nonsense, now).unwrap_err();

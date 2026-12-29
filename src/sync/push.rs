@@ -3710,7 +3710,8 @@ fn settle<'a>(
     let wait = std::time::Duration::from_secs(
         ctx.resolver
             .resolve_u64("checklist.apply_wait")?
-            .unwrap_or(DEFAULT_APPLY_WAIT),
+            .unwrap_or(DEFAULT_APPLY_WAIT)
+            .min(24 * 3600),
     );
     let deadline = std::time::Instant::now() + wait;
     let progress = crate::sync::progress::Progress::spinner(

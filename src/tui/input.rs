@@ -333,6 +333,38 @@ fn fill(value: &str, start: usize, limit: usize, width: usize) -> (usize, Option
 mod tests {
     use super::*;
     use crate::tui::controller::keys::{ctrl, key};
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1000))]
+
+        /// Any text, any keys, any width: the caret stays on a character.
+        #[test]
+        fn no_text_or_key_panics_the_input(text in "[a é日😀\\n]{0,12}", moves in prop::collection::vec(0u8..12, 0..24), width in 0usize..9) {
+            for mut input in [TextInput::line(text.clone()), TextInput::body(text.clone())] {
+                input.set_width(width);
+                for step in &moves {
+                    match step {
+                        0 => input.move_left(),
+                        1 => input.move_right(),
+                        2 => input.move_up(),
+                        3 => input.move_down(),
+                        4 => input.move_home(),
+                        5 => input.move_end(),
+                        6 => input.backspace(),
+                        7 => input.delete(),
+                        8 => input.delete_word(),
+                        9 => input.kill_to_start(),
+                        10 => input.kill_to_end(),
+                        _ => input.insert('é'),
+                    }
+                    let _ = input.cursor_at();
+                    let _ = input.line_view(width);
+                    let _ = input.rows();
+                }
+            }
+        }
+    }
 
     #[test]
     fn typing_and_erasing_track_the_caret() {

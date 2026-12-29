@@ -423,7 +423,28 @@ fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use serde_json::json;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(2000))]
+
+        /// The list comes from the server or from a file someone edited.
+        #[test]
+        fn no_checklist_text_panics_the_reader(
+            pieces in prop::collection::vec(prop::sample::select(vec![
+                "\n", "- ", "* ", "[", "]", "(", ")", "[x] ", "[ ] ", "é", "日", "x", " ", "\\[", "#",
+                "> ", "---", "=", ",", "{", "}", "Checklist(", "name=", "checked=", "ChecklistItem(",
+            ]), 0..24)
+        ) {
+            let text = pieces.concat();
+            let entries = parse_text(&text);
+            let _ = to_text(&entries, "");
+            let _ = from_field(&Value::String(text.clone()));
+            let _ = normalized(&text);
+            let _ = escaped(&text);
+        }
+    }
 
     fn item(entry: &ChecklistEntry) -> &ChecklistItem {
         match entry {

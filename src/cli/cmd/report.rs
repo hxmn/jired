@@ -341,7 +341,9 @@ fn window(
     };
     let until = match (args.until, args.days) {
         (Some(until), _) => until,
-        (None, Some(days)) => since + chrono::Duration::days(i64::from(days) - 1),
+        (None, Some(days)) => since
+            .checked_add_days(chrono::Days::new(u64::from(days.saturating_sub(1))))
+            .unwrap_or(since),
         (None, None) => now.with_timezone(&offset).date_naive(),
     };
     Window::between(since, until, now, offset).ok_or_else(|| {

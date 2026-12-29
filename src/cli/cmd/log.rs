@@ -149,7 +149,9 @@ fn parse_span(text: &str) -> Option<Duration> {
             }
         }
     }
-    (any && digits.is_empty() && seconds > 0).then(|| Duration::seconds(seconds))
+    (any && digits.is_empty() && seconds > 0)
+        .then(|| Duration::try_seconds(seconds))
+        .flatten()
 }
 
 /// A span written the shortest way that stays exact: `172800s` reads as `2d`.
@@ -179,7 +181,9 @@ impl Limit {
         match self {
             Limit::Count(n) => items.truncate(n),
             Limit::Span(span) => {
-                let cutoff = now - span;
+                let cutoff = now
+                    .checked_sub_signed(span)
+                    .unwrap_or(DateTime::<Utc>::MIN_UTC);
                 items.retain(|item| at(item).is_some_and(|when| when >= cutoff));
             }
         }
@@ -654,7 +658,7 @@ fn fetch_into(
             Err(e) => {
                 progress.finish();
                 out.warn(format!(
-                    "stopped at {key}: {e} — showing the history already cached"
+                    "stopped at {key}: {e:#} — showing the history already cached"
                 ));
                 return Ok(());
             }
@@ -1107,6 +1111,7 @@ mod tests {
         assert_eq!(parse_limit("36h"), Ok(Limit::Span(Duration::hours(36))));
         assert_eq!(parse_limit("90m"), Ok(Limit::Span(Duration::minutes(90))));
         assert_eq!(parse_limit("1D"), Ok(Limit::Span(Duration::hours(24))));
+        assert!(parse_limit("9999999999999w").is_err());
         assert_eq!(parse_limit("1d 12h"), Ok(Limit::Span(Duration::hours(36))));
     }
 
@@ -1173,6 +1178,11 @@ mod tests {
             at("2026-09-07T12:00:00Z"),
         );
         assert!(events.is_empty());
+
+        let before_all = Duration::days(200_000_000);
+        let mut kept = vec![change("1", "2026-09-07T09:00:00Z")];
+        Limit::Span(before_all).keep(&mut kept, at("2026-09-07T12:00:00Z"), |e| e.created);
+        assert_eq!(kept.len(), 1);
 
         events.push(undated());
         apply_limit(&mut events, Limit::Count(20), at("2026-09-07T12:00:00Z"));

@@ -486,7 +486,7 @@ On Data Center the list goes to Smart Checklist's own issue property rather than
 the field, so it does not matter whether an administrator put the field on the
 issue type's edit screen. The plugin applies it on its own schedule — it can
 take a minute — so `push` waits for the checklist to show, up to
-`checklist.apply_wait` seconds (90 by default; 0 does not wait). A write the
+`checklist.apply_wait` seconds (90 by default, a day at most; 0 does not wait). A write the
 plugin has not taken up by then is reported as a failure with the edit left in
 the file; if it lands later, the next `pull` takes it in without a conflict and
 clears the failed operation. On Cloud it is the field.
