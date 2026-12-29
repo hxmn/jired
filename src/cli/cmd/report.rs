@@ -113,7 +113,7 @@ pub struct TimeArgs {
     #[arg(long)]
     pub links: bool,
 
-    /// What the totals row and column are called [config: report.total_label]
+    /// What the totals row and column are called [config: `report.total_label`]
     #[arg(long, value_name = "TEXT")]
     pub total_label: Option<String>,
 }
@@ -162,43 +162,40 @@ fn issues(g: &GlobalArgs, args: &IssuesArgs, out: Out) -> Result<ExitCode> {
         .with_hint("`--by sprint,type`: the first is the rows, the second the columns"));
     }
     let mut ctx = Context::open(g, out)?;
-    let facts: Vec<Facts> = match &args.jql {
-        Some(jql) => {
-            let client = ctx.client()?;
-            let progress = crate::sync::progress::Progress::spinner(out, "searching");
-            let found = crate::api::block_on(crate::api::client::search_all(
-                client.as_ref(),
-                crate::api::SearchQuery {
-                    jql: jql.clone(),
-                    start_at: 0,
-                    max_results: 100,
-                    fields: crate::api::FieldSet::Listing,
-                    expand_changelog: false,
-                    page_token: None,
-                },
-                |page| {
-                    let seen = page.start_at + page.issues.len();
-                    progress.set_message(format!("fetched {seen} of {} issue(s)", page.total));
-                },
-            ))?;
-            progress.finish();
-            found.iter().map(Facts::from_remote).collect()
+    let facts: Vec<Facts> = if let Some(jql) = &args.jql {
+        let client = ctx.client()?;
+        let progress = crate::sync::progress::Progress::spinner(out, "searching");
+        let found = crate::api::block_on(crate::api::client::search_all(
+            client.as_ref(),
+            crate::api::SearchQuery {
+                jql: jql.clone(),
+                start_at: 0,
+                max_results: 100,
+                fields: crate::api::FieldSet::Listing,
+                expand_changelog: false,
+                page_token: None,
+            },
+            |page| {
+                let seen = page.start_at + page.issues.len();
+                progress.set_message(format!("fetched {seen} of {} issue(s)", page.total));
+            },
+        ))?;
+        progress.finish();
+        found.iter().map(Facts::from_remote).collect()
+    } else {
+        let engine = Engine::open(&mut ctx)?;
+        let categories = status_categories(&engine.state.issues()?);
+        let mut facts = Vec::new();
+        for file in engine.projector.scan()?.values() {
+            let Ok(doc) = engine.projector.read(&file.relative) else {
+                continue;
+            };
+            let category = categories
+                .get(&doc.frontmatter.status.trim().to_lowercase())
+                .cloned();
+            facts.push(Facts::from_frontmatter(&doc.frontmatter, category));
         }
-        None => {
-            let engine = Engine::open(&mut ctx)?;
-            let categories = status_categories(&engine.state.issues()?);
-            let mut facts = Vec::new();
-            for file in engine.projector.scan()?.values() {
-                let Ok(doc) = engine.projector.read(&file.relative) else {
-                    continue;
-                };
-                let category = categories
-                    .get(&doc.frontmatter.status.trim().to_lowercase())
-                    .cloned();
-                facts.push(Facts::from_frontmatter(&doc.frontmatter, category));
-            }
-            facts
-        }
+        facts
     };
 
     let mut report = IssuesReport::build(&args.by, &facts);
@@ -283,7 +280,7 @@ fn time(g: &GlobalArgs, args: &TimeArgs, out: Out) -> Result<ExitCode> {
                 }
             }
             Format::Text if args.columns == Columns::People => {
-                report.render_table(out, args.columns, &style)
+                report.render_table(out, args.columns, &style);
             }
             Format::Text => report.render(out, args.show_issues),
         },

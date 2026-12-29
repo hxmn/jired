@@ -131,8 +131,7 @@ impl Workspace {
                 let end = end + GITIGNORE_END.len();
                 let end = existing[end..]
                     .find('\n')
-                    .map(|n| end + n + 1)
-                    .unwrap_or(existing.len());
+                    .map_or(existing.len(), |n| end + n + 1);
                 let mut s = String::with_capacity(existing.len());
                 s.push_str(&existing[..start]);
                 s.push_str(&block);
@@ -295,8 +294,7 @@ fn write_replacing(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Res
     };
     let name = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     let temp = dir.join(format!(
         ".{name}.jired-{}-{}",
         std::process::id(),

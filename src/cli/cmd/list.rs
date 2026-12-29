@@ -24,7 +24,7 @@ pub struct SprintsArgs {
     /// Board to list sprints for
     #[arg(long, value_name = "BOARD")]
     pub board: Option<String>,
-    /// Include closed sprints [config: sprints.include_closed]
+    /// Include closed sprints [config: `sprints.include_closed`]
     #[arg(long)]
     pub all: bool,
 }
@@ -75,7 +75,7 @@ pub fn run_boards(g: &GlobalArgs, args: &BoardsArgs, out: Out) -> Result<ExitCod
     }
     let key_width = boards
         .iter()
-        .filter_map(|b| b.project_key.as_ref().map(|k| k.len()))
+        .filter_map(|b| b.project_key.as_ref().map(std::string::String::len))
         .max();
     for b in &boards {
         let project = match key_width {

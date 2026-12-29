@@ -135,7 +135,7 @@ fn connect(host: &str, port: u16) -> Result<TcpStream> {
     }
     Err(JiredError::network(format!(
         "cannot connect to {host}:{port}{}",
-        last.map(|e| format!(": {e}")).unwrap_or_default()
+        last.map_or_default(|e| format!(": {e}"))
     )))
 }
 
@@ -247,7 +247,7 @@ fn base64(bytes: &[u8]) -> String {
             *chunk.get(1).unwrap_or(&0),
             *chunk.get(2).unwrap_or(&0),
         ];
-        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
         out.push(TABLE[(n >> 18) as usize & 63] as char);
         out.push(TABLE[(n >> 12) as usize & 63] as char);
         out.push(if chunk.len() > 1 {
@@ -332,7 +332,7 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAnything {
 /// reqwest hides the rustls error behind two layers of `Box<dyn Error>`, so the
 /// rendered message is the only thing left to match on.
 pub fn looks_like_certificate_problem(err: &JiredError) -> bool {
-    let text = format!("{} {}", err.message, err.details).to_lowercase();
+    let text = format!("{err} {}", err.details).to_lowercase();
     [
         "certificate",
         "unknownissuer",

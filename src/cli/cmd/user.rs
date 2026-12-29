@@ -194,7 +194,7 @@ fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
     let u = crate::api::block_on(client.user(&id))?.ok_or_else(|| no_such_user(&id))?;
 
     out.say(user_line(&u));
-    let row = |label: &str, value: &str| format!("  {:<9} {value}", label);
+    let row = |label: &str, value: &str| format!("  {label:<9} {value}");
     if client.deployment() == Deployment::DataCenter {
         if let Some(key) = &u.key {
             out.say(row("key", key));
@@ -288,6 +288,10 @@ fn label(u: &DirectoryUser) -> String {
     format!("{} ({})", u.id, u.display_name)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
     let client = s.client.as_ref();
@@ -438,7 +442,7 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
         update.username = Some(name.clone());
         changes.push(change("username", u.id.clone(), name.clone()));
     }
-    apply_update(&s, client, &u, update, changes, "edit", args.dry_run, out)
+    apply_update(&s, client, &u, &update, &changes, "edit", args.dry_run, out)
 }
 
 fn set_active(g: &GlobalArgs, args: &OneUserArgs, active: bool, out: Out) -> Result<ExitCode> {
@@ -461,16 +465,19 @@ fn set_active(g: &GlobalArgs, args: &OneUserArgs, active: bool, out: Out) -> Res
         )
     };
     let action = if active { "activate" } else { "deactivate" };
-    apply_update(&s, client, &u, update, changes, action, args.dry_run, out)
+    apply_update(&s, client, &u, &update, &changes, action, args.dry_run, out)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the caller's state, which no type of its own would make clearer"
+)]
 fn apply_update(
     s: &crate::cli::cmd::session::Session,
     client: &dyn JiraApi,
     u: &DirectoryUser,
-    update: UserUpdate,
-    changes: Vec<Value>,
+    update: &UserUpdate,
+    changes: &[Value],
     action: &str,
     dry_run: bool,
     out: Out,
@@ -494,7 +501,7 @@ fn apply_update(
         out.emit("user-update", &doc(u, false, &[]));
         return Ok(ExitCode::Success);
     }
-    let call = plan::update_user(client.deployment(), &u.id, &update);
+    let call = plan::update_user(client.deployment(), &u.id, update);
     if dry_run {
         say_calls(std::slice::from_ref(&call), out)?;
         out.emit("user-update", &doc(u, false, std::slice::from_ref(&call)));
@@ -508,7 +515,7 @@ fn apply_update(
             return Ok(ExitCode::Success);
         }
     }
-    crate::api::block_on(client.update_user(&u.id, &update)).map_err(directory_hint)?;
+    crate::api::block_on(client.update_user(&u.id, update)).map_err(directory_hint)?;
 
     let id = update.username.clone().unwrap_or_else(|| u.id.clone());
     let after = crate::api::block_on(client.user(&id))?
@@ -516,8 +523,7 @@ fn apply_update(
     let kept = |field: &str, want: &Option<String>, held: Option<&String>| -> Result<()> {
         match want {
             Some(w) if Some(w) != held => Err(not_kept(format!(
-                "the server accepted the change to {field} of `{id}` but holds {:?}, not `{w}`",
-                held
+                "the server accepted the change to {field} of `{id}` but holds {held:?}, not `{w}`"
             ))),
             _ => Ok(()),
         }
@@ -541,13 +547,9 @@ fn apply_update(
         "activate" => out.say(format!("activated {}", label(&after))),
         "deactivate" => out.say(format!("deactivated {}", label(&after))),
         _ => {
-            for c in &changes {
+            for c in changes {
                 let field = c["field"].as_str().unwrap_or_default().replace('_', " ");
-                let show = |v: &Value| {
-                    v.as_str()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| v.to_string())
-                };
+                let show = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
                 out.say(format!(
                     "{}: {field} {} → {}",
                     u.id,

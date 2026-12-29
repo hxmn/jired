@@ -11,6 +11,7 @@
 //! one key, and it is why the screen shows what the plan adds and removes
 //! before anything leaves the machine.
 
+use crate::tui::cells;
 use crate::tui::pick::fit;
 use crate::tui::when::short;
 use crate::tui::{theme, Flow, Screen};
@@ -91,11 +92,8 @@ impl WatchScreen {
     }
 
     fn move_by(&mut self, delta: isize) {
-        if self.rows.is_empty() {
-            return;
-        }
-        let last = self.rows.len() as isize - 1;
-        self.cursor = (self.cursor as isize + delta).clamp(0, last) as usize;
+        let last = self.rows.len().saturating_sub(1);
+        self.cursor = self.cursor.saturating_add_signed(delta).min(last);
     }
 
     fn toggle(&mut self) {
@@ -142,13 +140,14 @@ impl Screen for WatchScreen {
             KeyCode::PageDown => self.move_by(10),
             KeyCode::Home => self.cursor = 0,
             KeyCode::End => self.cursor = self.rows.len().saturating_sub(1),
-            KeyCode::Char(' ') | KeyCode::Char('x') => self.toggle(),
+            KeyCode::Char(' ' | 'x') => self.toggle(),
             KeyCode::Char('a') => self.toggle_all(),
             _ => {}
         }
         Flow::Continue
     }
 
+    #[expect(clippy::too_many_lines, reason = "draws one screen from top to bottom")]
     fn render(&mut self, frame: &mut Frame) {
         let area = frame.area();
         if area.height == 0 || area.width == 0 {
@@ -252,7 +251,7 @@ impl Screen for WatchScreen {
                 (false, false) if ticked => theme::key(),
                 (false, false) => theme::error(),
             };
-            let when = row.updated.map(|u| short(self.now, u)).unwrap_or_default();
+            let when = row.updated.map_or_default(|u| short(self.now, u));
             frame.render_widget(
                 Paragraph::new(Line::from(vec![
                     Span::styled(" ", style),
@@ -271,7 +270,7 @@ impl Screen for WatchScreen {
                     Span::styled(fit(&when, 5), if selected { style } else { theme::dim() }),
                 ])),
                 Rect {
-                    y: list.y + offset as u16,
+                    y: list.y + cells(offset),
                     height: 1,
                     ..list
                 },
@@ -339,7 +338,7 @@ mod tests {
         press(&mut screen, KeyCode::Down);
         press(&mut screen, KeyCode::Char(' '));
         assert_eq!(screen.changes().watch, ["PROJ-143"]);
-        assert!(screen.changes().unwatch.is_empty());
+        assert_eq!(screen.changes().unwatch, [] as [std::string::String; 0]);
 
         press(&mut screen, KeyCode::Up);
         press(&mut screen, KeyCode::Char(' '));
@@ -364,7 +363,7 @@ mod tests {
 
         press(&mut screen, KeyCode::Char('a'));
         assert_eq!(screen.changes().unwatch, ["PROJ-142"]);
-        assert!(screen.changes().watch.is_empty());
+        assert_eq!(screen.changes().watch, [] as [std::string::String; 0]);
     }
 
     #[test]

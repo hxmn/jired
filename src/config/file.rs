@@ -33,7 +33,7 @@ impl ConfigFile {
         match std::fs::read_to_string(path) {
             Ok(text) => {
                 let mut cfg = Self::from_toml(&text).map_err(|e| {
-                    let err = JiredError::usage(format!("{}: {}", path.display(), e.message))
+                    let err = JiredError::usage(format!("{}: {}", path.display(), e))
                         .with_detail("file", path.display().to_string());
                     match &e.hint {
                         Some(hint) => err.with_hint(hint.clone()),
@@ -218,7 +218,7 @@ impl ConfigFile {
             let empty = parent
                 .get(name)
                 .and_then(Item::as_table_like)
-                .is_some_and(|t| t.is_empty());
+                .is_some_and(toml_edit::TableLike::is_empty);
             if !empty {
                 break;
             }

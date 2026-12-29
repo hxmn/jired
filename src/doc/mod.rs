@@ -20,6 +20,7 @@ pub use frontmatter::{Frontmatter, SyncMeta};
 
 use crate::error::{JiredError, Result};
 pub use crate::value::{is_issue_key, parse_duration, ChecklistEntry, ChecklistItem};
+use std::fmt::Write as _;
 
 pub const SECTION_DESCRIPTION: &str = "Description";
 pub const SECTION_CHECKLIST: &str = "Checklist";
@@ -195,7 +196,7 @@ impl IssueDoc {
     pub fn children_text(&self) -> String {
         self.children
             .iter()
-            .map(|item| format!("{}\n", render_child_item(item)))
+            .flat_map(|item| [render_child_item(item), "\n".to_string()])
             .collect()
     }
 
@@ -245,9 +246,9 @@ impl IssueDoc {
             }
             SECTION_ATTACHMENTS => {
                 for a in &self.attachments {
-                    out.push_str(&format!("- [{}]({})", a.filename, link_target(&a.path)));
+                    let _ = write!(out, "- [{}]({})", a.filename, link_target(&a.path));
                     if !a.note.is_empty() {
-                        out.push_str(&format!(" ({})", a.note));
+                        let _ = write!(out, " ({})", a.note);
                     }
                     out.push('\n');
                 }
@@ -266,19 +267,19 @@ impl IssueDoc {
         out.push_str(self.frontmatter.to_yaml()?.trim_end());
         out.push_str("\n---\n\n");
 
-        out.push_str(&format!("# {}\n\n", self.frontmatter.summary));
+        let _ = write!(out, "# {}\n\n", self.frontmatter.summary);
         if !self.preamble.is_empty() {
             out.push_str(self.preamble.trim());
             out.push_str("\n\n");
         }
 
         for name in SECTIONS {
-            out.push_str(&format!("## {name}\n\n"));
+            let _ = write!(out, "## {name}\n\n");
             out.push_str(&self.section_body(name).unwrap_or_default());
         }
 
         for (name, content) in &self.extra_sections {
-            out.push_str(&format!("## {name}\n\n"));
+            let _ = write!(out, "## {name}\n\n");
             if !content.trim().is_empty() {
                 out.push_str(content.trim());
                 out.push_str("\n\n");
@@ -541,9 +542,9 @@ enum Scanned<'a> {
 
 /// Line iterator that suppresses headings inside fenced code blocks.
 ///
-/// Fences are matched the way CommonMark matches them, because the renderer
+/// Fences are matched the way `CommonMark` matches them, because the renderer
 /// widens a fence past the longest backtick run in the code: a block holding
-/// ```` ``` ```` lines is written inside ```` ```` ````. Closing on any line
+/// lines of three backticks is written inside four. Closing on any line
 /// that merely starts with three backticks let a server's code block end
 /// early, and whatever came after it, a `### ` entry heading included, was
 /// read as the file's own structure.
@@ -605,9 +606,10 @@ impl<'a> Iterator for ScanLines<'a> {
         if let Some(rest) = trimmed.strip_prefix('#') {
             let hashes = 1 + rest.chars().take_while(|c| *c == '#').count();
             let after = &trimmed[hashes..];
-            if hashes <= 6 && after.starts_with(' ') {
+            let level = u8::try_from(hashes).unwrap_or(u8::MAX);
+            if level <= 6 && after.starts_with(' ') {
                 return Some(Scanned::Heading {
-                    level: hashes as u8,
+                    level,
                     text: after.trim(),
                     raw: line,
                 });
@@ -660,14 +662,10 @@ fn render_checklist_entry(entry: &ChecklistEntry) -> String {
         ChecklistEntry::Header(h) => format!("### {h}\n\n"),
         ChecklistEntry::Item(item) => {
             let mark = if item.checked { 'x' } else { ' ' };
-            let status = item
-                .status
-                .as_deref()
-                .map(|s| format!("`{s}` "))
-                .unwrap_or_default();
+            let status = item.status.as_deref().map_or_default(|s| format!("`{s}` "));
             let mut line = format!("- [{mark}] {status}{}\n", item.title);
             for note in item.description.iter().flat_map(|d| d.lines()) {
-                line.push_str(&format!("  {note}\n"));
+                let _ = writeln!(line, "  {note}");
             }
             line
         }
@@ -826,7 +824,7 @@ fn render_comment_heading(c: &CommentBlock) -> String {
         CommentId::Existing(id) => {
             let mut h = format!("### [c-{id}] {}", c.author);
             if !c.timestamp.is_empty() {
-                h.push_str(&format!(" — {}", c.timestamp));
+                let _ = write!(h, " — {}", c.timestamp);
             }
             h
         }
@@ -969,18 +967,15 @@ fn parse_attachments(content: &str) -> Vec<AttachmentLine> {
             let filename = t[1..name_end].to_string();
             let rest = &t[name_end + 2..];
             // Older files hold the path bare, without `<…>` (ADR-0043).
-            let (path, after) = match rest.strip_prefix('<') {
-                Some(inner) => {
-                    let end = inner.find(">)")?;
-                    (
-                        inner[..end].replace("%3C", "<").replace("%3E", ">"),
-                        &inner[end + 2..],
-                    )
-                }
-                None => {
-                    let end = rest.find(')')?;
-                    (rest[..end].to_string(), &rest[end + 1..])
-                }
+            let (path, after) = if let Some(inner) = rest.strip_prefix('<') {
+                let end = inner.find(">)")?;
+                (
+                    inner[..end].replace("%3C", "<").replace("%3E", ">"),
+                    &inner[end + 2..],
+                )
+            } else {
+                let end = rest.find(')')?;
+                (rest[..end].to_string(), &rest[end + 1..])
             };
             let note = after
                 .trim()
@@ -1110,7 +1105,7 @@ mod tests {
         assert_eq!(doc.worklogs[0].body, "Chased the redirect loop.");
         assert_eq!(doc.worklogs[1].id, WorklogId::New);
         assert_eq!(doc.worklogs[1].time_spent, "45m");
-        assert!(doc.worklogs[1].author.is_empty());
+        assert_eq!(doc.worklogs[1].author, "");
         assert_eq!(doc.attachments[0].filename, "trace.har");
         assert_eq!(doc.attachments[0].note, "2.1 MiB");
     }
@@ -1124,7 +1119,7 @@ mod tests {
         let doc = IssueDoc::parse(&s).unwrap();
         assert_eq!(doc.worklogs[0].id, WorklogId::New);
         assert_eq!(doc.worklogs[0].time_spent, "1h");
-        assert!(doc.worklogs[0].author.is_empty());
+        assert_eq!(doc.worklogs[0].author, "");
         assert_eq!(doc.worklogs[0].started, "2026-08-20T08:00:00Z");
         let again = IssueDoc::parse(&doc.render().unwrap()).unwrap();
         assert_eq!(doc.worklogs, again.worklogs);
@@ -1143,7 +1138,10 @@ mod tests {
     /// staged worklog must not be reported as a comment in the wrong place.
     #[test]
     fn a_staged_worklog_is_not_reported_as_a_misplaced_comment() {
-        assert!(misplaced_comment_headings(&sample()).is_empty());
+        assert_eq!(
+            misplaced_comment_headings(&sample()),
+            [] as [std::string::String; 0]
+        );
     }
 
     #[test]
@@ -1314,7 +1312,10 @@ mod tests {
         assert_eq!(doc.comments[0].body, "first\n\n## Log\n\n### Next\n\nmore");
         assert_eq!(doc.comments[1].body, "mine");
         assert_eq!(doc.worklogs[0].body, "## Why\n\nbecause");
-        assert!(doc.extra_sections.is_empty());
+        assert_eq!(
+            doc.extra_sections,
+            [] as [(std::string::String, std::string::String); 0]
+        );
         assert_eq!(IssueDoc::parse(&doc.render().unwrap()).unwrap(), doc);
         assert_eq!(
             section_headings(&s),
@@ -1384,7 +1385,10 @@ mod tests {
         assert_eq!(misplaced_comment_headings(&s), vec!["### [new]"]);
 
         let good = s.replace("## Attachments\n\n### [new]", "## Attachments");
-        assert!(misplaced_comment_headings(&good).is_empty());
+        assert_eq!(
+            misplaced_comment_headings(&good),
+            [] as [std::string::String; 0]
+        );
     }
 
     #[test]

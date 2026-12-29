@@ -112,9 +112,10 @@ pub fn update(d: Deployment, filter: &Filter, update: &FilterUpdate) -> Vec<Call
 
 /// Cloud's star, on or off. Data Center has no such call; see [`update`].
 fn favourite(d: Deployment, id: &str, on: bool) -> Call {
-    let route = match on {
-        true => &cloud::SET_FAVOURITE_FILTER,
-        false => &cloud::DELETE_FAVOURITE_FILTER,
+    let route = if on {
+        &cloud::SET_FAVOURITE_FILTER
+    } else {
+        &cloud::DELETE_FAVOURITE_FILTER
     };
     Call::new(route, d, id, &[], Value::Null)
 }
@@ -189,8 +190,7 @@ pub fn filter_from_json(v: &Value) -> Option<Filter> {
         share_permissions: v
             .get("sharePermissions")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(share_from_json).collect())
-            .unwrap_or_default(),
+            .map_or_default(|a| a.iter().filter_map(share_from_json).collect()),
     })
 }
 
@@ -199,8 +199,7 @@ pub fn filter_from_json(v: &Value) -> Option<Filter> {
 pub fn filters_from_json(v: &Value) -> Vec<Filter> {
     v.as_array()
         .or_else(|| v.get("values").and_then(Value::as_array))
-        .map(|a| a.iter().filter_map(filter_from_json).collect())
-        .unwrap_or_default()
+        .map_or_default(|a| a.iter().filter_map(filter_from_json).collect())
 }
 
 fn share_from_json(v: &Value) -> Option<SharePermission> {
@@ -229,10 +228,7 @@ fn share_from_json(v: &Value) -> Option<SharePermission> {
             role.clone().unwrap_or_default()
         ),
         "group" => format!("group:{}", group.clone().unwrap_or_default()),
-        "user" => format!(
-            "user:{}",
-            user.as_ref().map(|u| u.id.clone()).unwrap_or_default()
-        ),
+        "user" => format!("user:{}", user.as_ref().map_or_default(|u| u.id.clone())),
         other => other.to_string(),
     };
     Some(SharePermission {

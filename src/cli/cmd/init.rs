@@ -10,7 +10,7 @@
 
 use crate::api::{AuthKind, Deployment, TlsOptions};
 use crate::auth::CredStore;
-use crate::cli::cmd::prompt::Ui;
+use crate::cli::cmd::prompt::{question_line, Ui};
 use crate::cli::context::Context;
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
@@ -41,6 +41,10 @@ For the first workspace on a machine:
   jired init --dir ~/jira/DELTA --project DELTA --url https://jira.example.com --no-input";
 
 #[derive(Args, Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of the command"
+)]
 pub struct InitArgs {
     /// Skip the initial pull
     #[arg(long)]
@@ -81,7 +85,7 @@ pub struct AccountReport {
     pub display_name: Option<String>,
     pub account_id: Option<String>,
     pub secret_storage: String,
-    /// Where the credential lives: keychain, local_db, or user_config.
+    /// Where the credential lives: keychain, `local_db`, or `user_config`.
     pub secret_location: String,
     pub tls: TlsReport,
 }
@@ -161,6 +165,10 @@ impl Created {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Result<ExitCode> {
     let ui = Ui::new(ctx.resolver.interactive(), !out.json && !out.quiet).assume_yes(g.yes);
 
@@ -194,7 +202,7 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     ctx.lock()?;
 
     let session = SessionStore::open(&ctx.workspace)?;
-    let account = session.upsert_account(NewAccount {
+    let account = session.upsert_account(&NewAccount {
         base_url: conn.base_url.clone(),
         deployment: conn.probe.deployment,
         auth_kind: conn.auth_kind,
@@ -369,7 +377,7 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     let state = match &pulled {
         Some(report) => crate::cli::cmd::pull::closing_state(ctx, report),
         None => crate::sync::status::WorkspaceState::now(ctx)
-            .map_err(|e| tracing::debug!("cannot read the workspace state: {}", e.message))
+            .map_err(|e| tracing::debug!("cannot read the workspace state: {}", e))
             .ok(),
     };
     if let Some(state) = &state {
@@ -462,9 +470,9 @@ fn neighbours(root: &std::path::Path) -> Vec<Neighbour> {
         };
         match found.iter_mut().find(|n| n.url == url) {
             Some(n) => {
-                agree(&mut n.deployment, member.deployment);
-                agree(&mut n.auth_kind, member.auth_kind);
-                agree(&mut n.email, member.email);
+                agree(&mut n.deployment, member.deployment.as_deref());
+                agree(&mut n.auth_kind, member.auth_kind.as_deref());
+                agree(&mut n.email, member.email.as_deref());
                 n.workspaces.push(member.name);
             }
             None => found.push(Neighbour {
@@ -480,8 +488,8 @@ fn neighbours(root: &std::path::Path) -> Vec<Neighbour> {
 }
 
 /// Keep a value only while every workspace gives the same one.
-fn agree(kept: &mut Option<String>, next: Option<String>) {
-    if *kept != next {
+fn agree(kept: &mut Option<String>, next: Option<&str>) {
+    if kept.as_deref() != next {
         *kept = None;
     }
 }
@@ -569,6 +577,10 @@ struct Connected {
 /// Non-interactively this is a straight line that fails on the first problem;
 /// interactively every failure comes back as a question, because the answer to
 /// "wrong token" is another token, not a stack trace and a lost setup.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn connect(
     ctx: &mut Context,
     ui: &Ui,
@@ -705,7 +717,7 @@ fn connect(
         }
 
         ui.blank();
-        ui.failure(err.message.clone());
+        ui.failure(err.to_string());
         if let Some(hint) = err.hint.clone() {
             ui.detail(hint);
         }
@@ -869,7 +881,7 @@ fn offer_certificate(ctx: &Context, ui: &Ui, base_url: &str) -> Result<Option<(P
     }) {
         Ok(cert) => cert,
         Err(e) => {
-            ui.detail(format!("could not read the certificate: {}", e.message));
+            ui.detail(format!("could not read the certificate: {e}"));
             return Ok(None);
         }
     };
@@ -931,7 +943,7 @@ fn choose_project(
     }) {
         Ok(projects) => projects,
         Err(e) => {
-            ui.caution(format!("cannot list projects: {}", e.message));
+            ui.caution(format!("cannot list projects: {e}"));
             return Ok(None);
         }
     };
@@ -959,7 +971,7 @@ fn pick_project(ui: &Ui, projects: &[crate::api::Project]) -> Result<Option<Stri
             .filter(|p| matches_filter(p, &filter))
             .collect();
         if matches.is_empty() {
-            ui.question_line(format!(
+            question_line(format!(
                 "nothing matches `{filter}`; showing everything again"
             ));
             filter.clear();
@@ -968,10 +980,10 @@ fn pick_project(ui: &Ui, projects: &[crate::api::Project]) -> Result<Option<Stri
 
         ui.blank();
         for (i, p) in matches.iter().take(PROJECT_PAGE).enumerate() {
-            ui.question_line(format!("{:>3}. {:<10} {}", i + 1, p.key, p.name));
+            question_line(format!("{:>3}. {:<10} {}", i + 1, p.key, p.name));
         }
         if matches.len() > PROJECT_PAGE {
-            ui.question_line(format!(
+            question_line(format!(
                 "     … and {} more — type part of a name to narrow the list",
                 matches.len() - PROJECT_PAGE
             ));
@@ -992,13 +1004,11 @@ fn pick_project(ui: &Ui, projects: &[crate::api::Project]) -> Result<Option<Stri
         }
 
         if let Ok(n) = answer.parse::<usize>() {
-            match matches.iter().take(PROJECT_PAGE).nth(n.wrapping_sub(1)) {
-                Some(p) => return Ok(Some(p.key.clone())),
-                None => {
-                    ui.question_line("that number is not on the list");
-                    continue;
-                }
+            if let Some(p) = matches.iter().take(PROJECT_PAGE).nth(n.wrapping_sub(1)) {
+                return Ok(Some(p.key.clone()));
             }
+            question_line("that number is not on the list");
+            continue;
         }
         if let Some(p) = projects
             .iter()
@@ -1095,35 +1105,32 @@ fn normalize_url(url: &str) -> String {
     let host = authority.to_ascii_lowercase();
     let cloud = host.ends_with(".atlassian.net") || host.ends_with(".jira.com");
     // Cloud redirects http only after the token has crossed in the clear (SPEC-0015).
-    let scheme = match cloud {
-        true => "https".to_string(),
-        false => scheme,
-    };
-    let path = match cloud {
-        true => "",
-        false => {
-            const PAGES: [&str; 9] = [
-                "browse",
-                "secure",
-                "projects",
-                "issues",
-                "rest",
-                "plugins",
-                "servicedesk",
-                "login.jsp",
-                "dashboard.jspa",
-            ];
-            let segments: Vec<&str> = path
-                .split('/')
-                .take_while(|s| !PAGES.contains(&s.to_ascii_lowercase().as_str()))
-                .collect();
-            &path[..segments.join("/").len()]
-        }
+    let scheme = if cloud { "https".to_string() } else { scheme };
+    let path = if cloud {
+        ""
+    } else {
+        const PAGES: [&str; 9] = [
+            "browse",
+            "secure",
+            "projects",
+            "issues",
+            "rest",
+            "plugins",
+            "servicedesk",
+            "login.jsp",
+            "dashboard.jspa",
+        ];
+        let segments: Vec<&str> = path
+            .split('/')
+            .take_while(|s| !PAGES.contains(&s.to_ascii_lowercase().as_str()))
+            .collect();
+        &path[..segments.join("/").len()]
     };
     let path = path.trim_end_matches('/');
-    match path.is_empty() {
-        true => format!("{scheme}://{host}"),
-        false => format!("{scheme}://{host}/{path}"),
+    if path.is_empty() {
+        format!("{scheme}://{host}")
+    } else {
+        format!("{scheme}://{host}/{path}")
     }
 }
 
@@ -1274,8 +1281,8 @@ mod tests {
     #[test]
     fn every_deployment_and_credential_has_a_readable_label() {
         for d in [Deployment::Cloud, Deployment::DataCenter] {
-            assert!(!deployment_label(d).is_empty());
-            assert!(!auth_label(d.default_auth_kind()).is_empty());
+            assert_ne!(deployment_label(d), "");
+            assert_ne!(auth_label(d.default_auth_kind()), "");
             assert_ne!(other_deployment(d), d);
         }
     }

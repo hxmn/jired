@@ -12,6 +12,7 @@
 use crate::doc::holders::{invalid, one_line, quote};
 use crate::error::Result;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use toml_edit::{DocumentMut, Item, Value};
 
 pub const DIR: &str = "admin/screens";
@@ -64,7 +65,7 @@ impl ScreenDoc {
             .map_err(|e: toml_edit::TomlError| invalid(file, format!("not valid TOML: {e}")))?;
         let mut screen = None;
         let mut tabs = Vec::new();
-        for (key, item) in doc.as_table().iter() {
+        for (key, item) in doc.as_table() {
             match key {
                 "screen" => {
                     let table = item
@@ -94,7 +95,7 @@ impl ScreenDoc {
                         .ok_or_else(|| invalid(file, "`tab` must be blocks of `[[tab]]`"))?;
                     for (n, t) in array.iter().enumerate() {
                         let (mut id, mut name, mut fields) = (None, None, Vec::new());
-                        for (k, v) in t.iter() {
+                        for (k, v) in t {
                             match k {
                                 "id" => id = Some(string(v, "a tab's `id`", file)?),
                                 "name" => name = Some(string(v, "a tab's `name`", file)?),
@@ -109,7 +110,7 @@ impl ScreenDoc {
                                             ),
                                         )
                                     };
-                                    for f in v.as_array().ok_or_else(wrong)?.iter() {
+                                    for f in v.as_array().ok_or_else(wrong)? {
                                         let f = f.as_str().ok_or_else(wrong)?.trim();
                                         if f.is_empty() {
                                             return Err(wrong());
@@ -162,26 +163,27 @@ impl ScreenDoc {
             quote(&self.name)
         );
         s.push_str(SCREEN_HEADER);
-        s.push_str(&format!(
+        let _ = write!(
+            s,
             "\n[screen]\nid = {}\nname = {}\n",
             quote(&self.id),
             quote(&self.name)
-        ));
+        );
         for tab in &self.tabs {
             s.push_str("\n[[tab]]\n");
             if let Some(id) = &tab.id {
-                s.push_str(&format!("id = {}\n", quote(id)));
+                let _ = writeln!(s, "id = {}", quote(id));
             }
-            s.push_str(&format!("name = {}\n", quote(&tab.name)));
+            let _ = writeln!(s, "name = {}", quote(&tab.name));
             if tab.fields.is_empty() {
                 s.push_str("fields = []\n");
                 continue;
             }
             s.push_str("fields = [\n");
             for f in &tab.fields {
-                s.push_str(&format!("    {},", quote(f)));
+                let _ = write!(s, "    {},", quote(f));
                 if let Some(name) = field_names.get(f) {
-                    s.push_str(&format!("  # {}", one_line(name)));
+                    let _ = write!(s, "  # {}", one_line(name));
                 }
                 s.push('\n');
             }
@@ -211,32 +213,35 @@ pub fn render_scheme(project: &str, scheme: (&str, &str), uses: &[SchemeUseDoc])
          # edited and pushed.\n",
         one_line(project)
     );
-    s.push_str(&format!(
+    let _ = write!(
+        s,
         "\n[scheme]\nid = {}\nname = {}\n",
         quote(scheme.0),
         quote(scheme.1)
-    ));
+    );
     for u in uses {
-        s.push_str(&format!(
+        let _ = write!(
+            s,
             "\n[[screen-scheme]]\nid = {}\nname = {}\n",
             quote(&u.id),
             quote(&u.name)
-        ));
+        );
         if u.default {
             s.push_str("default = true\n");
         }
         let mut types = u.issue_types.clone();
         types.sort();
-        s.push_str(&format!(
-            "issue-types = [{}]\n",
+        let _ = writeln!(
+            s,
+            "issue-types = [{}]",
             types
                 .iter()
                 .map(|t| quote(t))
                 .collect::<Vec<_>>()
                 .join(", ")
-        ));
+        );
         for (op, stem) in [("create", &u.create), ("edit", &u.edit), ("view", &u.view)] {
-            s.push_str(&format!("{op} = {}\n", quote(stem)));
+            let _ = writeln!(s, "{op} = {}", quote(stem));
         }
     }
     s

@@ -173,7 +173,7 @@ impl FormController {
         match overlay {
             Overlay::Help => self.overlay = None,
             Overlay::Discard => match key.code {
-                KeyCode::Char('y') | KeyCode::Char('Y') => return Step::Cancel,
+                KeyCode::Char('y' | 'Y') => return Step::Cancel,
                 _ => self.overlay = None,
             },
             Overlay::Pick { field, mut picker } => match picker.handle(key) {

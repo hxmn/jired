@@ -122,10 +122,24 @@ hmac = { opt-level = 3 }
 lto = "thin"
 strip = true
 
-[lints.rust]
-# Denied, with an `allow` where a test has to set an environment variable.
-unsafe_code = "deny"
+[lints]
+workspace = true
 
 [workspace.package]
 edition = "2021"
 rust-version = "1.100.1"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+undocumented_unsafe_blocks = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"

@@ -261,9 +261,7 @@ fn text(value: Option<&serde_json::Value>) -> String {
 /// writes back; a table cell wants the name on its own, since the id is neither
 /// readable nor something the reader is comparing rows by.
 fn person(value: Option<&serde_json::Value>) -> String {
-    crate::api::normalize::user_ref(value)
-        .map(|u| u.display_name)
-        .unwrap_or_default()
+    crate::api::normalize::user_ref(value).map_or_default(|u| u.display_name)
 }
 
 fn array(value: Option<&serde_json::Value>) -> &[serde_json::Value] {
@@ -282,7 +280,7 @@ mod tests {
         crate::api::parse_timestamp(s).expect("timestamp")
     }
 
-    fn row(key: &str, updated: &str, fields: serde_json::Value) -> IssueRow {
+    fn row(key: &str, updated: &str, fields: &serde_json::Value) -> IssueRow {
         IssueRow {
             key: key.to_string(),
             id: "1".into(),
@@ -302,7 +300,7 @@ mod tests {
             row(
                 "PROJ-1",
                 "2026-08-01T00:00:00Z",
-                serde_json::json!({
+                &serde_json::json!({
                     "summary": "Fix login flow",
                     "issuetype": {"name": "Story"},
                     "priority": {"name": "High"},
@@ -312,7 +310,7 @@ mod tests {
             row(
                 "PROJ-2",
                 "2026-08-09T00:00:00Z",
-                serde_json::json!({
+                &serde_json::json!({
                     "summary": "Rotate the IdP certificate",
                     "issuetype": {"name": "Task"},
                     "priority": {"name": "High"},
@@ -322,7 +320,7 @@ mod tests {
             row(
                 "OPS-3",
                 "2026-08-05T00:00:00Z",
-                serde_json::json!({
+                &serde_json::json!({
                     "summary": "SSO rollout",
                     "issuetype": {"name": "Task"},
                     "labels": [],
@@ -362,7 +360,7 @@ mod tests {
         rows.push(row(
             "NEW-a1b2c3",
             "2026-08-20T00:00:00Z",
-            serde_json::json!({"summary": "not on the server yet"}),
+            &serde_json::json!({"summary": "not on the server yet"}),
         ));
         let catalog = Catalog::from_rows(&rows, None);
         assert!(!catalog.issues.iter().any(|i| i.key.starts_with("NEW-")));
@@ -371,7 +369,7 @@ mod tests {
 
     #[test]
     fn a_snapshot_that_was_never_fetched_still_contributes_what_it_has() {
-        let mut only_base = row("PROJ-9", "2026-08-01T00:00:00Z", serde_json::json!({}));
+        let mut only_base = row("PROJ-9", "2026-08-01T00:00:00Z", &serde_json::json!({}));
         only_base.base = Some(BaseSnapshot {
             raw: serde_json::json!({"fields": {"summary": "From base", "issuetype": {"name": "Bug"}}}),
             updated: at("2026-08-01T00:00:00Z"),
@@ -385,16 +383,16 @@ mod tests {
 
     #[test]
     fn a_missing_or_odd_snapshot_never_panics() {
-        let mut bare = row("PROJ-1", "2026-08-01T00:00:00Z", serde_json::json!({}));
+        let mut bare = row("PROJ-1", "2026-08-01T00:00:00Z", &serde_json::json!({}));
         bare.remote = None;
         let odd = row(
             "PROJ-2",
             "2026-08-01T00:00:00Z",
-            serde_json::json!({"issuetype": "a string, not an object", "labels": "also wrong"}),
+            &serde_json::json!({"issuetype": "a string, not an object", "labels": "also wrong"}),
         );
         let catalog = Catalog::from_rows(&[bare, odd], None);
-        assert!(catalog.types.is_empty());
-        assert!(catalog.labels.is_empty());
+        assert_eq!(catalog.types, [] as [std::string::String; 0]);
+        assert_eq!(catalog.labels, [] as [std::string::String; 0]);
         assert_eq!(catalog.projects, vec!["PROJ"]);
     }
 
@@ -404,7 +402,7 @@ mod tests {
         let rows = vec![row(
             "PROJ-1",
             "2026-08-01T00:00:00Z",
-            serde_json::json!({
+            &serde_json::json!({
                 "summary": "Fix login flow",
                 "status": {"name": "In Progress"},
                 "components": [{"name": "web"}, {"name": "api"}],

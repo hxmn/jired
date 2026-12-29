@@ -16,6 +16,7 @@ pub use crate::doc::holders::split_holder;
 use crate::doc::holders::{one_line, parse_sets, quote, render_entry};
 use crate::error::{JiredError, Result};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use toml_edit::{DocumentMut, Item, Value};
 
 pub const FILE_NAME: &str = "permission-scheme.toml";
@@ -52,7 +53,7 @@ impl SchemeDoc {
             .map_err(|e: toml_edit::TomlError| invalid(format!("not valid TOML: {e}")))?;
         let mut out = SchemeDoc::default();
         let mut permissions = None;
-        for (key, item) in doc.as_table().iter() {
+        for (key, item) in doc.as_table() {
             match key {
                 "scheme" => {
                     let table = item
@@ -100,9 +101,7 @@ impl SchemeDoc {
         } else {
             notes.project.as_str()
         };
-        s.push_str(&format!(
-            "# Permission scheme of {project} — written by `jired pull`, sent back by `jired push`.\n"
-        ));
+        let _ = writeln!(s, "# Permission scheme of {project} — written by `jired pull`, sent back by `jired push`.");
         s.push_str(HEADER);
 
         if self.id.is_some() || self.name.is_some() || self.description.is_some() {
@@ -113,7 +112,7 @@ impl SchemeDoc {
                 ("description", &self.description),
             ] {
                 if let Some(value) = value {
-                    s.push_str(&format!("{name} = {}\n", quote(value)));
+                    let _ = writeln!(s, "{name} = {}", quote(value));
                 }
             }
         }
@@ -126,7 +125,7 @@ impl SchemeDoc {
             }
             first = false;
             if let Some(name) = notes.permission_names.get(key) {
-                s.push_str(&format!("# {}\n", one_line(name)));
+                let _ = writeln!(s, "# {}", one_line(name));
             }
             render_entry(&mut s, key, holders, &|h| {
                 notes.holder_labels.get(h).cloned()
@@ -235,8 +234,10 @@ MANAGE_SPRINTS_PERMISSION = []
             ("EDIT_ISSUES", &["group:dc-ops", "reporter"]),
             ("MANAGE_SPRINTS_PERMISSION", &[]),
         ] {
-            doc.permissions
-                .insert(key.into(), holders.iter().map(|h| h.to_string()).collect());
+            doc.permissions.insert(
+                key.into(),
+                holders.iter().map(ToString::to_string).collect(),
+            );
         }
         let mut notes = Notes {
             project: "DC".into(),

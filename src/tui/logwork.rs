@@ -130,10 +130,10 @@ impl LogworkScreen {
         Booking {
             issue: self.form.fields[ISSUE].text().trim().to_string(),
             time: self.form.fields[TIME].text().trim().to_string(),
-            started: self.form.fields[STARTED]
-                .filled()
-                .map(str::to_string)
-                .unwrap_or_else(|| crate::api::model::format_local_iso(&self.now)),
+            started: self.form.fields[STARTED].filled().map_or_else(
+                || crate::api::model::format_local_iso(&self.now),
+                str::to_string,
+            ),
             note: self.form.fields[NOTE].text().trim().to_string(),
         }
     }
@@ -346,7 +346,6 @@ fn start_presets(now: DateTime<Utc>) -> Vec<Item> {
 mod tests {
     use super::*;
     use crate::tui::controller::keys::{ctrl, key, typed};
-    #[allow(unused_imports)]
     use crate::tui::controller::Overlay;
     use crate::tui::render_lines;
     use crossterm::event::KeyCode;
@@ -414,7 +413,7 @@ mod tests {
         assert_eq!(booking.issue, "PROJ-142");
         assert_eq!(booking.time, "2h 30m");
         assert_eq!(booking.started, shown(now()));
-        assert!(booking.note.is_empty());
+        assert_eq!(booking.note, "");
     }
 
     #[test]
@@ -636,10 +635,9 @@ mod tests {
     }
 
     /// Print the screen, its lists and its help, for looking at:
-    /// `cargo test --lib logwork::tests::preview -- --ignored --nocapture`.
+    /// `cargo test --lib logwork::tests::the_screen_prints -- --nocapture`.
     #[test]
-    #[ignore]
-    fn preview() {
+    fn the_screen_prints_for_a_reader() {
         let mut s = screen();
         typed(&mut s, "PROJ-142");
         s.form.fields[TIME].set(Some("2h 30m"));

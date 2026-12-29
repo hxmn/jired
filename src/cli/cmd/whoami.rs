@@ -23,7 +23,7 @@ pub struct WhoamiReport {
     pub display_name: Option<String>,
     pub account_id: Option<String>,
     pub secret_storage: String,
-    /// Where the credential is kept: keychain, local_db, or user_config.
+    /// Where the credential is kept: keychain, `local_db`, or `user_config`.
     pub secret_location: String,
     /// `system`, `jira` or `none`: whether the account administers Jira. Asked
     /// of the server, so only under `--refresh`; `null` otherwise.

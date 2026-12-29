@@ -19,6 +19,10 @@ use clap::Args;
 /// rather than the command discovering it at run time.
 #[derive(Args, Debug, Clone)]
 #[command(group = clap::ArgGroup::new("who").required(true).args(["me", "user", "none"]))]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of the command"
+)]
 pub struct AssignArgs {
     /// Issues to assign: keys, or paths to their files
     #[arg(value_name = "ISSUES", required = true, value_delimiter = ',')]
@@ -52,7 +56,7 @@ pub fn run(g: &GlobalArgs, args: &AssignArgs, out: Out) -> Result<ExitCode> {
     let value = assignee.clone();
     let staged = stage::stage(&mut ctx, &args.issues, out, move |doc| {
         let before = doc.frontmatter.assignee.clone();
-        doc.frontmatter.assignee = value.clone();
+        doc.frontmatter.assignee.clone_from(&value);
         Ok(before != doc.frontmatter.assignee)
     })?;
 
@@ -63,7 +67,7 @@ pub fn run(g: &GlobalArgs, args: &AssignArgs, out: Out) -> Result<ExitCode> {
     };
     let outcome = stage::finish(
         &mut ctx,
-        staged,
+        &staged,
         &Wording {
             what: &who,
             verb: "assigned",

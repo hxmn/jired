@@ -67,18 +67,18 @@ impl Edits {
     /// exactly as it was.
     pub fn apply(&self, doc: &mut crate::doc::IssueDoc) {
         let fm = &mut doc.frontmatter;
-        fm.summary = self.summary.clone();
-        fm.status = self.status.clone();
-        fm.issue_type = self.issue_type.clone();
-        fm.priority = self.priority.clone();
-        fm.assignee = self.assignee.clone();
-        fm.labels = self.labels.clone();
-        fm.components = self.components.clone();
-        fm.sprint = self.sprint.clone();
+        fm.summary.clone_from(&self.summary);
+        fm.status.clone_from(&self.status);
+        fm.issue_type.clone_from(&self.issue_type);
+        fm.priority.clone_from(&self.priority);
+        fm.assignee.clone_from(&self.assignee);
+        fm.labels.clone_from(&self.labels);
+        fm.components.clone_from(&self.components);
+        fm.sprint.clone_from(&self.sprint);
         fm.story_points = self.story_points;
-        fm.parent = self.parent.clone();
-        doc.heading = self.summary.clone();
-        doc.description = self.description.clone();
+        fm.parent.clone_from(&self.parent);
+        doc.heading.clone_from(&self.summary);
+        doc.description.clone_from(&self.description);
     }
 }
 
@@ -232,7 +232,7 @@ impl EditScreen {
             components: split_list(self.form.fields[COMPONENTS].text()),
             sprint: split_list(self.form.fields[SPRINT].text()),
             story_points: parse_points(self.form.fields[POINTS].text()),
-            parent: self.form.fields[PARENT].filled().map(|p| p.to_uppercase()),
+            parent: self.form.fields[PARENT].filled().map(str::to_uppercase),
             description: self.form.fields[DESCRIPTION].text().trim_end().to_string(),
         }
     }
@@ -451,7 +451,6 @@ mod tests {
     use super::*;
     use crate::tui::catalog::{KnownIssue, KnownSprint, KnownUser};
     use crate::tui::controller::keys::{ctrl, key, typed};
-    #[allow(unused_imports)]
     use crate::tui::controller::Overlay;
     use crate::tui::render_lines;
     use crossterm::event::KeyCode;
@@ -906,10 +905,9 @@ mod tests {
     }
 
     /// Print the screen for looking at:
-    /// `cargo test --lib edit::tests::preview -- --ignored --nocapture`.
+    /// `cargo test --lib edit::tests::the_screen_prints -- --nocapture`.
     #[test]
-    #[ignore]
-    fn preview() {
+    fn the_screen_prints_for_a_reader() {
         let mut s = screen();
         for l in render_lines(&mut s, 90, 26) {
             println!("|{l}");

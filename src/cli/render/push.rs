@@ -1,7 +1,7 @@
 //! How `push`'s report reads on a terminal.
 
 use crate::json::Out;
-use crate::sync::push::*;
+use crate::sync::push::{OpOutcome, PushReport};
 use serde_json::Value;
 
 impl PushReport {
@@ -161,7 +161,7 @@ impl PushReport {
         match &self.verify {
             None => {}
             Some(found) if found.is_empty() => {
-                out.say("verified: the server holds what the files asked for")
+                out.say("verified: the server holds what the files asked for");
             }
             Some(found) => {
                 use crate::style::{self, CYAN, RED};

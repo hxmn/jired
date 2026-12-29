@@ -7,6 +7,10 @@ use crate::json::Out;
 use clap::Args;
 
 #[derive(Args, Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of the command"
+)]
 pub struct PushArgs {
     /// Push only these issues: keys or file paths (default: every dirty issue,
     /// permission-scheme.toml and admin/roles.toml; name a file to push it

@@ -62,11 +62,11 @@ pub fn stage(
                     changed,
                     differs,
                     before,
-                })
+                });
             }
             Err(e) => {
                 failed += 1;
-                out.warn(format!("{key}: {}", e.message));
+                out.warn(format!("{key}: {e}"));
             }
         }
     }
@@ -92,7 +92,7 @@ fn differs_from_base(ctx: &mut Context, key: &str, file: &str) -> Result<bool> {
 
 /// How a staged change reads on screen.
 pub struct Wording<'a> {
-    /// What was written, as an object: `Sprint 44`, `the label `regular``.
+    /// What was written, as an object: `Sprint 44`, ``the label `regular` ``.
     pub what: &'a str,
     /// The verb, past tense: `moved`, `labelled`, `set`.
     pub verb: &'a str,
@@ -124,7 +124,7 @@ pub struct Sending {
 /// Report the staged edits, and send them when asked.
 pub fn finish(
     ctx: &mut Context,
-    staged: Vec<Staged>,
+    staged: &[Staged],
     wording: &Wording<'_>,
     sending: Sending,
     out: Out,
@@ -143,7 +143,7 @@ pub fn finish(
         let report = push_these(ctx, &keys, dry_run, quiet);
         if dry_run {
             let mut before = Snapshot::default();
-            for s in &staged {
+            for s in staged {
                 before.extend(s.before.clone());
             }
             before.restore(ctx)?;
@@ -155,7 +155,7 @@ pub fn finish(
         None
     };
 
-    for s in &staged {
+    for s in staged {
         if !s.changed {
             out.say(format!("{} {}", style::out(CYAN, &s.key), wording.already));
         }
@@ -164,10 +164,10 @@ pub fn finish(
     match &pushed {
         _ if changed.is_empty() => {}
         Some(r) if r.dry_run => {
-            out.say("dry run — the files are as they were, and nothing was sent")
+            out.say("dry run — the files are as they were, and nothing was sent");
         }
         Some(r) if r.results.iter().all(|x| x.ok) => {
-            out.say(format!("{verb} {} issue(s): {what}", changed.len()))
+            out.say(format!("{verb} {} issue(s): {what}", changed.len()));
         }
         Some(_) => out.say(format!(
             "{} issue(s) are staged, but the push failed — \
@@ -176,16 +176,17 @@ pub fn finish(
         )),
         None => {
             for s in &changed {
-                match s.differs {
-                    true => out.say(format!(
+                if s.differs {
+                    out.say(format!(
                         "staged {} → {what} in {}",
                         style::out(CYAN, &s.key),
                         s.file
-                    )),
-                    false => out.say(format!(
+                    ));
+                } else {
+                    out.say(format!(
                         "{} is back to what the server has; nothing to push",
                         style::out(CYAN, &s.key)
-                    )),
+                    ));
                 }
             }
             if changed.iter().any(|s| s.differs) {

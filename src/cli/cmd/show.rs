@@ -72,19 +72,18 @@ fn sections(asked: &[String]) -> Result<Vec<&'static str>> {
         let found = std::iter::once(FIELDS)
             .chain(crate::doc::SECTIONS)
             .find(|s| s.eq_ignore_ascii_case(name));
-        match found {
-            Some(s) => wanted.push(s),
-            None => {
-                let known: Vec<String> = std::iter::once(FIELDS)
-                    .chain(crate::doc::SECTIONS)
-                    .map(str::to_ascii_lowercase)
-                    .collect();
-                return Err(crate::error::JiredError::usage(format!(
-                    "no section `{name}` to show"
-                ))
-                .with_detail("section", name.to_string())
-                .with_hint(format!("one of: {}", known.join(", "))));
-            }
+        if let Some(s) = found {
+            wanted.push(s);
+        } else {
+            let known: Vec<String> = std::iter::once(FIELDS)
+                .chain(crate::doc::SECTIONS)
+                .map(str::to_ascii_lowercase)
+                .collect();
+            return Err(
+                crate::error::JiredError::usage(format!("no section `{name}` to show"))
+                    .with_detail("section", name.to_string())
+                    .with_hint(format!("one of: {}", known.join(", "))),
+            );
         }
     }
     let order = |s: &&str| {
@@ -216,7 +215,7 @@ fn print_fields(fm: &crate::doc::Frontmatter, out: Out) {
     field("due", fm.due_date.as_deref().unwrap_or(""));
     field(
         "story points",
-        &fm.story_points.map(|p| p.to_string()).unwrap_or_default(),
+        &fm.story_points.map_or_default(|p| p.to_string()),
     );
     for (id, value) in &fm.custom {
         field(id, &plain(value));

@@ -1,6 +1,6 @@
 //! Every REST route jired calls, named as the server names it [M6.3, ADR-0027].
 //!
-//! Atlassian publishes no OpenAPI document for Data Center, but a Jira
+//! Atlassian publishes no `OpenAPI` document for Data Center, but a Jira
 //! describes itself: Jersey serves a WADL beside each REST module it mounts,
 //! listing every resource, method and query parameter. `jired fetch-spec`
 //! fetches those; `docs/specs/datacenter/10.7.4/` carries a recorded set; and
@@ -24,6 +24,8 @@
 //! Cloud is served from the same table wherever the two agree, which is
 //! everywhere but a handful of routes; those live in [`crate::api::cloud`] and
 //! are not contract-tested, there being no Cloud description to test against.
+
+use std::fmt::Write as _;
 
 /// Which REST module a route is mounted on. The prefix differs per deployment
 /// — `/rest/api/2` on Data Center, `/rest/api/3` on Cloud — while the Agile
@@ -125,7 +127,9 @@ fn escape(value: &str) -> std::borrow::Cow<'_, str> {
         match byte {
             b if b.is_ascii_alphanumeric() => out.push(byte as char),
             b'-' | b'.' | b'_' | b'~' | b'*' => out.push(byte as char),
-            _ => out.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
         }
     }
     std::borrow::Cow::Owned(out)

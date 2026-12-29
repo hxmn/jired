@@ -243,45 +243,42 @@ pub fn get(name: &str) -> Option<&'static str> {
 }
 
 pub fn run(args: &SchemaArgs, out: Out) -> Result<ExitCode> {
-    match &args.name {
-        Some(name) => {
-            let text = get(name).ok_or_else(|| {
-                JiredError::usage(format!("unknown schema `{name}`"))
-                    .with_detail("name", name.clone())
-                    .with_hint(format!(
-                        "available: {}",
-                        SCHEMAS
-                            .iter()
-                            .map(|(n, _)| *n)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ))
-            })?;
-            // Both: `say` is silent under --json, so `emit` carries the document (ADR-0056).
-            out.say(text);
-            out.emit(
-                "schema",
-                &serde_json::json!({
-                    "name": name,
-                    "document": serde_json::from_str::<serde_json::Value>(text)?,
-                }),
-            );
+    if let Some(name) = &args.name {
+        let text = get(name).ok_or_else(|| {
+            JiredError::usage(format!("unknown schema `{name}`"))
+                .with_detail("name", name.clone())
+                .with_hint(format!(
+                    "available: {}",
+                    SCHEMAS
+                        .iter()
+                        .map(|(n, _)| *n)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+        })?;
+        // Both: `say` is silent under --json, so `emit` carries the document (ADR-0056).
+        out.say(text);
+        out.emit(
+            "schema",
+            &serde_json::json!({
+                "name": name,
+                "document": serde_json::from_str::<serde_json::Value>(text)?,
+            }),
+        );
+    } else {
+        let all: serde_json::Map<String, serde_json::Value> = SCHEMAS
+            .iter()
+            .map(|(n, s)| {
+                (
+                    n.to_string(),
+                    serde_json::from_str(s).unwrap_or(serde_json::Value::Null),
+                )
+            })
+            .collect();
+        for (name, _) in SCHEMAS {
+            out.say(name);
         }
-        None => {
-            let all: serde_json::Map<String, serde_json::Value> = SCHEMAS
-                .iter()
-                .map(|(n, s)| {
-                    (
-                        n.to_string(),
-                        serde_json::from_str(s).unwrap_or(serde_json::Value::Null),
-                    )
-                })
-                .collect();
-            for (name, _) in SCHEMAS {
-                out.say(name);
-            }
-            out.emit("schemas", &serde_json::json!({ "schemas": all }));
-        }
+        out.emit("schemas", &serde_json::json!({ "schemas": all }));
     }
     Ok(ExitCode::Success)
 }

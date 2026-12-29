@@ -34,8 +34,7 @@ fn role_of(v: &Value) -> Option<ProjectRole> {
 pub fn role_list_from_json(v: &Value) -> Vec<ProjectRole> {
     let mut roles: Vec<ProjectRole> = v
         .as_array()
-        .map(|a| a.iter().filter_map(role_of).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.iter().filter_map(role_of).collect());
     roles.sort_by(|a, b| a.name.cmp(&b.name));
     roles
 }
@@ -52,8 +51,7 @@ pub fn role_members_from_json(v: &Value) -> Option<RoleMembers> {
     let mut members: Vec<RoleMember> = v
         .get("actors")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(member_of).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.iter().filter_map(member_of).collect());
     members.sort_by_key(RoleMember::spelling);
     Some(RoleMembers {
         role,
@@ -215,7 +213,7 @@ mod tests {
     fn an_actor_of_another_type_is_left_out() {
         let v = json!({"name": "Users", "id": 10000, "actors": [
             {"type": "app-role-actor", "name": "something"}]});
-        assert!(role_members_from_json(&v).unwrap().members.is_empty());
+        assert_eq!(role_members_from_json(&v).unwrap().members, vec![]);
     }
 
     #[test]

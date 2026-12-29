@@ -28,7 +28,10 @@ use crate::cli::context::Context;
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
-use crate::rules::release::*;
+use crate::rules::release::{
+    add_version, already, api_prefix, carry_target, check_order, checked_day, checked_name, day,
+    move_version, pick, update_request,
+};
 use crate::style::{self, CYAN, DIM};
 use chrono::NaiveDate;
 use clap::{Args, Subcommand};
@@ -203,8 +206,8 @@ fn version_row(v: &Version, width: usize) -> String {
         (None, None) => String::new(),
         (start, release) => format!(
             "{} → {}",
-            start.as_ref().map(day).unwrap_or_default(),
-            release.as_ref().map(day).unwrap_or_default()
+            start.map_or_default(day),
+            release.map_or_default(day)
         )
         .trim()
         .to_string(),
@@ -220,6 +223,10 @@ fn version_row(v: &Version, width: usize) -> String {
     .to_string()
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let name = checked_name(&args.name)?;
     let start = checked_day(args.start.as_deref(), "--start")?;
@@ -305,13 +312,14 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
         if args.push && !keys.is_empty() {
             let report = push_these(&mut ctx, &keys, false, args.notify.no_notify)?;
             report_push(&report, out);
-            match report.results.iter().all(|r| r.ok) {
-                true => out.say(format!("added it to {} issue(s)", keys.len())),
-                false => out.say(format!(
+            if report.results.iter().all(|r| r.ok) {
+                out.say(format!("added it to {} issue(s)", keys.len()));
+            } else {
+                out.say(format!(
                     "{} issue(s) are staged for it, but the push failed — \
-                     fix the cause and run `jired push`",
+                 fix the cause and run `jired push`",
                     keys.len()
-                )),
+                ));
             }
             Some(report)
         } else {
@@ -325,8 +333,7 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
 
     let exit = pushed
         .as_ref()
-        .map(|r| r.exit_code())
-        .unwrap_or(ExitCode::Success);
+        .map_or(ExitCode::Success, crate::sync::push::PushReport::exit_code);
     out.emit(
         "release-create",
         &serde_json::json!({
@@ -392,7 +399,7 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
         client.as_ref(),
         &project,
         &version,
-        update,
+        &update,
         args.dry_run,
         out,
     );
@@ -421,7 +428,7 @@ fn archive(g: &GlobalArgs, args: &ArchiveArgs, out: Out) -> Result<ExitCode> {
         client.as_ref(),
         &project,
         &version,
-        VersionUpdate {
+        &VersionUpdate {
             archived: Some(true),
             ..Default::default()
         },
@@ -436,11 +443,11 @@ fn send(
     client: &dyn JiraApi,
     project: &str,
     version: &Version,
-    update: VersionUpdate,
+    update: &VersionUpdate,
     dry_run: bool,
     out: Out,
 ) -> Result<ExitCode> {
-    let request = update_request(client, version, &update);
+    let request = update_request(client, version, update);
     if dry_run {
         say_request(&request, out)?;
         out.emit(
@@ -454,7 +461,7 @@ fn send(
         );
         return Ok(ExitCode::Success);
     }
-    let updated = crate::api::block_on(client.update_version(&version.id, &update))?;
+    let updated = crate::api::block_on(client.update_version(&version.id, update))?;
     remember(ctx, project, &updated, out);
     out.say(version_row(&updated, updated.name.len()));
     if let Some(text) = updated
@@ -593,21 +600,20 @@ fn report_unfinished(unfinished: &[Incomplete], moved_to: Option<&Version>, out:
         return;
     }
     let keys: Vec<&str> = unfinished.iter().map(|i| i.key.as_str()).collect();
-    match moved_to {
-        Some(target) => out.say(format!(
+    if let Some(target) = moved_to {
+        out.say(format!(
             "{} issue(s) are not done and go to {}: {}",
             keys.len(),
             target.name,
             keys.join(", ")
-        )),
-        None => {
-            out.warn(format!(
-                "{} issue(s) are not done and stay in the released version: {}",
-                keys.len(),
-                keys.join(", ")
-            ));
-            out.hint("--move-unfixed-to \"the next version\" moves them on instead");
-        }
+        ));
+    } else {
+        out.warn(format!(
+            "{} issue(s) are not done and stay in the released version: {}",
+            keys.len(),
+            keys.join(", ")
+        ));
+        out.hint("--move-unfixed-to \"the next version\" moves them on instead");
     }
 }
 

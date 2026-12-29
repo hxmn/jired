@@ -33,15 +33,12 @@ pub fn run(g: &GlobalArgs, args: &FieldsArgs, out: Out) -> Result<ExitCode> {
         None => std::env::current_dir()?,
     };
     let cached = session::in_workspace(g, &here);
-    let mut fields = match cached {
-        true => {
-            let mut ctx = Context::open(g, out)?;
-            Engine::open(&mut ctx)?.state.field_meta()?
-        }
-        false => {
-            let s = session::connect_instance(g, out)?;
-            crate::api::block_on(s.client.fields())?
-        }
+    let mut fields = if cached {
+        let mut ctx = Context::open(g, out)?;
+        Engine::open(&mut ctx)?.state.field_meta()?
+    } else {
+        let s = session::connect_instance(g, out)?;
+        crate::api::block_on(s.client.fields())?
     };
     fields.sort_by_key(|f| f.name.to_lowercase());
     let wanted: Vec<_> = fields

@@ -7,6 +7,7 @@
 
 use crate::error::{JiredError, Result};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 /// A file that does not parse, with the way out that every one of these files
 /// has: fix it, or let a pull write it again.
@@ -37,7 +38,7 @@ pub(crate) fn parse_sets(
         };
         let array = item.as_array().ok_or_else(wrong)?;
         let mut holders = BTreeSet::new();
-        for value in array.iter() {
+        for value in array {
             let holder = normalise(value.as_str().ok_or_else(wrong)?);
             if holder.is_empty() {
                 return Err(invalid(file, format!("`{key}` lists an empty holder")));
@@ -59,14 +60,14 @@ pub(crate) fn render_entry(
 ) {
     let key = bare_or_quoted(key);
     if holders.is_empty() {
-        out.push_str(&format!("{key} = []\n"));
+        let _ = writeln!(out, "{key} = []");
         return;
     }
-    out.push_str(&format!("{key} = [\n"));
+    let _ = writeln!(out, "{key} = [");
     for holder in holders {
-        out.push_str(&format!("    {},", quote(holder)));
+        let _ = write!(out, "    {},", quote(holder));
         if let Some(label) = label(holder) {
-            out.push_str(&format!("  # {}", one_line(&label)));
+            let _ = write!(out, "  # {}", one_line(&label));
         }
         out.push('\n');
     }
@@ -124,7 +125,7 @@ pub(crate) fn quote(text: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\u{:04X}", c as u32))
+                let _ = write!(out, "\\u{:04X}", c as u32);
             }
             c => out.push(c),
         }

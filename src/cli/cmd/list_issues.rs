@@ -215,8 +215,7 @@ fn cell(m: &Match, column: Column) -> String {
         Column::Assignee => m
             .assignee
             .as_deref()
-            .map(crate::doc::frontmatter::display_name)
-            .unwrap_or_default(),
+            .map_or_default(crate::doc::frontmatter::display_name),
         Column::Summary => m.summary.clone(),
         Column::Sprint => m.sprint.last().cloned().unwrap_or_default(),
         Column::Labels => m.labels.join(","),
@@ -274,9 +273,10 @@ pub(crate) fn layout(cells: Vec<Vec<String>>, keyed: &[bool], tabs: bool) -> Vec
             for (i, value) in row.iter().enumerate() {
                 let last = i + 1 == row.len();
                 // Pad before painting: escape codes count towards the width (ADR-0056).
-                let text = match last {
-                    true => value.clone(),
-                    false => format!("{value:<width$}", width = widths[i]),
+                let text = if last {
+                    value.clone()
+                } else {
+                    format!("{value:<width$}", width = widths[i])
                 };
                 line.push_str(&match keyed.get(i) {
                     Some(true) => style::out(CYAN, text),

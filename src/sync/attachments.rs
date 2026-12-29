@@ -166,7 +166,7 @@ pub fn sync_folder(
                 }
                 Err(e) => warnings.push(format!(
                     "{issue_key}: cannot download {}: {}",
-                    a.filename, e.message
+                    a.filename, e
                 )),
             }
         }
@@ -368,7 +368,7 @@ mod tests {
             id: "1".into(),
             updated: crate::api::model::parse_timestamp("2026-01-01T00:00:00Z").unwrap(),
             description: crate::api::RichText::Empty,
-            fields: Default::default(),
+            fields: crate::api::model::IssueFields::default(),
             comments: vec![],
             comment_total: 0,
             worklogs: Vec::new(),
@@ -398,7 +398,7 @@ mod tests {
             id: "1".into(),
             updated: crate::api::model::parse_timestamp("2026-01-01T00:00:00Z").unwrap(),
             description: crate::api::RichText::Empty,
-            fields: Default::default(),
+            fields: crate::api::model::IssueFields::default(),
             comments: vec![],
             comment_total: 0,
             worklogs: Vec::new(),
@@ -424,13 +424,14 @@ mod tests {
     fn jireds_copy_of_a_dropped_attachment_is_not_an_upload() {
         let dir = tempfile::tempdir().unwrap();
         let state = with_a_tombstone(dir.path(), b"bytes");
-        assert!(pending_uploads(&state, "P-1", dir.path())
-            .unwrap()
-            .is_empty());
+        assert_eq!(
+            pending_uploads(&state, "P-1", dir.path()).unwrap(),
+            Vec::<PathBuf>::new()
+        );
 
         settle(&state, "P-1", dir.path()).unwrap();
         assert!(!dir.path().exists(), "the copy and then the folder go");
-        assert!(state.attachment_tombstones("P-1").unwrap().is_empty());
+        assert_eq!(state.attachment_tombstones("P-1").unwrap(), vec![]);
     }
 
     #[test]
@@ -464,9 +465,10 @@ mod tests {
     #[test]
     fn a_missing_folder_has_nothing_to_upload() {
         let state = StateStore::in_memory().unwrap();
-        assert!(pending_uploads(&state, "P-1", Path::new("/nope/nowhere"))
-            .unwrap()
-            .is_empty());
+        assert_eq!(
+            pending_uploads(&state, "P-1", Path::new("/nope/nowhere")).unwrap(),
+            Vec::<PathBuf>::new()
+        );
     }
 
     #[test]

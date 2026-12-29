@@ -268,7 +268,7 @@ pub const RESOLUTION_SEARCH: Route = Route {
     query: &["startAt", "maxResults"],
 };
 
-/// Where Atlassian publishes the Cloud OpenAPI document.
+/// Where Atlassian publishes the Cloud `OpenAPI` document.
 ///
 /// Named here so the error a Cloud user gets can point at it, not fetched: it
 /// lives on `developer.atlassian.com`, and the credential this client carries
@@ -278,7 +278,7 @@ pub const PUBLISHED_OPENAPI: &str =
 
 /// A Cloud site describes none of its REST modules.
 ///
-/// Jira Cloud does not serve a WADL — asking for one is a 404 — and the OpenAPI
+/// Jira Cloud does not serve a WADL — asking for one is a 404 — and the `OpenAPI`
 /// document that covers it is published by Atlassian rather than by the site,
 /// so there is nothing here to fetch from the server itself.
 pub fn spec_modules() -> Vec<SpecModule> {

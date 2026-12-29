@@ -29,8 +29,7 @@ fn text(v: Option<&Value>) -> Option<String> {
 fn item_names(v: Option<&Value>) -> Vec<String> {
     v.and_then(|v| v.get("items"))
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(|i| text(i.get("name"))).collect())
-        .unwrap_or_default()
+        .map_or_default(|items| items.iter().filter_map(|i| text(i.get("name"))).collect())
 }
 
 /// One user, from either deployment's `user` lookup, search, or member page.
@@ -55,8 +54,7 @@ pub fn users_from_json(v: &Value) -> Vec<DirectoryUser> {
     let list = v
         .as_array()
         .or_else(|| v.get("values").and_then(Value::as_array));
-    list.map(|a| a.iter().filter_map(user_from_json).collect())
-        .unwrap_or_default()
+    list.map_or_default(|a| a.iter().filter_map(user_from_json).collect())
 }
 
 /// One page of `group/member`.
@@ -64,8 +62,7 @@ pub fn group_page_from_json(v: &Value) -> GroupPage {
     let members = users_from_json(v);
     let total = v
         .get("total")
-        .and_then(Value::as_u64)
-        .map(|n| n as usize)
+        .and_then(crate::api::wire::count)
         .unwrap_or(members.len());
     GroupPage { members, total }
 }
@@ -257,7 +254,7 @@ mod tests {
         assert_eq!(u.id, "5b10a2844c20165700ede21g");
         assert_eq!(u.key, None);
         assert!(!u.active);
-        assert!(u.groups.is_empty());
+        assert_eq!(u.groups, [] as [std::string::String; 0]);
     }
 
     #[test]

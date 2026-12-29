@@ -15,6 +15,7 @@ use crate::json::Out;
 use crate::style::{self, BOLD, GREEN, RED};
 use crate::workspace::Workspace;
 use serde::Serialize;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The commands that take `--all-workspaces`, for the root agent docs. `push`
@@ -54,8 +55,7 @@ pub(crate) fn workspaces_under(root: &Path) -> Vec<Member> {
             Member {
                 name: dir
                     .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
+                    .map_or_default(|n| n.to_string_lossy().into_owned()),
                 url: get("server.url"),
                 deployment: get("server.deployment"),
                 auth_kind: get("auth.kind"),
@@ -133,9 +133,10 @@ pub(crate) fn not_one_itself(
     // `--dir` comes last so the hint matches a `jired push:*` permission (ADR-0060).
     let mut hint = format!("pick one with `jired {command} --dir KEY` ({listed})");
     if FAN_OUT.contains(&command.as_str()) {
-        hint.push_str(&format!(
+        let _ = write!(
+            hint,
             ", or run it on all of them with `jired {command} --all-workspaces`"
-        ));
+        );
     }
     JiredError::usage(format!(
         "{} holds {} but is not one itself",
@@ -318,6 +319,9 @@ mod tests {
 
     #[test]
     fn an_unreadable_directory_holds_nothing() {
-        assert!(workspaces_under(Path::new("/nonexistent/jired-holding")).is_empty());
+        assert_eq!(
+            workspaces_under(Path::new("/nonexistent/jired-holding")),
+            vec![]
+        );
     }
 }

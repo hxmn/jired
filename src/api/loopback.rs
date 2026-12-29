@@ -11,6 +11,7 @@
 
 use crate::api::http::{HttpClient, TlsOptions};
 use crate::api::{AuthKind, Connection, Deployment};
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::{Arc, Mutex};
 
@@ -91,10 +92,11 @@ fn head(status: u16, headers: &[String], body: &str) -> String {
         out.push_str(h);
         out.push_str("\r\n");
     }
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
-    ));
+    );
     out
 }
 
@@ -136,7 +138,7 @@ pub fn client(url: &str, deployment: Deployment) -> HttpClient {
         Deployment::Cloud => (AuthKind::ApiToken, Some("someone@example.invalid".into())),
         Deployment::DataCenter => (AuthKind::Pat, None),
     };
-    HttpClient::new(Connection {
+    HttpClient::new(&Connection {
         base_url: url.to_string(),
         deployment,
         auth_kind,

@@ -19,7 +19,16 @@ use crate::api::client::{
 };
 use crate::api::datacenter::routes::{self, Module, Route};
 use crate::api::http::HttpClient;
-use crate::api::model::*;
+use crate::api::model::{
+    parse_timestamp, Board, BoardColumn, ChangelogEntry, ChangelogItem, DirectoryUser, FieldMeta,
+    FieldSchema, Filter, FilterInput, FilterListing, FilterUpdate, GlobalPermissions, GrantInput,
+    GroupPage, GroupRef, HolderUser, IssueLinkType, IssueType, Myself, NewUser, PermissionDef,
+    PermissionScheme, Priority, Project, ProjectRole, RemoteAttachment, RemoteComment, RemoteIssue,
+    RemoteWorklog, Resolution, RichText, RoleMember, RoleMembers, SchemeSummary, ScreenField,
+    ScreenMeta, ScreenTab, ScreenWiring, ServerInfo, ShareInput, Sprint, SprintInput, SprintUpdate,
+    StatusListing, Transition, UserRef, UserUpdate, Version, VersionInput, VersionUpdate,
+    WebAccess, WorklogInput,
+};
 use crate::api::normalize::{self, FieldMap};
 use crate::api::wire;
 use crate::api::{catalog, directory, filter, permissions, roles, screens, Deployment, Markup};
@@ -216,7 +225,10 @@ impl Rest {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            let total = v.get("total").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let total = v
+                .get("total")
+                .and_then(crate::api::wire::count)
+                .unwrap_or(0);
             let n = page.len();
             out.extend(page);
             if n == 0 || out.len() >= total {
@@ -248,7 +260,10 @@ impl Rest {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            let total = v.get("total").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let total = v
+                .get("total")
+                .and_then(crate::api::wire::count)
+                .unwrap_or(0);
             let n = page.len();
             out.extend(page);
             if n == 0 || out.len() >= total {
@@ -302,22 +317,18 @@ impl Rest {
         let markup = self.markup();
         if crate::api::comments_are_paged(issue) {
             match self.comment_values(&issue.key).await {
-                Ok(all) => crate::api::set_comments(issue, all, markup),
-                Err(e) => tracing::warn!(
-                    "{}: cannot read the rest of the comments: {}",
-                    issue.key,
-                    e.message
-                ),
+                Ok(all) => crate::api::set_comments(issue, &all, markup),
+                Err(e) => {
+                    tracing::warn!("{}: cannot read the rest of the comments: {}", issue.key, e);
+                }
             }
         }
         if crate::api::worklogs_are_paged(issue) {
             match self.worklog_values(&issue.key).await {
-                Ok(all) => crate::api::set_worklogs(issue, all, markup),
-                Err(e) => tracing::warn!(
-                    "{}: cannot read the rest of the worklogs: {}",
-                    issue.key,
-                    e.message
-                ),
+                Ok(all) => crate::api::set_worklogs(issue, &all, markup),
+                Err(e) => {
+                    tracing::warn!("{}: cannot read the rest of the worklogs: {}", issue.key, e);
+                }
             }
         }
     }
@@ -370,22 +381,23 @@ impl Server for Rest {
     /// was given — if it is handed a new one, the server keeps none for this
     /// credential — and, for an administrator, one admin page.
     async fn web_access(&self, admin: bool) -> Result<Option<WebAccess>> {
+        const PROFILE: &str = "/secure/ViewProfile.jspa";
         if self.deployment == Deployment::Cloud {
             return Ok(None);
         }
-        const PROFILE: &str = "/secure/ViewProfile.jspa";
         self.http.get_page(PROFILE).await?;
         let second = self.http.get_page(PROFILE).await?;
         let keeps_session =
             !second.new_session && !crate::api::datacenter::web::signed_out(&second.url);
-        let admin_page = match admin {
-            true => Some(crate::api::datacenter::web::admin_page(
+        let admin_page = if admin {
+            Some(crate::api::datacenter::web::admin_page(
                 &self
                     .http
                     .get_page("/secure/admin/ViewFieldScreens.jspa")
                     .await?,
-            )),
-            false => None,
+            ))
+        } else {
+            None
         };
         Ok(Some(WebAccess {
             keeps_session,
@@ -523,8 +535,7 @@ impl Issues for Rest {
             )
             .await?;
         v.get("count")
-            .and_then(Value::as_u64)
-            .map(|n| n as usize)
+            .and_then(crate::api::wire::count)
             .ok_or_else(|| JiredError::generic("the issue count came back without a `count`"))
     }
 
@@ -594,19 +605,19 @@ impl Issues for Rest {
             .map(str::to_string)
             // With `isLast` set, a token beside it means nothing (SPEC-0004).
             .filter(|_| !v.get("isLast").and_then(Value::as_bool).unwrap_or(false));
-        let start_at = match v.get("startAt").and_then(Value::as_u64) {
-            Some(n) => n as usize,
-            None => query.start_at,
-        };
-        let total = match v.get("total").and_then(Value::as_u64) {
-            Some(n) => n as usize,
-            None => start_at + issues.len() + usize::from(next_page_token.is_some()),
-        };
+        let start_at = v
+            .get("startAt")
+            .and_then(crate::api::wire::count)
+            .unwrap_or(query.start_at);
+        let total = v
+            .get("total")
+            .and_then(crate::api::wire::count)
+            .unwrap_or_else(|| start_at + issues.len() + usize::from(next_page_token.is_some()));
         Ok(SearchPage {
+            issues,
             start_at,
             total,
             next_page_token,
-            issues,
         })
     }
 
@@ -652,7 +663,7 @@ impl Issues for Rest {
         Ok(v.get("changelog")
             .and_then(|c| c.get("histories"))
             .and_then(Value::as_array)
-            .map(|h| {
+            .map_or_default(|h| {
                 h.iter()
                     .filter_map(|e| {
                         Some(ChangelogEntry {
@@ -666,10 +677,8 @@ impl Issues for Rest {
                                 .get("created")
                                 .and_then(Value::as_str)
                                 .and_then(parse_timestamp),
-                            items: e
-                                .get("items")
-                                .and_then(Value::as_array)
-                                .map(|items| {
+                            items: e.get("items").and_then(Value::as_array).map_or_default(
+                                |items| {
                                     items
                                         .iter()
                                         .map(|i| ChangelogItem {
@@ -688,13 +697,12 @@ impl Issues for Rest {
                                                 .map(str::to_string),
                                         })
                                         .collect()
-                                })
-                                .unwrap_or_default(),
+                                },
+                            ),
                         })
                     })
                     .collect()
-            })
-            .unwrap_or_default())
+            }))
     }
 
     async fn transitions(&self, key: &str) -> Result<Vec<Transition>> {
@@ -707,7 +715,7 @@ impl Issues for Rest {
             .await?;
         Ok(v.get("transitions")
             .and_then(Value::as_array)
-            .map(|ts| {
+            .map_or_default(|ts| {
                 ts.iter()
                     .filter_map(|t| {
                         let to = t.get("to");
@@ -727,7 +735,7 @@ impl Issues for Rest {
                             required_fields: t
                                 .get("fields")
                                 .and_then(Value::as_object)
-                                .map(|f| {
+                                .map_or_default(|f| {
                                     f.iter()
                                         .filter(|(_, v)| {
                                             v.get("required")
@@ -736,19 +744,18 @@ impl Issues for Rest {
                                         })
                                         .map(|(k, _)| k.clone())
                                         .collect()
-                                })
-                                .unwrap_or_default(),
+                                }),
                         })
                     })
                     .collect()
-            })
-            .unwrap_or_default())
+            }))
     }
 
     async fn update_fields(&self, key: &str, fields: Value, notify: bool) -> Result<()> {
-        let query: &[(&str, &str)] = match notify {
-            true => &[],
-            false => &[("notifyUsers", "false")],
+        let query: &[(&str, &str)] = if notify {
+            &[]
+        } else {
+            &[("notifyUsers", "false")]
         };
         self.http
             .put_json(
@@ -942,13 +949,12 @@ impl Issues for Rest {
                         operations: f
                             .get("operations")
                             .and_then(Value::as_array)
-                            .map(|ops| {
+                            .map_or_default(|ops| {
                                 ops.iter()
                                     .filter_map(Value::as_str)
                                     .map(str::to_string)
                                     .collect()
-                            })
-                            .unwrap_or_default(),
+                            }),
                     },
                 );
             }
@@ -964,7 +970,7 @@ impl Issues for Rest {
         let v = self.get(&routes::ISSUE_LINK_TYPES, &[], &[]).await?;
         Ok(v.get("issueLinkTypes")
             .and_then(Value::as_array)
-            .map(|a| {
+            .map_or_default(|a| {
                 a.iter()
                     .filter_map(|t| {
                         Some(IssueLinkType {
@@ -975,8 +981,7 @@ impl Issues for Rest {
                         })
                     })
                     .collect()
-            })
-            .unwrap_or_default())
+            }))
     }
 
     async fn create_link(&self, type_name: &str, inward: &str, outward: &str) -> Result<()> {
@@ -1174,21 +1179,18 @@ impl Agile for Rest {
         Ok(v.get("columnConfig")
             .and_then(|c| c.get("columns"))
             .and_then(Value::as_array)
-            .map(|cols| {
+            .map_or_default(|cols| {
                 cols.iter()
                     .filter_map(|c| {
                         Some(BoardColumn {
                             name: c.get("name")?.as_str()?.to_string(),
-                            status_ids: c
-                                .get("statuses")
-                                .and_then(Value::as_array)
-                                .map(|s| s.iter().filter_map(|x| id_string(x.get("id")?)).collect())
-                                .unwrap_or_default(),
+                            status_ids: c.get("statuses").and_then(Value::as_array).map_or_default(
+                                |s| s.iter().filter_map(|x| id_string(x.get("id")?)).collect(),
+                            ),
                         })
                     })
                     .collect()
-            })
-            .unwrap_or_default())
+            }))
     }
 
     async fn board_project(&self, board_id: &str) -> Result<Option<String>> {
@@ -1344,14 +1346,12 @@ impl Projects for Rest {
                 &[],
             )
             .await?;
-        Ok(v.as_array()
-            .map(|a| {
-                wire::decode_each::<wire::WireVersion>(a, "versions")
-                    .into_iter()
-                    .map(Version::from)
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(v.as_array().map_or_default(|a| {
+            wire::decode_each::<wire::WireVersion>(a, "versions")
+                .into_iter()
+                .map(Version::from)
+                .collect()
+        }))
     }
 
     async fn create_version(&self, input: &VersionInput) -> Result<Version> {
@@ -1771,7 +1771,7 @@ impl Screens for Rest {
             .await?;
         let mappings = screens::cloud_mappings_from_json(&json!({ "values": mapped }));
         let mut ids: Vec<&str> = mappings.iter().map(|(_, s)| s.as_str()).collect();
-        ids.sort();
+        ids.sort_unstable();
         ids.dedup();
         let query: Vec<(&str, &str)> = ids.iter().map(|i| ("id", *i)).collect();
         let listed = self
@@ -2250,6 +2250,7 @@ pub fn remote_link_body(url: &str, title: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::model::AdminPage;
 
     /// A listing asks for the fields its rows show and nothing else; the
     /// instance-specific ones only where this instance has them.
@@ -2655,8 +2656,7 @@ mod tests {
     /// The query a request was sent with, as name → value.
     fn query_of(path: &str) -> std::collections::BTreeMap<String, String> {
         path.split_once('?')
-            .map(|(_, q)| q)
-            .unwrap_or_default()
+            .map_or_default(|(_, q)| q)
             .split('&')
             .filter_map(|kv| kv.split_once('='))
             .map(|(k, v)| (k.to_string(), v.to_string()))

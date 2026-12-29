@@ -455,7 +455,7 @@ jired:
 
         let none = SAMPLE.replace("sprint: Sprint 42\n", "");
         let fm = Frontmatter::parse(&none).unwrap();
-        assert!(fm.sprint.is_empty());
+        assert_eq!(fm.sprint, [] as [std::string::String; 0]);
         assert!(!fm.to_yaml().unwrap().contains("sprint"));
     }
 

@@ -73,6 +73,12 @@ impl ExitCode {
     ];
 }
 
+impl From<ExitCode> for std::process::ExitCode {
+    fn from(code: ExitCode) -> Self {
+        Self::from(code as u8)
+    }
+}
+
 /// Machine-readable error category, emitted as `kind` in `jired/error/1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -154,7 +160,7 @@ impl JiredError {
         Self(Box::new(ErrorRepr {
             kind,
             message: message.into(),
-            details: serde_json::Value::Object(Default::default()),
+            details: serde_json::Value::Object(serde_json::Map::new()),
             hint: None,
             source: None,
         }))
@@ -282,20 +288,20 @@ pub type Result<T> = std::result::Result<T, JiredError>;
 /// directory" without a filename is close to useless. Every `fs::` call site
 /// that knows its path should route through this instead of a bare `?`.
 pub fn io_error(what: &str, path: impl AsRef<std::path::Path>, e: std::io::Error) -> JiredError {
-    let kind = match e.kind() {
-        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound => ErrorKind::Usage,
-        _ => ErrorKind::Generic,
+    let is_denied = e.kind() == std::io::ErrorKind::PermissionDenied;
+    let kind = if is_denied || e.kind() == std::io::ErrorKind::NotFound {
+        ErrorKind::Usage
+    } else {
+        ErrorKind::Generic
     };
-    let err = JiredError::new(
-        kind,
-        format!("cannot {what} {}: {e}", path.as_ref().display()),
-    )
-    .with_detail("path", path.as_ref().display().to_string());
-    match e.kind() {
-        std::io::ErrorKind::PermissionDenied => {
-            err.with_hint("check the file's owner and permissions")
-        }
-        _ => err,
+    let path = path.as_ref().display();
+    let err = JiredError::new(kind, format!("cannot {what} {path}"))
+        .with_detail("path", path.to_string())
+        .with_source(e);
+    if is_denied {
+        err.with_hint("check the file's owner and permissions")
+    } else {
+        err
     }
 }
 

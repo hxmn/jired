@@ -30,19 +30,24 @@ struct Args {
     jql: Option<String>,
 }
 
+/// Records fixtures from the server the environment names, as `jired-record` does.
 pub fn main() -> std::process::ExitCode {
     match run() {
-        Ok(()) => std::process::ExitCode::from(ExitCode::Success.as_i32() as u8),
+        Ok(()) => ExitCode::Success.into(),
         Err(e) => {
             eprintln!("error: {e}");
             if let Some(hint) = &e.hint {
                 eprintln!("hint: {hint}");
             }
-            std::process::ExitCode::from(e.exit_code().as_i32() as u8)
+            e.exit_code().into()
         }
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn run() -> Result<()> {
     let args = parse_args()?;
     let url = env_required("JIRED_URL")?;
@@ -58,7 +63,7 @@ fn run() -> Result<()> {
         (None, _) => AuthKind::Pat,
     };
 
-    let client = crate::api::make_client(Connection {
+    let client = crate::api::make_client(&Connection {
         base_url: url.clone(),
         deployment,
         auth_kind,
@@ -215,7 +220,7 @@ fn parse_args() -> Result<Args> {
             "--limit" => {
                 limit = value()?
                     .parse()
-                    .map_err(|_| JiredError::usage("--limit must be a number"))?
+                    .map_err(|_| JiredError::usage("--limit must be a number"))?;
             }
             "--jql" => jql = Some(value()?),
             "-h" | "--help" => {

@@ -61,7 +61,7 @@ impl Document {
                 match i {
                     Inline::Raw(r) => out.push(r.id.clone()),
                     Inline::Strong(c) | Inline::Emphasis(c) | Inline::Strike(c) => {
-                        walk_inlines(c, out)
+                        walk_inlines(c, out);
                     }
                     Inline::Link { text, .. } => walk_inlines(text, out),
                     _ => {}
@@ -256,21 +256,20 @@ pub fn inline_text(inlines: &[Inline]) -> String {
     let mut out = String::new();
     for i in inlines {
         match i {
-            Inline::Text(t) => out.push_str(t),
-            Inline::Code(t) => out.push_str(t),
+            Inline::Text(t) | Inline::Code(t) | Inline::Image { src: t } | Inline::IssueKey(t) => {
+                out.push_str(t);
+            }
             Inline::Strong(c) | Inline::Emphasis(c) | Inline::Strike(c) => {
-                out.push_str(&inline_text(c))
+                out.push_str(&inline_text(c));
             }
             Inline::Link { text, href } => {
                 let t = inline_text(text);
                 out.push_str(if t.is_empty() { href } else { &t });
             }
-            Inline::Image { src } => out.push_str(src),
             Inline::Mention { display, .. } => {
                 out.push('@');
                 out.push_str(display);
             }
-            Inline::IssueKey(k) => out.push_str(k),
             Inline::LineBreak => out.push(' '),
             Inline::Raw(_) => {}
         }
@@ -350,8 +349,8 @@ mod tests {
     #[test]
     fn document_reports_nested_raw_ids() {
         let mut store = RawStore::new();
-        let outer = store.insert("{\"a\":1}".into(), "".into(), "panel".into());
-        let inner = store.insert("{\"b\":2}".into(), "".into(), "media".into());
+        let outer = store.insert("{\"a\":1}".into(), String::new(), "panel".into());
+        let inner = store.insert("{\"b\":2}".into(), String::new(), "media".into());
         let doc = Document::new(vec![
             Block::Raw(outer.clone()),
             Block::Quote(vec![Block::Paragraph(vec![Inline::Raw(inner.clone())])]),

@@ -45,13 +45,19 @@ fn a_table_with_an_image_in_a_cell_pushes_back_untouched() {
             {"type": "tableCell", "content": [
                 {"type": "paragraph", "content": [{"type": "text", "text": "x"}]}]}]}]}]});
     let converted = to_markdown(&RichText::Adf(adf.clone()));
-    assert!(edited_regions(&converted.markdown, &converted.raw).is_empty());
+    assert_eq!(
+        edited_regions(&converted.markdown, &converted.raw),
+        [] as [std::string::String; 0]
+    );
     let back = from_markdown(&converted.markdown, Markup::Adf, &converted.raw);
     assert_eq!(back, RichText::Adf(adf));
 
     let wiki = "|{color:red}hot{color}|b|";
     let converted = to_markdown(&RichText::Wiki(wiki.into()));
-    assert!(edited_regions(&converted.markdown, &converted.raw).is_empty());
+    assert_eq!(
+        edited_regions(&converted.markdown, &converted.raw),
+        [] as [std::string::String; 0]
+    );
     let back = from_markdown(&converted.markdown, Markup::Wiki, &converted.raw);
     assert_eq!(back, RichText::Wiki(wiki.into()));
 }
@@ -88,7 +94,7 @@ fn a_region_of_a_windows_text_is_untouched_in_the_file() {
 #[test]
 fn empty_rich_text_converts_to_nothing() {
     let c = to_markdown(&RichText::Empty);
-    assert!(c.markdown.is_empty());
+    assert_eq!(c.markdown, "");
     assert!(!c.is_lossy());
     assert_eq!(from_markdown("", Markup::Adf, &[]), RichText::Empty);
 }
@@ -401,11 +407,11 @@ fn table() -> impl Strategy<Value = Table> {
 /// conversion would make every pull rewrite files and every diff show phantom
 /// changes, no matter how faithful the first pass was.
 fn assert_idempotent<T: PartialEq + std::fmt::Debug>(
-    once: T,
-    twice: T,
+    once: &T,
+    twice: &T,
     rendered: &str,
 ) -> Result<(), TestCaseError> {
-    prop_assert_eq!(&once, &twice, "\n--- rendered ---\n{}", rendered);
+    prop_assert_eq!(once, twice, "\n--- rendered ---\n{}", rendered);
     Ok(())
 }
 
@@ -511,7 +517,7 @@ proptest! {
         let store = RawStore::new();
         let once = markdown::parse(&markdown::render(&doc, &store), &store);
         let text = markdown::render(&once, &store);
-        assert_idempotent(once.clone(), markdown::parse(&text, &store), &text)?;
+        assert_idempotent(&once.clone(), &markdown::parse(&text, &store), &text)?;
         prop_assert_eq!(markdown::render(&once, &store), text);
     }
 
@@ -524,7 +530,7 @@ proptest! {
         let store = RawStore::new();
         let once = markdown::parse(&markdown::render(&doc, &store), &store);
         let text = markdown::render(&once, &store);
-        assert_idempotent(once, markdown::parse(&text, &store), &text)?;
+        assert_idempotent(&once, &markdown::parse(&text, &store), &text)?;
     }
 
     /// Cloud stores ADF; churn here means a push reshapes the issue.
@@ -533,7 +539,7 @@ proptest! {
         let mut store = RawStore::new();
         let once = adf::to_ast(&adf::from_ast(&doc, &store), &mut store);
         let value = adf::from_ast(&once, &store);
-        assert_idempotent(once, adf::to_ast(&value, &mut store), &value.to_string())?;
+        assert_idempotent(&once, &adf::to_ast(&value, &mut store), &value.to_string())?;
         prop_assert_eq!(
             serde_json::to_string(&adf::from_ast(&adf::to_ast(&value, &mut store), &store)).unwrap(),
             serde_json::to_string(&value).unwrap()
@@ -546,7 +552,7 @@ proptest! {
         let mut store = RawStore::new();
         let once = wiki::to_ast(&wiki::from_ast(&doc, &store), &mut store);
         let text = wiki::from_ast(&once, &store);
-        assert_idempotent(once, wiki::to_ast(&text, &mut store), &text)?;
+        assert_idempotent(&once, &wiki::to_ast(&text, &mut store), &text)?;
         prop_assert_eq!(wiki::from_ast(&wiki::to_ast(&text, &mut store), &store), text);
     }
 
@@ -669,7 +675,10 @@ fn an_edited_region_is_detected_as_edited() {
     let text = markdown::render(&ast, &store);
     let raw = store.blocks().to_vec();
 
-    assert!(crate::convert::edited_regions(&text, &raw).is_empty());
+    assert_eq!(
+        crate::convert::edited_regions(&text, &raw),
+        [] as [std::string::String; 0]
+    );
 
     let tampered = text.replace("original text", "tampered text");
     assert_eq!(

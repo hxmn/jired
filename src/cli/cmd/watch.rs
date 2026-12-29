@@ -84,8 +84,7 @@ pub fn run(g: &GlobalArgs, args: &WatchArgs, out: Out) -> Result<ExitCode> {
             }
         }
         Err(e) => out.warn(format!(
-            "cannot ask which issues you watch ({}) — going by the last fetch instead",
-            e.message
+            "cannot ask which issues you watch ({e}) — going by the last fetch instead"
         )),
     }
 
@@ -108,20 +107,20 @@ pub fn run(g: &GlobalArgs, args: &WatchArgs, out: Out) -> Result<ExitCode> {
             );
         }
         let mut screen = WatchScreen::new(project.as_deref().unwrap_or(""), rows, now);
-        match crate::tui::run(&mut screen)? {
-            Some(changes) => changes,
-            None => {
-                out.say("nothing sent");
-                out.emit("watch", &report(&[], 0));
-                return Ok(ExitCode::Success);
-            }
+        if let Some(changes) = crate::tui::run(&mut screen)? {
+            changes
+        } else {
+            out.say("nothing sent");
+            out.emit("watch", &report(&[], 0));
+            return Ok(ExitCode::Success);
         }
     };
 
     if changes.is_empty() {
-        out.say(match args.all {
-            true => "already watching every issue in this workspace",
-            false => "nothing to send",
+        out.say(if args.all {
+            "already watching every issue in this workspace"
+        } else {
+            "nothing to send"
         });
         out.emit("watch", &report(&[], 0));
         return Ok(ExitCode::Success);
@@ -168,7 +167,7 @@ fn candidates(engine: &Engine) -> Result<Vec<Row>> {
                     .to_string(),
                 watching: raw
                     .and_then(|raw| raw.pointer("/fields/watches/isWatching"))
-                    .and_then(|v| v.as_bool())
+                    .and_then(serde_json::Value::as_bool)
                     .unwrap_or(false),
                 key: row.key,
                 updated,
@@ -222,9 +221,10 @@ fn apply(
         .map(|k| (k, true))
         .chain(changes.unwatch.iter().map(|k| (k, false)))
     {
-        let sent = match watching {
-            true => crate::api::block_on(client.watch(key, user_id)),
-            false => crate::api::block_on(client.unwatch(key, user_id)),
+        let sent = if watching {
+            crate::api::block_on(client.watch(key, user_id))
+        } else {
+            crate::api::block_on(client.unwatch(key, user_id))
         };
         outcomes.push(match sent {
             Ok(()) => Outcome {
@@ -235,7 +235,7 @@ fn apply(
             Err(e) => Outcome {
                 key: key.clone(),
                 status: "failed",
-                error: Some(e.message.clone()),
+                error: Some(e.to_string()),
             },
         });
         progress.inc();
@@ -319,7 +319,7 @@ mod tests {
             unwatch: Vec::new(),
         };
         assert_eq!(changes.watch, ["PROJ-2", "PROJ-3"]);
-        assert!(changes.unwatch.is_empty());
+        assert_eq!(changes.unwatch, [] as [std::string::String; 0]);
     }
 
     #[test]

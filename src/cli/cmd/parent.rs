@@ -70,7 +70,7 @@ pub fn run(g: &GlobalArgs, args: &ParentArgs, out: Out) -> Result<ExitCode> {
 
     let outcome = stage::finish(
         &mut ctx,
-        staged,
+        &staged,
         &Wording {
             what: &to,
             verb: "moved",

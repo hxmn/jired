@@ -24,6 +24,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use ratatui::Frame;
+use std::fmt::Write as _;
 
 /// Widest the card gets. Wider than a form's, because every extra column is
 /// another day of the window that fits. The lower bound is what the title —
@@ -79,9 +80,10 @@ pub struct ReportScreen<'a> {
 impl<'a> ReportScreen<'a> {
     pub fn new(source: &'a Source<'a>, days: u32, show_issues: bool) -> Self {
         let report = source.report(days, 0);
-        let expanded = match show_issues {
-            true => report.people.iter().map(|p| p.name.clone()).collect(),
-            false => Vec::new(),
+        let expanded = if show_issues {
+            report.people.iter().map(|p| p.name.clone()).collect()
+        } else {
+            Vec::new()
         };
         Self {
             source,
@@ -128,16 +130,7 @@ impl<'a> ReportScreen<'a> {
     }
 
     fn move_by(&mut self, delta: isize) {
-        let last = self.rows().len().saturating_sub(1) as isize;
-        if last < 0 {
-            return;
-        }
-        let next = self.selected as isize + delta;
-        self.selected = if delta.abs() == 1 {
-            next.rem_euclid(last + 1) as usize
-        } else {
-            next.clamp(0, last) as usize
-        };
+        self.selected = crate::tui::moved(self.selected, delta, self.rows().len());
     }
 
     fn open(&mut self) {
@@ -155,8 +148,7 @@ impl<'a> ReportScreen<'a> {
             return;
         };
         let p = match row {
-            Row::Person(p) => p,
-            Row::Issue(p, _) => p,
+            Row::Person(p) | Row::Issue(p, _) => p,
         };
         let name = self.report.people[p].name.clone();
         self.expanded.retain(|open| open != &name);
@@ -178,8 +170,8 @@ impl<'a> ReportScreen<'a> {
     }
 
     /// Widen or narrow the window, keeping its last day where it is.
-    fn resize(&mut self, delta: i64) {
-        let days = (i64::from(self.days) + delta).clamp(1, i64::from(MAX_DAYS)) as u32;
+    fn resize(&mut self, delta: i32) {
+        let days = self.days.saturating_add_signed(delta).clamp(1, MAX_DAYS);
         if days != self.days {
             self.days = days;
             self.reload();
@@ -188,9 +180,12 @@ impl<'a> ReportScreen<'a> {
 
     /// Walk the window a whole width back in time, or forward again: from this
     /// week to the one before it, which is the step a timesheet is read in.
-    fn shift(&mut self, windows_back: i64) {
-        let back = (i64::from(self.back) + windows_back * i64::from(self.days))
-            .clamp(0, i64::from(MAX_DAYS)) as u32;
+    fn shift(&mut self, windows_back: i32) {
+        let width = i32::try_from(self.days).unwrap_or(i32::MAX);
+        let back = self
+            .back
+            .saturating_add_signed(width.saturating_mul(windows_back))
+            .min(MAX_DAYS);
         if back != self.back {
             self.back = back;
             self.reload();
@@ -244,13 +239,10 @@ impl<'a> ReportScreen<'a> {
             format_hm(self.report.seconds)
         );
         if self.report.staged_seconds > 0 {
-            text.push_str(&format!(
-                " · {} staged",
-                format_hm(self.report.staged_seconds)
-            ));
+            let _ = write!(text, " · {} staged", format_hm(self.report.staged_seconds));
         }
         if self.report.skipped > 0 {
-            text.push_str(&format!(" · {} unreadable", self.report.skipped));
+            let _ = write!(text, " · {} unreadable", self.report.skipped);
         }
         text
     }
@@ -283,14 +275,15 @@ impl<'a> ReportScreen<'a> {
             .people
             .iter()
             .map(|person| {
-                let issues = match self.is_open(person) {
-                    false => 0,
-                    true => person
+                let issues = if self.is_open(person) {
+                    person
                         .issues
                         .iter()
                         .map(|i| i.key.chars().count() + 1 + i.summary.chars().count() + 2)
                         .max()
-                        .unwrap_or(0),
+                        .unwrap_or(0)
+                } else {
+                    0
                 };
                 person.name.chars().count().max(issues)
             })
@@ -301,17 +294,15 @@ impl<'a> ReportScreen<'a> {
             .min(width.saturating_sub(TOTAL + 4).max(4))
     }
 
-    fn keys(&self) -> Vec<(&'static str, &'static str)> {
-        vec![
-            ("↑↓", "move"),
-            ("→", "issues"),
-            ("i", "all"),
-            ("±", "days"),
-            ("<>", "window"),
-            ("?", "keys"),
-            ("q", "quit"),
-        ]
-    }
+    const KEYS: &'static [(&'static str, &'static str)] = &[
+        ("↑↓", "move"),
+        ("→", "issues"),
+        ("i", "all"),
+        ("±", "days"),
+        ("<>", "window"),
+        ("?", "keys"),
+        ("q", "quit"),
+    ];
 
     const HELP: &'static [(&'static str, &'static str)] = &[
         ("↑ ↓", "move between rows"),
@@ -359,17 +350,19 @@ impl Screen for ReportScreen<'_> {
         Flow::Continue
     }
 
+    #[expect(clippy::too_many_lines, reason = "draws one screen from top to bottom")]
     fn render(&mut self, frame: &mut Frame) {
         let rows = self.rows();
-        let wanted = match rows.is_empty() {
-            true => 5,
-            false => rows.len() as u16 + CHROME,
+        let wanted = if rows.is_empty() {
+            5
+        } else {
+            crate::tui::cells(rows.len()) + CHROME
         };
         let available = frame.area().width.min(MAX_WIDTH);
         // 5 is the borders, the marker and a space beside the frame (ADR-0068).
         let wants = 5 + self.name_width(available as usize) + self.days as usize * CELL + TOTAL;
         let area = frame.area().centered(
-            Constraint::Length((wants as u16).clamp(available.min(MIN_WIDTH), available)),
+            Constraint::Length(crate::tui::cells(wants).clamp(available.min(MIN_WIDTH), available)),
             Constraint::Length(frame.area().height.min(wanted)),
         );
         let width = area.width.saturating_sub(2) as usize;
@@ -481,7 +474,7 @@ impl Screen for ReportScreen<'_> {
             .take(list.height as usize)
         {
             let area = Rect {
-                y: list.y + (index - self.scroll) as u16,
+                y: list.y + crate::tui::cells(index - self.scroll),
                 height: 1,
                 ..list
             };
@@ -507,7 +500,7 @@ impl Screen for ReportScreen<'_> {
         }
 
         frame.render_widget(
-            Paragraph::new(form::key_hints(&self.keys())).centered(),
+            Paragraph::new(form::key_hints(Self::KEYS)).centered(),
             hints,
         );
 
@@ -545,10 +538,11 @@ impl ReportScreen<'_> {
         )];
         for date in self.report.dates.iter().skip(layout.from) {
             spans.push(Span::styled(
-                self.head_cell(date, layout.cells),
-                match is_weekend(date) {
-                    true => theme::placeholder(),
-                    false => theme::label(),
+                head_cell(*date, layout.cells),
+                if is_weekend(*date) {
+                    theme::placeholder()
+                } else {
+                    theme::label()
                 },
             ));
         }
@@ -556,18 +550,11 @@ impl ReportScreen<'_> {
         Line::from(spans)
     }
 
-    fn head_cell(&self, date: &NaiveDate, cells: Cells) -> String {
-        match cells {
-            Cells::Numeric => format!("{:>CELL$}", column_head(date)),
-            Cells::Heat => format!("{:>HEAT_CELL$}", &column_head(date)[..1]),
-            Cells::None => String::new(),
-        }
-    }
-
     fn person_line(&self, person: &Person, layout: &Layout, selected: bool) -> Line<'static> {
-        let style = match selected {
-            true => theme::selected(),
-            false => Style::default(),
+        let style = if selected {
+            theme::selected()
+        } else {
+            Style::default()
         };
         let marker = match (person.issues.is_empty(), self.is_open(person)) {
             (true, _) => "  ",
@@ -592,9 +579,10 @@ impl ReportScreen<'_> {
         layout: &Layout,
         selected: bool,
     ) -> Line<'static> {
-        let style = match selected {
-            true => theme::selected(),
-            false => Style::default(),
+        let style = if selected {
+            theme::selected()
+        } else {
+            Style::default()
         };
         let dim = if selected { style } else { theme::dim() };
         let mut spans = vec![
@@ -651,13 +639,20 @@ impl ReportScreen<'_> {
                 Cells::None => break,
             };
             let style = match (selected, empty, self.report.dates.get(day)) {
-                (true, _, _) => style,
                 (false, true, _) => theme::placeholder(),
-                (false, false, Some(date)) if is_weekend(date) => theme::dim(),
+                (false, false, Some(date)) if is_weekend(*date) => theme::dim(),
                 _ => style,
             };
             spans.push(Span::styled(text, style));
         }
+    }
+}
+
+fn head_cell(date: NaiveDate, cells: Cells) -> String {
+    match cells {
+        Cells::Numeric => format!("{:>CELL$}", column_head(date)),
+        Cells::Heat => format!("{:>HEAT_CELL$}", &column_head(date)[..1]),
+        Cells::None => String::new(),
     }
 }
 
@@ -938,10 +933,9 @@ mod tests {
     }
 
     /// Print the report for looking at:
-    /// `cargo test --lib tui::report::tests::preview -- --ignored --nocapture`.
+    /// `cargo test --lib report::tests::the_screen_prints -- --nocapture`.
     #[test]
-    #[ignore]
-    fn preview() {
+    fn the_screen_prints_for_a_reader() {
         let issues = issues();
         let source = source(&issues);
         let mut screen = ReportScreen::new(&source, 7, false);

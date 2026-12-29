@@ -79,8 +79,8 @@ pub(crate) fn check_order(start: Option<NaiveDate>, release: Option<NaiveDate>) 
     match (start, release) {
         (Some(start), Some(release)) if release < start => {
             Err(JiredError::usage("the version is due out before it starts")
-                .with_detail("start", day(&start))
-                .with_detail("release_date", day(&release)))
+                .with_detail("start", day(start))
+                .with_detail("release_date", day(release)))
         }
         _ => Ok(()),
     }
@@ -152,6 +152,6 @@ pub(crate) fn api_prefix(client: &dyn Server) -> &'static str {
     client.deployment().api_prefix()
 }
 
-pub(crate) fn day(d: &NaiveDate) -> String {
+pub(crate) fn day(d: NaiveDate) -> String {
     crate::api::model::format_day(d)
 }

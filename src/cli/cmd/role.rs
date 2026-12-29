@@ -299,8 +299,7 @@ fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
         r.name,
         r.id,
         swap.as_ref()
-            .map(|w| format!(", handing its place to {}", w.name))
-            .unwrap_or_default()
+            .map_or_default(|w| format!(", handing its place to {}", w.name))
     );
     if !confirm(&question, s.ctx.yes, s.ctx.resolver.interactive())? {
         out.say("cancelled — nothing was changed");

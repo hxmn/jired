@@ -7,7 +7,7 @@
 //! `diff` and `push` see only the edits a user actually made instead of the
 //! churn of a lossy re-render.
 //!
-//! The dialect is CommonMark plus the three GFM extensions Jira needs: tables,
+//! The dialect is `CommonMark` plus the three GFM extensions Jira needs: tables,
 //! strikethrough and task lists. Anything Markdown cannot express is a lossy
 //! region: it renders between `<!--jired:raw:ID-->` markers with a read-only
 //! approximation inside, and parses back to a [`Block::Raw`]/[`Inline::Raw`]
@@ -17,7 +17,7 @@
 //! ADR-0009: parsing goes through `comrak` because an *owned* AST is
 //! required — the tool merges and then re-renders Markdown, which an
 //! event-only parser like `pulldown-cmark` cannot do. The renderer is
-//! hand-written rather than comrak's CommonMark formatter so that escaping,
+//! hand-written rather than comrak's `CommonMark` formatter so that escaping,
 //! marker placement and list numbering stay under our control and stay
 //! byte-stable across comrak upgrades.
 //!
@@ -152,7 +152,7 @@ pub fn parse(md: &str, store: &RawStore) -> Document {
     Document::new(convert_blocks(root, &regions))
 }
 
-/// The dialect the file is read in: CommonMark with GFM tables,
+/// The dialect the file is read in: `CommonMark` with GFM tables,
 /// strikethrough and task lists.
 fn options() -> comrak::Options<'static> {
     let mut options = comrak::Options::default();
@@ -430,7 +430,10 @@ fn render_block(block: &Block, store: &RawStore, ctx: Ctx<'_>) -> Option<String>
                 .iter()
                 .enumerate()
                 .map(|(i, item)| {
-                    let marker = format!("{}. ", start.saturating_add(i as u32));
+                    let marker = format!(
+                        "{}. ",
+                        start.saturating_add(u32::try_from(i).unwrap_or(u32::MAX))
+                    );
                     let indent = " ".repeat(marker.len());
                     let body = render_blocks(&item.content, store, ctx);
                     indent_item(&body, &marker, &indent)
@@ -475,19 +478,13 @@ fn render_table(table: &Table, store: &RawStore, ctx: Ctx<'_>) -> String {
     let width = table
         .header
         .as_ref()
-        .map(|h| h.len())
-        .unwrap_or(0)
-        .max(table.rows.iter().map(|r| r.len()).max().unwrap_or(0))
+        .map_or(0, std::vec::Vec::len)
+        .max(table.rows.iter().map(std::vec::Vec::len).max().unwrap_or(0))
         .max(1);
 
     let header: Vec<String> = match &table.header {
         Some(cells) => (0..width)
-            .map(|i| {
-                cells
-                    .get(i)
-                    .map(|c| render_cell(c, store, ctx))
-                    .unwrap_or_default()
-            })
+            .map(|i| cells.get(i).map_or_default(|c| render_cell(c, store, ctx)))
             .collect(),
         None => vec![String::new(); width],
     };
@@ -500,11 +497,7 @@ fn render_table(table: &Table, store: &RawStore, ctx: Ctx<'_>) -> String {
     }
     for row in &table.rows {
         let cells: Vec<String> = (0..width)
-            .map(|i| {
-                row.get(i)
-                    .map(|c| render_cell(c, store, ctx))
-                    .unwrap_or_default()
-            })
+            .map(|i| row.get(i).map_or_default(|c| render_cell(c, store, ctx)))
             .collect();
         out.push('\n');
         out.push_str(&render_row(&cells));
@@ -529,6 +522,10 @@ fn render_cell(cell: &[Block], store: &RawStore, ctx: Ctx<'_>) -> String {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String {
     let mut out = String::new();
     let mut pending = Need::None;
@@ -561,11 +558,11 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String 
                 ctx,
             ),
             Inline::Emphasis(content) => {
-                push_mark(&mut out, &mut pending, "*", Some("_"), content, store, ctx)
+                push_mark(&mut out, &mut pending, "*", Some("_"), content, store, ctx);
             }
             Inline::Strike(content) => {
                 let flat = flatten_strike(content);
-                push_mark(&mut out, &mut pending, "~~", None, &flat, store, ctx)
+                push_mark(&mut out, &mut pending, "~~", None, &flat, store, ctx);
             }
             Inline::Code(code) => {
                 let fragment = render_code_span(code, ctx);
@@ -620,7 +617,7 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx<'_>) -> String 
                 push_fragment(&mut out, &mut pending, &fragment, Need::None, Need::None);
             }
             Inline::IssueKey(key) => {
-                push_fragment(&mut out, &mut pending, key, Need::NonWord, Need::NonWord)
+                push_fragment(&mut out, &mut pending, key, Need::NonWord, Need::NonWord);
             }
             Inline::Raw(r) => {
                 if let Some(raw) = store.get(&r.id) {
@@ -814,7 +811,7 @@ fn flank_after(s: &str) -> Option<char> {
     s.trim_start_matches('~').chars().next()
 }
 
-/// CommonMark's flanking rules treat everything that is neither alphanumeric
+/// `CommonMark`'s flanking rules treat everything that is neither alphanumeric
 /// nor whitespace as punctuation.
 fn is_punctuation(c: char) -> bool {
     !c.is_alphanumeric() && !c.is_whitespace()
@@ -889,7 +886,7 @@ fn render_href(href: &str, ctx: Ctx<'_>) -> String {
 /// Whether `text`, which starts with `&`, reads as a character reference.
 fn starts_entity(text: &str) -> bool {
     let body = &text[1..];
-    let name = body.find(';').map(|end| &body[..end]).unwrap_or_default();
+    let name = body.find(';').map_or_default(|end| &body[..end]);
     !name.is_empty()
         && name.len() <= 32
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '#')
@@ -1263,7 +1260,7 @@ fn convert_blocks<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Block> {
                 out.push(Block::Code { language, code });
             }
             NodeValue::HtmlBlock(html) if is_break_tag(&html.literal) => {
-                out.push(Block::Paragraph(vec![Inline::LineBreak]))
+                out.push(Block::Paragraph(vec![Inline::LineBreak]));
             }
             // HTML someone typed is text: skipped, a `<details>` went missing whole (ADR-0042).
             NodeValue::HtmlBlock(html) if !html.literal.trim_start().starts_with("<!--") => {
@@ -1325,7 +1322,7 @@ fn convert_list<'a>(
 
     if list.list_type == ListType::Ordered {
         Block::OrderedList {
-            start: list.start as u32,
+            start: u32::try_from(list.start).unwrap_or(u32::MAX),
             items,
         }
     } else {
@@ -1386,7 +1383,7 @@ fn convert_inlines<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Inline>
             NodeValue::Emph(_) => out.push(Inline::Emphasis(convert_inlines(child, regions))),
             NodeValue::Strong(_) => out.push(Inline::Strong(convert_inlines(child, regions))),
             NodeValue::Strikethrough(_) => {
-                out.push(Inline::Strike(convert_inlines(child, regions)))
+                out.push(Inline::Strike(convert_inlines(child, regions)));
             }
             NodeValue::Escaped => out.extend(convert_inlines(child, regions)),
             NodeValue::HtmlInline(html) if is_break_tag(&html) => out.push(Inline::LineBreak),
@@ -1398,8 +1395,7 @@ fn convert_inlines<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Inline>
             NodeValue::HtmlInline(html) => push_text(&mut out, &html, regions),
             NodeValue::Image(link) => out.push(Inline::Image {
                 src: attachment_name(&restore(&link.url, regions))
-                    .map(str::to_string)
-                    .unwrap_or_else(|| restore(&link.url, regions)),
+                    .map_or_else(|| restore(&link.url, regions), str::to_string),
             }),
             NodeValue::Link(link) => {
                 let text = convert_inlines(child, regions);
@@ -1427,8 +1423,7 @@ fn convert_inlines<'a>(node: &'a AstNode<'a>, regions: &[Region]) -> Vec<Inline>
                     out.push(Inline::Link {
                         text,
                         href: attachment_name(&restore(&link.url, regions))
-                            .map(|name| format!("^{name}"))
-                            .unwrap_or_else(|| restore(&link.url, regions)),
+                            .map_or_else(|| restore(&link.url, regions), |name| format!("^{name}")),
                     });
                 }
             }
@@ -2006,10 +2001,16 @@ mod tests {
     /// items, cannot be a task list; push is told rather than sending less.
     #[test]
     fn a_task_list_the_ast_cannot_hold_is_named() {
-        assert!(unrepresentable("- [ ] one\n- [x] two").is_empty());
+        assert_eq!(
+            unrepresentable("- [ ] one\n- [x] two"),
+            [] as [std::string::String; 0]
+        );
         assert_eq!(unrepresentable("- [ ] one\n  - nested").len(), 1);
         assert_eq!(unrepresentable("- [ ] one\n- plain").len(), 1);
-        assert!(unrepresentable("- a\n  - b").is_empty());
+        assert_eq!(
+            unrepresentable("- a\n  - b"),
+            [] as [std::string::String; 0]
+        );
     }
 
     /// A blank line in a nested region holding a no-break space is cut

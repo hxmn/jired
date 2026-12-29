@@ -44,8 +44,7 @@ impl Form {
             if action.contains(wanted) {
                 let end = lower[tag_end..]
                     .find("</form>")
-                    .map(|i| i + tag_end)
-                    .unwrap_or(html.len());
+                    .map_or(html.len(), |i| i + tag_end);
                 return Some(Self {
                     action,
                     fields: controls(&html[tag_end..end]),
@@ -86,10 +85,7 @@ pub(crate) fn controls(body: &str) -> Vec<(String, String)> {
     let mut submitted = false;
     let mut at = 0;
     while let Some(start) = next_control(&lower, at) {
-        let end = lower[start..]
-            .find('>')
-            .map(|i| i + start)
-            .unwrap_or(body.len());
+        let end = lower[start..].find('>').map_or(body.len(), |i| i + start);
         let tag = &body[start..end];
         at = end;
 
@@ -238,7 +234,7 @@ mod tests {
 
     /// A page shaped like the ones Jira serves: a header form nothing here may
     /// touch, then the one wanted.
-    const STEP_ONE: &str = r##"
+    const STEP_ONE: &str = r#"
         <html><body>
         <form action="/secure/QuickSearch.jspa" method="get">
           <input type="text" name="searchString" value="">
@@ -252,7 +248,7 @@ mod tests {
           <input type="submit" name="Next" id="next_submit" value="Next &gt;&gt;">
           <input type="submit" name="cancel" value="Cancel">
         </form>
-        </body></html>"##;
+        </body></html>"#;
 
     #[test]
     fn the_wizard_form_is_found_past_the_ones_around_it() {

@@ -63,7 +63,7 @@ fn parse_version(text: &str) -> Result<Vec<u64>> {
     text.trim()
         .trim_start_matches('v')
         .split('.')
-        .map(|part| part.parse::<u64>())
+        .map(str::parse::<u64>)
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(|_| {
             crate::error::JiredError::usage(format!("`{text}` is not a version"))

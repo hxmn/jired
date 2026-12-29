@@ -73,7 +73,7 @@ impl Ws {
     fn spawn(&self, args: &[&str], token: bool) -> PtySession {
         let mut cmd = self.command(args, token);
         // A new pty is 0x0, and sizing it after the spawn races the child (SPEC-0018).
-        #[allow(unsafe_code)]
+        #[expect(unsafe_code, reason = "ADR-0084")]
         // SAFETY: one ioctl, async-signal-safe, on the child's own stdin and
         // a winsize that lives for the call.
         unsafe {
@@ -207,7 +207,7 @@ fn escape_on_an_untouched_form_writes_nothing() {
     p.exp_string("New issue").unwrap();
     type_in(&mut p, "\x1b");
     let _ = finished(p);
-    assert!(ws.files_starting("NEW-").is_empty());
+    assert_eq!(ws.files_starting("NEW-"), [] as [std::string::String; 0]);
 }
 
 /// The token prompt hides what is typed, and takes it.
@@ -236,7 +236,7 @@ fn ctrl_c_at_the_token_prompt_leaves_the_terminal_as_it_was() {
     let ws = Ws::new();
     let mut cmd = ws.command(&["init", "--no-pull"], false);
     // rexpect turns echo off before exec; jired must start with it on (SPEC-0018).
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "ADR-0084")]
     // SAFETY: only async-signal-safe termios calls on the child's own stdin.
     unsafe {
         cmd.pre_exec(|| {

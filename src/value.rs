@@ -83,9 +83,10 @@ pub const WEB: &str = "web";
 /// there is one that says more than the URL does.
 pub fn web_value(url: &str, title: &str) -> String {
     let (url, title) = (url.trim(), title.trim());
-    match title.is_empty() || title == url {
-        true => url.to_string(),
-        false => format!("{url} \"{title}\""),
+    if title.is_empty() || title == url {
+        url.to_string()
+    } else {
+        format!("{url} \"{title}\"")
     }
 }
 

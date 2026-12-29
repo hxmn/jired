@@ -11,7 +11,7 @@ use secrecy::SecretString;
 const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
-        sql: r#"
+        sql: r"
 CREATE TABLE account (
   id            INTEGER PRIMARY KEY,
   profile       TEXT NOT NULL DEFAULT 'default',
@@ -30,15 +30,15 @@ CREATE TABLE account (
   last_verified_at TEXT
 );
 CREATE UNIQUE INDEX account_profile ON account(profile);
-"#,
+",
     },
     Migration {
         version: 2,
-        sql: r#"
+        sql: r"
 ALTER TABLE account ADD COLUMN secret_store TEXT;
 UPDATE account SET secret_store =
   CASE WHEN secret_ref IS NOT NULL THEN 'keychain' ELSE 'local_db' END;
-"#,
+",
     },
 ];
 
@@ -50,6 +50,7 @@ pub struct Account {
     pub auth_kind: AuthKind,
     pub identity: Option<String>,
     pub display_name: Option<String>,
+    #[expect(clippy::struct_field_names, reason = "Jira's own name")]
     pub account_id: Option<String>,
     pub tls_ca_path: Option<String>,
     pub tls_insecure: bool,
@@ -118,13 +119,13 @@ impl SessionStore {
         Ok(Self { conn })
     }
 
-    pub fn upsert_account(&self, new: NewAccount) -> Result<Account> {
+    pub fn upsert_account(&self, new: &NewAccount) -> Result<Account> {
         let entry_user = auth::keyring_user(&new.base_url, new.identity.as_deref());
         let secret = auth::store(&entry_user, &new.token, new.allow_plaintext, new.store)?;
         let now = now_rfc3339();
 
         self.conn.execute(
-            r#"
+            r"
 INSERT INTO account
   (profile, base_url, deployment, auth_kind, identity, display_name, account_id,
    secret_ref, secret_blob, secret_kdf, secret_store, tls_ca_path, tls_insecure,
@@ -137,7 +138,7 @@ ON CONFLICT(profile) DO UPDATE SET
   secret_store=excluded.secret_store,
   tls_ca_path=excluded.tls_ca_path, tls_insecure=excluded.tls_insecure,
   last_verified_at=excluded.last_verified_at
-"#,
+",
             params![
                 new.base_url,
                 new.deployment.as_str(),
@@ -150,7 +151,7 @@ ON CONFLICT(profile) DO UPDATE SET
                 secret.kdf,
                 secret.store.as_str(),
                 new.tls_ca_path,
-                new.tls_insecure as i64,
+                i64::from(new.tls_insecure),
                 now,
             ],
         )?;
@@ -161,10 +162,10 @@ ON CONFLICT(profile) DO UPDATE SET
         let row = self
             .conn
             .query_row(
-                r#"SELECT id, profile, base_url, deployment, auth_kind, identity, display_name,
+                r"SELECT id, profile, base_url, deployment, auth_kind, identity, display_name,
                           account_id, secret_ref, secret_blob, secret_kdf, tls_ca_path,
                           tls_insecure, secret_store
-                   FROM account WHERE profile = 'default'"#,
+                   FROM account WHERE profile = 'default'",
                 [],
                 |r| {
                     Ok((
@@ -325,8 +326,8 @@ mod tests {
     #[test]
     fn upsert_replaces_rather_than_duplicating() {
         let store = SessionStore::in_memory().unwrap();
-        let _ = store.upsert_account(new_account("one"));
-        let _ = store.upsert_account(new_account("two"));
+        let _ = store.upsert_account(&new_account("one"));
+        let _ = store.upsert_account(&new_account("two"));
         let n: i64 = store
             .conn
             .query_row("SELECT count(*) FROM account", [], |r| r.get(0))

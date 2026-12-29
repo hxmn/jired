@@ -22,7 +22,7 @@
 
 use crate::api::client::UserScope;
 use crate::api::datacenter::routes;
-use crate::api::model::*;
+use crate::api::model::{Filter, FilterListing, Project, UserRef};
 use crate::api::normalize;
 use crate::api::rest::{Rest, Source};
 use crate::error::Result;
@@ -50,7 +50,7 @@ pub fn user_search_url(prefix: &str, query: &str, scope: UserScope<'_>) -> Strin
 pub(crate) async fn projects(rest: &Rest) -> Result<Vec<Project>> {
     let v = rest.get(&routes::PROJECTS, &[], &[]).await?;
     let mut out: Vec<Project> = crate::api::wire::decode_each::<crate::api::wire::WireProject>(
-        v.as_array().map(Vec::as_slice).unwrap_or_default(),
+        v.as_array().map_or_default(Vec::as_slice),
         "projects",
     )
     .into_iter()

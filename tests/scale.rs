@@ -19,17 +19,17 @@ use tempfile::TempDir;
 /// Chosen so the run is a few tens of seconds rather than minutes; the numbers
 /// scale linearly and are reported per operation, so a regression shows up as a
 /// changed rate rather than a changed total.
-const ISSUES: usize = 2000;
+const ISSUES: u32 = 2000;
 
-fn generate(dir: &Path, count: usize) {
-    generate_with(dir, count, false)
+fn generate(dir: &Path, count: u32) {
+    generate_with(dir, count, false);
 }
 
 /// [`generate`], each issue carrying one attachment when `attached` — whose
 /// content the fixture server does not have, so a download is a failure the
 /// pull reports.
-fn generate_with(dir: &Path, count: usize, attached: bool) {
-    let mut issues = Vec::with_capacity(count);
+fn generate_with(dir: &Path, count: u32, attached: bool) {
+    let mut issues = Vec::with_capacity(count as usize);
     for i in 1..=count {
         let attachment = if attached {
             json!([{
@@ -146,7 +146,7 @@ fn run(dir: &Path, fixtures: &Path, label: &'static str, args: &[&str]) -> Timed
 }
 
 /// The file of issue `number`, whose key jired pads with zeros in the name.
-fn issue_path(dir: &Path, number: usize) -> PathBuf {
+fn issue_path(dir: &Path, number: u32) -> PathBuf {
     let is_issue = |name: &str| {
         name.strip_prefix("BIG-")
             .and_then(|rest| rest.split_once(". "))
@@ -169,7 +169,7 @@ fn db_size(dir: &Path) -> u64 {
 }
 
 #[test]
-#[ignore = "slow: generates thousands of files"]
+#[ignore = "slow"]
 fn a_large_workspace_stays_workable() {
     let dir = TempDir::new().unwrap();
     let fixtures: PathBuf = dir.path().join(".fixtures");
@@ -182,7 +182,7 @@ fn a_large_workspace_stays_workable() {
     let pull = run(dir.path(), &fixtures, "pull (cold)", &["pull"]);
     assert_eq!(
         pull.doc["created"].as_array().unwrap().len(),
-        ISSUES,
+        ISSUES as usize,
         "every issue should have been written"
     );
     timings.push(pull);
@@ -203,7 +203,10 @@ fn a_large_workspace_stays_workable() {
     }
 
     let status = run(dir.path(), &fixtures, "status (10% dirty)", &["status"]);
-    assert_eq!(status.doc["dirty"].as_array().unwrap().len(), dirty);
+    assert_eq!(
+        status.doc["dirty"].as_array().unwrap().len(),
+        dirty as usize
+    );
     timings.push(status);
 
     timings.push(run(
@@ -213,20 +216,21 @@ fn a_large_workspace_stays_workable() {
         &["push", "--dry-run"],
     ));
 
-    let bytes = db_size(dir.path());
+    #[expect(clippy::cast_precision_loss, reason = "printed with two decimals")]
+    let bytes = db_size(dir.path()) as f64;
     println!("\n--- {ISSUES} issues ---");
     for t in &timings {
         println!(
             "{:<28} {:>7.2}s  ({:.1} ms/issue)",
             t.label,
             t.elapsed.as_secs_f64(),
-            t.elapsed.as_secs_f64() * 1000.0 / ISSUES as f64
+            t.elapsed.as_secs_f64() * 1000.0 / f64::from(ISSUES)
         );
     }
     println!(
         "state.db + wal                {:>7.1} MiB ({:.2} KiB/issue)",
-        bytes as f64 / (1 << 20) as f64,
-        bytes as f64 / 1024.0 / ISSUES as f64
+        bytes / f64::from(1 << 20),
+        bytes / 1024.0 / f64::from(ISSUES)
     );
 
     // The plan says one second per thousand files; the rest is headroom (ADR-0070).
@@ -234,7 +238,7 @@ fn a_large_workspace_stays_workable() {
         .iter()
         .find(|t| t.label == "status (10% dirty)")
         .unwrap();
-    let budget = Duration::from_secs_f64(4.0 * ISSUES as f64 / 1000.0);
+    let budget = Duration::from_secs_f64(4.0 * f64::from(ISSUES) / 1000.0);
     assert!(
         scan.elapsed < budget,
         "a dirty scan of {ISSUES} issues took {:.2}s, over the {:.2}s budget",
@@ -247,7 +251,7 @@ fn a_large_workspace_stays_workable() {
         .find(|t| t.label == "pull (no changes)")
         .unwrap();
     assert!(
-        repull.elapsed < Duration::from_secs_f64(10.0 * ISSUES as f64 / 1000.0),
+        repull.elapsed < Duration::from_secs_f64(10.0 * f64::from(ISSUES) / 1000.0),
         "an unchanged pull of {ISSUES} issues took {:.2}s",
         repull.elapsed.as_secs_f64()
     );
@@ -256,7 +260,7 @@ fn a_large_workspace_stays_workable() {
 /// An attachless workspace costs no more to pull when every issue has an
 /// attachment than when none has [M8.3]: no request, no folder, no stub.
 #[test]
-#[ignore = "slow: generates thousands of files"]
+#[ignore = "slow"]
 fn an_attachless_pull_does_not_grow_with_attachments() {
     let pull_of = |attached: bool| {
         let dir = TempDir::new().unwrap();
@@ -290,7 +294,7 @@ fn an_attachless_pull_does_not_grow_with_attachments() {
         .count();
     assert_eq!(folders, 0, "an attachless pull made attachment folders");
 
-    let per_issue = |t: &Timed| t.elapsed.as_secs_f64() * 1000.0 / ISSUES as f64;
+    let per_issue = |t: &Timed| t.elapsed.as_secs_f64() * 1000.0 / f64::from(ISSUES);
     println!(
         "\nattachless pull of {ISSUES} issues: {:.1} ms/issue without attachments, \
          {:.1} ms/issue with one each",

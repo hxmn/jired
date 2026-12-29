@@ -47,8 +47,7 @@ fn build_time() -> String {
         Some(fixed) => fixed,
         None => std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0),
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0)),
     };
     format_utc(epoch)
 }
@@ -82,8 +81,7 @@ fn rustc_version() -> String {
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|v| v.trim().to_string())
-        .unwrap_or_else(|| "unknown".into())
+        .map_or_else(|| "unknown".into(), |v| v.trim().to_string())
 }
 
 fn git(args: &[&str]) -> Option<String> {

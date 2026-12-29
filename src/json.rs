@@ -200,9 +200,15 @@ fn note_write(result: std::io::Result<()>) {
     }
 }
 
-/// While `Some`, [`Out::emit`] keeps its document here instead of writing it;
-/// the inner value is the document, once one was emitted. See [`capture`].
-static CAPTURED: Mutex<Option<Option<serde_json::Value>>> = Mutex::new(None);
+/// Where [`Out::emit`] sends its document. See [`capture`].
+enum Capture {
+    /// To stdout.
+    Off,
+    /// Here, holding the document once one was emitted.
+    On(Option<serde_json::Value>),
+}
+
+static CAPTURE: Mutex<Capture> = Mutex::new(Capture::Off);
 
 /// Run `f`, keeping the document it emits instead of printing it.
 ///
@@ -213,15 +219,17 @@ static CAPTURED: Mutex<Option<Option<serde_json::Value>>> = Mutex::new(None);
 /// it is walked once rather than pruned twice. Not reentrant, and it need not
 /// be: a run is never fanned out from inside a fan-out.
 pub fn capture<R>(f: impl FnOnce() -> R) -> (R, Option<serde_json::Value>) {
-    if let Ok(mut slot) = CAPTURED.lock() {
-        *slot = Some(None);
+    if let Ok(mut slot) = CAPTURE.lock() {
+        *slot = Capture::On(None);
     }
     let result = f();
-    let doc = CAPTURED
-        .lock()
-        .ok()
-        .and_then(|mut slot| slot.take())
-        .flatten();
+    let doc = match CAPTURE.lock() {
+        Ok(mut slot) => match std::mem::replace(&mut *slot, Capture::Off) {
+            Capture::On(doc) => doc,
+            Capture::Off => None,
+        },
+        Err(_) => None,
+    };
     (result, doc)
 }
 
@@ -314,15 +322,15 @@ impl Out {
     ///
     /// Any warning parked while JSON mode suppressed it is merged in here, so a
     /// consumer sees it in the one place it looks.
-    pub fn emit<T: Serialize>(&self, name: &str, payload: &T) {
+    pub fn emit<T: Serialize>(self, name: &str, payload: &T) {
         if !self.json {
             drain_parked();
             return;
         }
         let mut doc = envelope(name, payload);
         merge_parked(&mut doc, drain_parked());
-        if let Ok(mut slot) = CAPTURED.lock() {
-            if let Some(kept) = slot.as_mut() {
+        if let Ok(mut slot) = CAPTURE.lock() {
+            if let Capture::On(kept) = &mut *slot {
                 *kept = Some(doc);
                 return;
             }
@@ -333,8 +341,8 @@ impl Out {
         note_write(
             serde_json::to_writer_pretty(&mut stdout, &doc)
                 .map_err(std::io::Error::other)
-                .and_then(|_| stdout.write_all(b"\n"))
-                .and_then(|_| stdout.flush()),
+                .and_then(|()| stdout.write_all(b"\n"))
+                .and_then(|()| stdout.flush()),
         );
     }
 
@@ -344,7 +352,7 @@ impl Out {
     /// document, and prose on stderr would sit alongside the structured error
     /// and make *that* stream unparseable too. Everything narration conveys is
     /// already in the JSON.
-    pub fn say(&self, msg: impl AsRef<str>) {
+    pub fn say(self, msg: impl AsRef<str>) {
         if self.quiet || self.json || stdout_is_closed() {
             return;
         }
@@ -359,7 +367,7 @@ impl Out {
     /// under `--silent` too: silence is about the streams a person reads, and
     /// dropping a warning out of the document a machine reads would be losing
     /// it rather than quieting it.
-    pub fn warn(&self, msg: impl AsRef<str>) {
+    pub fn warn(self, msg: impl AsRef<str>) {
         let msg = msg.as_ref();
         if self.json {
             if let Ok(mut parked) = PARKED_WARNINGS.lock() {
@@ -374,11 +382,11 @@ impl Out {
     }
 
     /// A suggested next command, in git's trailer style.
-    pub fn hint(&self, msg: impl AsRef<str>) {
+    pub fn hint(self, msg: impl AsRef<str>) {
         self.say(style::out(DIM, format!("  ({})", msg.as_ref())));
     }
 
-    pub fn report_error(&self, err: &JiredError) {
+    pub fn report_error(self, err: &JiredError) {
         if self.json {
             let doc = error_document(err);
             let mut stderr = std::io::stderr().lock();
@@ -463,8 +471,7 @@ fn merge_parked(doc: &mut serde_json::Value, parked: Vec<String>) {
 fn drain_parked() -> Vec<String> {
     PARKED_WARNINGS
         .lock()
-        .map(|mut p| std::mem::take(&mut *p))
-        .unwrap_or_default()
+        .map_or_default(|mut p| std::mem::take(&mut *p))
 }
 
 #[cfg(test)]
@@ -477,7 +484,9 @@ mod tests {
     static GLOBALS: Mutex<()> = Mutex::new(());
 
     fn globals() -> std::sync::MutexGuard<'static, ()> {
-        GLOBALS.lock().unwrap_or_else(|e| e.into_inner())
+        GLOBALS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     #[test]
@@ -656,7 +665,7 @@ mod tests {
 
         let out = Out::silent(false);
         out.warn("token stored unencrypted");
-        assert!(drain_parked().is_empty());
+        assert_eq!(drain_parked(), [] as [std::string::String; 0]);
     }
 
     #[test]
@@ -672,7 +681,7 @@ mod tests {
             doc,
             Some(serde_json::json!({"schema": "jired/fetch/1", "a": 1, "warnings": ["w"]}))
         );
-        assert!(CAPTURED.lock().unwrap().is_none());
+        assert!(matches!(*CAPTURE.lock().unwrap(), Capture::Off));
     }
 
     #[test]

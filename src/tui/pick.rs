@@ -20,6 +20,7 @@ pub use crate::config::issue_list::{Column, Scope, Sort, COLUMNS};
 
 use crate::config::issue_list::CATEGORIES;
 use crate::tui::catalog::KnownIssue;
+use crate::tui::cells;
 use crate::tui::picker::{Item, Outcome, Picker};
 use crate::tui::when::short;
 use crate::tui::{form, theme, Flow, Screen};
@@ -70,7 +71,7 @@ impl Column {
     }
 
     fn cell(self, issue: &KnownIssue, now: DateTime<Utc>) -> String {
-        let when = |t: Option<DateTime<Utc>>| t.map(|t| short(now, t)).unwrap_or_default();
+        let when = |t: Option<DateTime<Utc>>| t.map_or_default(|t| short(now, t));
         match self {
             Column::Key => issue.key.clone(),
             Column::Summary => issue.summary.clone(),
@@ -92,7 +93,7 @@ impl Column {
 
 impl Sort {
     /// The arrow drawn beside the heading of the column in force.
-    fn arrow(&self) -> &'static str {
+    fn arrow(self) -> &'static str {
         if self.descending {
             "↓"
         } else {
@@ -124,8 +125,7 @@ fn category_name(key: &str) -> &str {
     CATEGORIES
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, name)| *name)
-        .unwrap_or(key)
+        .map_or(key, |(_, name)| *name)
 }
 
 /// Where an unknown category sorts: after the three real ones.
@@ -362,7 +362,7 @@ fn layout(width: u16, sort: Sort, key_width: u16) -> Vec<(Column, u16)> {
     let needed = |shown: &[Column]| -> u16 {
         shown.iter().map(|c| fixed(*c)).sum::<u16>()
             + MIN_SUMMARY
-            + shown.len().saturating_sub(1) as u16
+            + cells(shown.len().saturating_sub(1))
     };
     while needed(&shown) > width && shown.len() > 2 {
         let Some(at) = shown
@@ -374,7 +374,7 @@ fn layout(width: u16, sort: Sort, key_width: u16) -> Vec<(Column, u16)> {
         shown.remove(at);
     }
 
-    let gaps = shown.len().saturating_sub(1) as u16;
+    let gaps = cells(shown.len().saturating_sub(1));
     let others: u16 = shown.iter().map(|c| fixed(*c)).sum();
     let summary = width.saturating_sub(others + gaps).max(1);
     shown
@@ -454,6 +454,7 @@ impl Screen for PickScreen {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "draws one screen from top to bottom")]
     fn render(&mut self, frame: &mut Frame) {
         let area = frame.area();
         if area.height == 0 || area.width == 0 {
@@ -497,16 +498,13 @@ impl Screen for PickScreen {
                 ])),
                 row(y),
             );
-            frame.set_cursor_position((area.x + 3 + col as u16, y));
+            frame.set_cursor_position((area.x + 3 + cells(col), y));
             y += 1;
         }
 
         let bottom = area.y + area.height;
         let hint_y = (bottom > y).then(|| bottom - 1);
-        let key_width = self
-            .picker
-            .label_width()
-            .clamp(6, Column::Key.width() as usize) as u16;
+        let key_width = cells(self.picker.label_width()).clamp(6, Column::Key.width());
         let columns = layout(area.width.saturating_sub(1), self.sort, key_width);
 
         let mut list_top = y;
@@ -559,7 +557,7 @@ impl Screen for PickScreen {
                 }
                 let at = COLUMNS.iter().position(|c| c == column).unwrap_or(0);
                 let cell = fit(
-                    item.cells.get(at).map(String::as_str).unwrap_or_default(),
+                    item.cells.get(at).map_or_default(String::as_str),
                     *width as usize,
                 );
                 let plain = if *column == Column::Key || *column == Column::Summary {
@@ -572,7 +570,7 @@ impl Screen for PickScreen {
             frame.render_widget(
                 Paragraph::new(Line::from(spans)),
                 Rect {
-                    y: list.y + offset as u16,
+                    y: list.y + cells(offset),
                     height: 1,
                     ..list
                 },
@@ -966,10 +964,9 @@ mod tests {
     }
 
     /// Print the table for looking at:
-    /// `cargo test --lib pick::tests::preview -- --ignored --nocapture`.
+    /// `cargo test --lib pick::tests::the_screen_prints -- --nocapture`.
     #[test]
-    #[ignore]
-    fn preview() {
+    fn the_screen_prints_for_a_reader() {
         for width in [80, 100, 120, 160] {
             println!("--- {width} columns ---");
             let mut s = screen();

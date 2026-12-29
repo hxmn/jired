@@ -101,6 +101,10 @@ struct Setting {
     env: &'static str,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
     match cmd {
         ConfigCmd::Get(a) => {
@@ -216,7 +220,7 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
         ConfigCmd::List(a) => {
             let mut ctx = Context::open_optional(g, out)?;
             let local = ctx.workspace.config_path();
-            let global = ctx.global_config_path();
+            let global = crate::config::global_config_path();
             let rows = ctx.resolver.describe();
             let settings: Vec<Setting> = rows
                 .into_iter()
@@ -280,7 +284,7 @@ pub fn run(g: &GlobalArgs, cmd: &ConfigCmd, out: Out) -> Result<ExitCode> {
 fn target_file(ctx: &Context, global: bool) -> Result<(crate::config::file::ConfigFile, PathBuf)> {
     let path = target_path(ctx, global)?;
     let file = if global {
-        ctx.global_config_file()?
+        crate::config::global_config_file()?
     } else {
         ctx.local_config()?
     };
@@ -316,8 +320,7 @@ fn edit_list(g: &GlobalArgs, out: Out, a: &AddArgs, add: bool) -> Result<()> {
     let mut values = file
         .get(&a.key)
         .as_deref()
-        .map(crate::config::split_list)
-        .unwrap_or_default();
+        .map_or_default(crate::config::split_list);
 
     let changed = if add {
         let missing = !values.contains(&value);
@@ -390,7 +393,7 @@ fn edit_list(g: &GlobalArgs, out: Out, a: &AddArgs, add: bool) -> Result<()> {
 /// The file a write in this scope lands in.
 fn target_path(ctx: &Context, global: bool) -> Result<PathBuf> {
     if global {
-        return ctx.global_config_path().ok_or_else(|| {
+        return crate::config::global_config_path().ok_or_else(|| {
             JiredError::generic("no user config directory available")
                 .with_hint("set XDG_CONFIG_HOME, or use a workspace config instead of --global")
         });

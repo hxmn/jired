@@ -246,13 +246,11 @@ impl Ws {
 
     fn read(&self, name: &str) -> String {
         std::fs::read_to_string(self.path().join(name)).unwrap_or_else(|e| {
-            let listing: Vec<String> = std::fs::read_dir(self.path())
-                .map(|d| {
-                    d.flatten()
-                        .map(|e| e.file_name().to_string_lossy().into_owned())
-                        .collect()
-                })
-                .unwrap_or_default();
+            let listing: Vec<String> = std::fs::read_dir(self.path()).map_or_default(|d| {
+                d.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            });
             panic!("cannot read {name}: {e}\nworkspace contains: {listing:?}")
         })
     }
@@ -264,10 +262,10 @@ impl Ws {
     /// Replace one of the "server's" files, for a test that needs a shape the
     /// shared fixture does not have — three boards, say. Each workspace has its
     /// own copy, so this cannot reach another test.
-    fn write_fixture(&self, name: &str, value: Value) {
+    fn write_fixture(&self, name: &str, value: &Value) {
         std::fs::write(
             self.fixtures.join(name),
-            serde_json::to_string_pretty(&value).unwrap(),
+            serde_json::to_string_pretty(value).unwrap(),
         )
         .unwrap();
     }
@@ -604,10 +602,7 @@ fn a_doc_written_by_another_jired_is_reported_and_replaced() {
             "{text}"
         );
     }
-    assert!(ws.json(&["status"])["stale_agent_docs"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert_eq!(ws.json(&["status"])["stale_agent_docs"], json!([]));
 }
 
 /// The flags a scripted caller reaches for first were in `--help` and in no
@@ -667,10 +662,7 @@ fn init_beside_a_workspace_needs_only_the_project() {
     assert_eq!(report["account"]["base_url"], "https://fixture.invalid");
     assert_eq!(report["account"]["identity"], "ilya@example.com");
     assert_eq!(report["state"]["clean"], true, "{report}");
-    assert!(report["state"]["staged_transitions"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert_eq!(report["state"]["staged_transitions"], json!([]));
 
     let text = ws
         .cmd(&["status", "--dir", "DELTA"])
@@ -871,7 +863,7 @@ fn pull_writes_one_file_per_issue() {
 
     assert_eq!(report["schema"], "jired/pull/1");
     assert_eq!(report["created"].as_array().unwrap().len(), 3);
-    assert!(report["conflicts"].as_array().unwrap().is_empty());
+    assert_eq!(report["conflicts"], json!([]));
 
     for name in [
         ISSUE_FILE,
@@ -1225,12 +1217,12 @@ fn a_clean_workspace_reports_nothing_to_push() {
     ws.json(&["pull"]);
 
     let status = ws.json(&["status"]);
-    assert!(status["dirty"].as_array().unwrap().is_empty());
-    assert!(status["conflicts"].as_array().unwrap().is_empty());
-    assert!(status["pending_ops"].as_array().unwrap().is_empty());
+    assert_eq!(status["dirty"], json!([]));
+    assert_eq!(status["conflicts"], json!([]));
+    assert_eq!(status["pending_ops"], json!([]));
 
     let diff = ws.json(&["diff"]);
-    assert!(diff["issues"].as_array().unwrap().is_empty());
+    assert_eq!(diff["issues"], json!([]));
 }
 
 #[test]
@@ -1321,7 +1313,7 @@ fn no_notify_sends_issue_edits_quietly_and_shows_it_in_the_plan() {
         sent.contains(&"POST /issue/PROJ-142/comment".to_string()),
         "{sent:?}"
     );
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// An account that administers neither the project nor Jira cannot silence
@@ -1552,7 +1544,7 @@ fn editing_a_comment_already_on_the_server_is_reported_as_dirty() {
         .unwrap()
         .clone();
     assert!(ops.iter().any(|o| o["kind"] == "update_comment"), "{ops:?}");
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// The flag the error points at has to do what the error says it does. It used
@@ -1644,7 +1636,7 @@ fn an_indented_region_does_not_block_a_change_elsewhere_in_the_issue() {
         .find(|r| r["key"] == "PROJ-150")
         .expect("PROJ-150 was pushed");
     assert_eq!(result["ok"], true, "{result}");
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// The indent is not only on the marker's line. DC-78 carries a colour macro
@@ -2005,7 +1997,7 @@ fn a_field_changed_on_both_sides_makes_pull_exit_5_and_write_nothing() {
         ws.read(ISSUE_FILE),
         "an aborted pull must write nothing"
     );
-    assert!(report["updated"].as_array().unwrap().is_empty());
+    assert_eq!(report["updated"], json!([]));
 }
 
 #[test]
@@ -2336,8 +2328,8 @@ fn an_interrupted_push_is_replayed_by_resume() {
     assert_eq!(report["results"][0]["ok"], true);
 
     let status = ws.json(&["status"]);
-    assert!(status["dirty"].as_array().unwrap().is_empty());
-    assert!(status["pending_ops"].as_array().unwrap().is_empty());
+    assert_eq!(status["dirty"], json!([]));
+    assert_eq!(status["pending_ops"], json!([]));
 
     assert!(!ws.path().join(ISSUE_FILE).exists());
     assert!(ws
@@ -2356,7 +2348,7 @@ fn a_comment_made_before_a_failure_is_not_posted_again() {
     ws.json(&["pull"]);
     ws.write_fixture(
         "faults.json",
-        serde_json::json!({
+        &serde_json::json!({
             "POST /issue/PROJ-142/worklog": { "kind": "generic", "message": "boom" }
         }),
     );
@@ -2422,7 +2414,7 @@ fn a_rebuilt_state_db_does_not_cost_an_edit() {
     let report = ws.json_code(&["pull"], 5);
     assert_eq!(report["conflicts"][0]["key"], "PROJ-142", "{report}");
     assert_eq!(ws.read(ISSUE_FILE), edited, "the edit was overwritten");
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 
     ws.json(&["pull", "--strategy", "ours"]);
     assert!(ws.read(ISSUE_FILE).contains("see the IdP log"));
@@ -2614,7 +2606,7 @@ fn a_long_summary_and_a_file_that_cannot_be_written_stop_nothing_else() {
     ws.init();
     let summary = "日本語の要約".repeat(20);
     ws.mutate_remote("PROJ-142", |issue| {
-        issue["fields"]["summary"] = summary.clone().into()
+        issue["fields"]["summary"] = summary.clone().into();
     });
     std::fs::create_dir_all(ws.path().join("PROJ-0143. Add integration test.md/x")).unwrap();
 
@@ -2827,10 +2819,10 @@ fn config_mistakes_are_said_rather_than_crashed_on_or_ignored() {
 fn an_interrupted_fetch_keeps_its_pages_and_goes_on_from_them() {
     let ws = Ws::new();
     ws.init();
-    ws.write_fixture("search-page.json", serde_json::json!({"max": 1}));
+    ws.write_fixture("search-page.json", &serde_json::json!({"max": 1}));
     ws.write_fixture(
         "faults.json",
-        serde_json::json!({"POST /search": {"kind": "network", "message": "reset", "after": 2}}),
+        &serde_json::json!({"POST /search": {"kind": "network", "message": "reset", "after": 2}}),
     );
     ws.json_err(&["fetch"], 4);
     let stored = |ws: &Ws| -> i64 {
@@ -2858,7 +2850,7 @@ fn resume_with_nothing_pending_is_a_no_op() {
     ws.init();
     ws.json(&["pull"]);
     let report = ws.json(&["push", "--resume"]);
-    assert!(report["results"].as_array().unwrap().is_empty());
+    assert_eq!(report["results"], json!([]));
 }
 
 /// Run one scenario against each deployment, labelling any failure with which.
@@ -2896,7 +2888,7 @@ fn every_comment_is_pulled_when_the_issue_payload_pages_them() {
         };
         ws.write_fixture(
             &format!("comments-{key}.json"),
-            serde_json::json!({
+            &serde_json::json!({
                 "startAt": 0, "maxResults": 100, "total": 3,
                 "comments": [
                     {"id": "90001", "body": body(1), "created": "2026-08-15T10:00:00.000+0000",
@@ -2932,7 +2924,7 @@ fn a_data_center_below_ten_is_refused_before_anything_is_stored() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "serverInfo.json",
-        serde_json::json!({
+        &serde_json::json!({
             "version": "9.12.4",
             "versionNumbers": [9, 12, 4],
             "deploymentType": "Server",
@@ -3505,7 +3497,7 @@ fn comment_with_push_sends_immediately() {
     assert_eq!(report["pushed"], true);
     assert_eq!(report["push"]["results"][0]["ok"], true);
 
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 #[test]
@@ -3565,7 +3557,7 @@ fn logwork_stages_time_that_push_then_books() {
         "the placeholder must be replaced:\n{after}"
     );
     assert!(after.contains("2h 30m — Fixture User"), "{after}");
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 #[test]
@@ -3578,7 +3570,7 @@ fn logwork_with_push_sends_immediately() {
     assert_eq!(report["pushed"], true);
     assert_eq!(report["push"]["results"][0]["ok"], true);
 
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// A duration Jira would reject costs nothing to catch here, and catching it
@@ -3731,7 +3723,7 @@ fn transition_stages_a_status_change_and_push_applies_it() {
     assert!(ops
         .iter()
         .any(|o| o["kind"] == "transition" && o["status"] == "done"));
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// Closing out a sprint is a dozen tickets moving to one status, which is why
@@ -3743,7 +3735,7 @@ fn transition_moves_several_issues_and_a_stuck_one_does_not_stop_the_rest() {
     let ws = Ws::new();
     ws.write_fixture(
         "transitions-PROJ-143.json",
-        serde_json::json!([
+        &serde_json::json!([
             { "id": "21", "name": "Start Progress", "to_status": "In Progress",
               "to_status_id": "3", "required_fields": [] },
         ]),
@@ -3788,7 +3780,7 @@ fn a_transition_no_issue_can_make_is_an_error_not_a_quiet_success() {
     let ws = Ws::new();
     ws.write_fixture(
         "transitions.json",
-        serde_json::json!([
+        &serde_json::json!([
             { "id": "21", "name": "Start Progress", "to_status": "In Progress",
               "to_status_id": "3", "required_fields": [] },
         ]),
@@ -3886,7 +3878,7 @@ fn a_field_the_edit_screen_lacks_is_refused_before_the_server_sees_it() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "editmeta-DC-77.json",
-        serde_json::json!({"fields": {
+        &serde_json::json!({"fields": {
             "summary": {"name": "Summary", "required": true, "operations": ["set"]},
             "description": {"name": "Description", "required": false, "operations": ["set"]},
             "labels": {"name": "Labels", "required": false, "operations": ["add", "remove", "set"]},
@@ -3963,7 +3955,10 @@ fn an_incremental_fetch_west_of_utc_sees_what_changed_since_the_last() {
             .format("%Y-%m-%dT%H:%M:%S%.3f%z")
             .to_string()
     };
-    ws.write_fixture("profile-zone.json", serde_json::json!({"offset": "-08:00"}));
+    ws.write_fixture(
+        "profile-zone.json",
+        &serde_json::json!({"offset": "-08:00"}),
+    );
     let path = ws.fixtures.join("issues.json");
     let mut issues: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     for issue in issues.as_array_mut().unwrap() {
@@ -4009,7 +4004,7 @@ fn a_named_issue_is_read_by_key_and_a_missing_one_is_said() {
 
     ws.write_fixture(
         "faults.json",
-        serde_json::json!({"POST /search": {"kind": "network", "message": "not indexed"}}),
+        &serde_json::json!({"POST /search": {"kind": "network", "message": "not indexed"}}),
     );
     let fetched = ws.json(&["fetch", "PROJ-142"]);
     assert_eq!(fetched["fetched"], 1, "{fetched}");
@@ -4170,7 +4165,7 @@ fn story_points_follow_the_field_the_issue_and_its_screen_use() {
     // The team-managed field comes first: that order once bound the wrong one (SPEC-0013).
     ws.write_fixture(
         "fields.json",
-        serde_json::json!([
+        &serde_json::json!([
             {"id": "summary", "name": "Summary", "custom": false, "schema_type": "string"},
             {"id": "customfield_10016", "name": "Story point estimate", "custom": true,
              "schema_type": "number",
@@ -4189,7 +4184,7 @@ fn story_points_follow_the_field_the_issue_and_its_screen_use() {
     });
     ws.write_fixture(
         "editmeta-PROJ-142.json",
-        serde_json::json!({"fields": {
+        &serde_json::json!({"fields": {
             "summary": {"name": "Summary", "required": true, "operations": ["set"]},
             "customfield_10043": {"name": "Story Points", "required": false, "operations": ["set"]},
         }}),
@@ -4247,7 +4242,7 @@ fn a_description_edit_is_checked_against_the_edit_screen() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "editmeta-DC-77.json",
-        serde_json::json!({"fields": {
+        &serde_json::json!({"fields": {
             "summary": {"name": "Summary", "required": true, "operations": ["set"]},
         }}),
     );
@@ -4276,7 +4271,7 @@ fn a_field_the_create_screen_lacks_is_refused_before_the_issue_is_made() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "createmeta-DC-Task.json",
-        serde_json::json!({"fields": {
+        &serde_json::json!({"fields": {
             "summary": {"name": "Summary", "required": true, "operations": ["set"]},
             "description": {"name": "Description", "required": false, "operations": ["set"]},
         }}),
@@ -4328,7 +4323,7 @@ fn an_assignee_edit_is_its_own_call_on_the_assignee_route() {
         };
         ws.write_fixture(
             "users.json",
-            serde_json::json!([{"id": who, "display_name": "Jane D"}]),
+            &serde_json::json!([{"id": who, "display_name": "Jane D"}]),
         );
         ws.init();
         ws.json(&["pull"]);
@@ -4384,11 +4379,11 @@ fn an_assignee_the_server_did_not_apply_fails_the_push() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "ignored.json",
-        serde_json::json!(["PUT /issue/DC-77/assignee"]),
+        &serde_json::json!(["PUT /issue/DC-77/assignee"]),
     );
     ws.write_fixture(
         "users.json",
-        serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
+        &serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
     );
     ws.init();
     ws.json(&["pull"]);
@@ -4420,11 +4415,11 @@ fn a_retried_failure_replaces_its_journal_rather_than_duplicating_it() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "ignored.json",
-        serde_json::json!(["PUT /issue/DC-77/assignee"]),
+        &serde_json::json!(["PUT /issue/DC-77/assignee"]),
     );
     ws.write_fixture(
         "users.json",
-        serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
+        &serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
     );
     ws.init();
     ws.json(&["pull"]);
@@ -4455,11 +4450,11 @@ fn push_warns_about_unfinished_work_it_did_not_touch() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "ignored.json",
-        serde_json::json!(["PUT /issue/DC-77/assignee"]),
+        &serde_json::json!(["PUT /issue/DC-77/assignee"]),
     );
     ws.write_fixture(
         "users.json",
-        serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
+        &serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
     );
     ws.init();
     ws.json(&["pull"]);
@@ -4492,7 +4487,7 @@ fn a_mixed_edit_sends_the_fields_then_the_assignee() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "users.json",
-        serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
+        &serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
     );
     ws.init();
     ws.json(&["pull"]);
@@ -4522,14 +4517,14 @@ fn assign_searches_the_users_who_can_be_assigned_the_issue() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "users.json",
-        serde_json::json!([
+        &serde_json::json!([
             {"id": "jane", "display_name": "Jane D"},
             {"id": "bob", "display_name": "Bob R"},
         ]),
     );
     ws.write_fixture(
         "assignable-DC-77.json",
-        serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
+        &serde_json::json!([{"id": "jane", "display_name": "Jane D"}]),
     );
     ws.init();
     ws.json(&["pull"]);
@@ -4604,8 +4599,8 @@ fn create_makes_a_local_issue_that_push_turns_into_a_real_one() {
 
     assert!(!ws.path().join(report["file"].as_str().unwrap()).exists());
     let status = ws.json(&["status"]);
-    assert!(status["new_issues"].as_array().unwrap().is_empty());
-    assert!(status["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(status["new_issues"], json!([]));
+    assert_eq!(status["dirty"], json!([]));
 
     let number = new_key.rsplit('-').next().unwrap();
     let created = ws.read(&format!("PROJ-{number:0>4}. Audit the SSO config.md"));
@@ -4626,7 +4621,7 @@ fn a_create_whose_answer_was_lost_is_not_made_twice() {
 
     ws.write_fixture(
         "faults.json",
-        serde_json::json!({
+        &serde_json::json!({
             "POST /issue": { "kind": "network", "message": "timed out", "lost": true }
         }),
     );
@@ -4681,7 +4676,7 @@ fn a_create_whose_re_read_failed_is_finished_by_the_next_push() {
     let temp_file = created["file"].as_str().unwrap().to_string();
     ws.write_fixture(
         "faults.json",
-        serde_json::json!({ format!("GET /issue/{next}"): { "kind": "network", "message": "reset" } }),
+        &serde_json::json!({ format!("GET /issue/{next}"): { "kind": "network", "message": "reset" } }),
     );
     let failed = ws.json_code(&["push"], 4);
     assert_eq!(failed["results"][0]["new_key"], next, "{failed}");
@@ -4730,7 +4725,7 @@ fn an_unfinished_create_is_left_to_the_push_that_finishes_it() {
     let temp_file = created["file"].as_str().unwrap().to_string();
     ws.write_fixture(
         "faults.json",
-        serde_json::json!({ format!("GET /issue/{next}"): { "kind": "network", "message": "reset" } }),
+        &serde_json::json!({ format!("GET /issue/{next}"): { "kind": "network", "message": "reset" } }),
     );
     ws.json_code(&["push"], 4);
     std::fs::remove_file(ws.fixtures.join("faults.json")).unwrap();
@@ -5202,7 +5197,7 @@ fn web_links_round_trip_through_links() {
     assert_eq!(create["body"]["object"]["url"], url);
     assert_eq!(create["body"]["object"]["title"], "Release 1.0.0");
     assert!(ws.read(file).contains(&line), "{}", ws.read(file));
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 
     ws.mutate_remote("PROJ-150", |issue| {
         issue["_fixture_remotelinks"] = serde_json::json!([
@@ -5287,7 +5282,7 @@ fn linked_release_tasks_are_created_and_verified_with_jired_alone() {
         links.contains(&format!("\"blocks\":\"{}\"", keys[2])),
         "{links}"
     );
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// A chain written from its far end — `B is blocked by A` in B's file — makes
@@ -5342,7 +5337,7 @@ fn web_links_go_out_on_data_center_too() {
 #[test]
 fn verify_names_a_field_the_server_did_not_take() {
     let ws = Ws::new();
-    ws.write_fixture("ignored.json", serde_json::json!(["PUT /issue/PROJ-142"]));
+    ws.write_fixture("ignored.json", &serde_json::json!(["PUT /issue/PROJ-142"]));
     ws.init();
     ws.json(&["pull"]);
     ws.json(&["label", "add", "verified-label", "PROJ-142"]);
@@ -5376,7 +5371,7 @@ fn create_resolves_its_sprint_and_a_dry_run_leaves_nothing() {
     ws.json(&["pull"]);
     ws.write_fixture(
         "sprints.json",
-        serde_json::json!([
+        &serde_json::json!([
             {"id": "917", "name": "TSK Sprint 17", "state": "future", "board_id": "12"},
             {"id": "42", "name": "Sprint 42", "state": "active", "board_id": "12"},
         ]),
@@ -5514,7 +5509,7 @@ fn a_sprint_number_that_is_one_sprint_s_id_and_another_s_name_is_refused() {
     ws.json(&["pull"]);
     ws.write_fixture(
         "sprints.json",
-        serde_json::json!([
+        &serde_json::json!([
             {"id": "17", "name": "TSK Спринт 15", "state": "active", "board_id": "12"},
             {"id": "19", "name": "TSK Спринт 17", "state": "future", "board_id": "12"},
         ]),
@@ -5936,7 +5931,7 @@ fn attachments_pull_honours_max_size() {
     ws.json(&["pull"]);
 
     let report = ws.json(&["attachments", "pull", "--max-size", "1024"]);
-    assert!(report["downloaded"].as_array().unwrap().is_empty());
+    assert_eq!(report["downloaded"], json!([]));
     assert_eq!(report["skipped"][0]["filename"], ws.deployment.attachment());
 }
 
@@ -5980,7 +5975,7 @@ fn an_attachment_deleted_in_jira_is_not_uploaded_back() {
 
     ws.json(&["pull"]);
     assert!(!folder.join("ldap-audit.log").exists());
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
     assert!(!plans_an_upload(&ws));
 }
 
@@ -6157,14 +6152,14 @@ fn the_mode_does_not_change_the_issue_files() {
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.ends_with(".md") && !n.starts_with(['C', 'A']))
+            .filter(|n| n.strip_suffix(".md").is_some() && !n.starts_with(['C', 'A']))
             .map(|n| (n.clone(), ws.read(&n)))
             .collect();
         files.sort();
         files
     };
     let (a, b) = (issue_files(&lazy), issue_files(&attachless));
-    assert!(!a.is_empty());
+    assert_ne!(a, [] as [(std::string::String, std::string::String); 0]);
     assert_eq!(a.len(), b.len());
     for ((name, left), (_, right)) in a.iter().zip(&b) {
         let strip = |t: &str| {
@@ -6182,10 +6177,7 @@ fn the_mode_does_not_change_the_issue_files() {
 
     for mode in ["lazy", "attachless"] {
         attachless.json(&["config", "set", "attachments.mode", mode]);
-        assert!(attachless.json(&["status"])["dirty"]
-            .as_array()
-            .unwrap()
-            .is_empty());
+        assert_eq!(attachless.json(&["status"])["dirty"], json!([]));
     }
 }
 
@@ -6267,8 +6259,8 @@ fn one_attachment_is_fetched_by_name_and_only_when_asked() {
     assert_eq!(listed["attachments"][0]["file"], file.as_str());
 
     let again = ws.json(&["attachments", "pull", "PROJ-142", "--name", name]);
-    assert!(again["downloaded"].as_array().unwrap().is_empty());
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(again["downloaded"], json!([]));
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 #[test]
@@ -6479,7 +6471,7 @@ fn a_staged_attachment_makes_the_issue_dirty() {
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 
     let source = ws.path().join("note.txt");
     std::fs::write(&source, b"evidence").unwrap();
@@ -6494,7 +6486,7 @@ fn a_staged_attachment_makes_the_issue_dirty() {
         .contains(&Value::from("attachments")));
 
     ws.json(&["push"]);
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// Put the workspace into the state a conflicting pull leaves behind.
@@ -6559,8 +6551,8 @@ fn resolve_theirs_takes_the_server_value_and_clears_the_conflict() {
 
     assert!(ws.read("PROJ-0142. Theirs.md").contains("summary: Theirs"));
     let status = ws.json(&["status"]);
-    assert!(status["conflicts"].as_array().unwrap().is_empty());
-    assert!(status["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(status["conflicts"], json!([]));
+    assert_eq!(status["dirty"], json!([]));
 }
 
 #[test]
@@ -6574,7 +6566,7 @@ fn resolve_ours_keeps_the_local_value_and_leaves_it_to_push() {
 
     assert!(ws.read("PROJ-0142. Ours.md").contains("summary: Ours"));
     let status = ws.json(&["status"]);
-    assert!(status["conflicts"].as_array().unwrap().is_empty());
+    assert_eq!(status["conflicts"], json!([]));
     assert_eq!(status["dirty"][0]["key"], "PROJ-142");
     assert!(status["dirty"][0]["fields"]
         .as_array()
@@ -6633,10 +6625,7 @@ fn resolve_theirs_after_a_merging_pull_takes_the_server_side() {
     assert!(!text.contains("Our steps."), "{text}");
     assert!(!text.contains("<<<<<<<"), "{text}");
 
-    assert!(ws.json(&["resolve", "--list"])["conflicts"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert_eq!(ws.json(&["resolve", "--list"])["conflicts"], json!([]));
     let status = ws.json(&["status"]);
     assert!(
         status["conflicts"].as_array().unwrap().is_empty(),
@@ -6703,10 +6692,7 @@ fn resolve_done_refuses_a_file_that_still_has_markers() {
 
     let report = ws.json(&["resolve", "--done"]);
     assert_eq!(report["strategy"], "manual");
-    assert!(ws.json(&["status"])["conflicts"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert_eq!(ws.json(&["status"])["conflicts"], json!([]));
 }
 
 #[test]
@@ -6988,7 +6974,7 @@ fn log_with_no_issue_covers_the_whole_workspace() {
     assert_eq!(kinds, ["change", "worklog", "worklog", "comment", "change"]);
     let comment = entries.iter().find(|e| e["kind"] == "comment").unwrap();
     assert_eq!(comment["text"], "Repro confirmed on staging.");
-    assert!(comment["items"].as_array().unwrap().is_empty());
+    assert_eq!(comment["items"], json!([]));
     let worklog = entries.iter().find(|e| e["kind"] == "worklog").unwrap();
     assert!(worklog["time_spent"].is_string());
 
@@ -7405,7 +7391,7 @@ fn clean_keeps_an_orphan_that_still_holds_unpushed_edits() {
     let out = ws.cmd(&["clean", "--yes", "--json"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(report["removed"].as_array().unwrap().is_empty());
+    assert_eq!(report["removed"], json!([]));
     assert_eq!(report["kept"][0]["dirty"], true);
     assert!(ws.path().join(orphan).is_file());
 
@@ -7420,7 +7406,7 @@ fn clean_leaves_a_healthy_workspace_alone() {
     ws.init();
     ws.json(&["pull"]);
     let report = ws.json(&["clean", "--yes"]);
-    assert!(report["removed"].as_array().unwrap().is_empty());
+    assert_eq!(report["removed"], json!([]));
     assert!(ws.path().join(ISSUE_FILE).is_file());
 }
 
@@ -7464,8 +7450,8 @@ fn reset_puts_an_edited_file_back_and_leaves_the_workspace_clean() {
         !ws.path().join(renamed).exists(),
         "an edited summary renamed the file; reset renames it back"
     );
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
-    assert!(ws.json(&["diff"])["issues"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
+    assert_eq!(ws.json(&["diff"])["issues"], json!([]));
 }
 
 /// Nothing is dropped without saying what, and `--dry-run` says it without
@@ -7485,7 +7471,7 @@ fn reset_dry_run_names_what_would_go_and_writes_nothing() {
     assert_eq!(report["dry_run"], true);
     assert_eq!(report["restored"][0]["key"], "PROJ-142");
     assert!(ws.read(ISSUE_FILE).contains("summary: Ours"));
-    assert!(!ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_ne!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// Resetting is not a blanket operation when a key is given, and a key nobody
@@ -7528,7 +7514,7 @@ fn reset_says_when_a_named_issue_has_no_local_changes() {
 
     let report = ws.json(&["reset", "PROJ-142", "--yes"]);
     assert_eq!(report["clean"][0], "PROJ-142");
-    assert!(report["restored"].as_array().unwrap().is_empty());
+    assert_eq!(report["restored"], json!([]));
 }
 
 /// A conflicting pull leaves a recorded conflict behind. The conflict is a
@@ -7540,16 +7526,13 @@ fn reset_clears_the_conflict_the_dropped_edit_caused() {
     ws.init();
     ws.json(&["pull"]);
     conflicted(&ws);
-    assert!(!ws.json(&["status"])["conflicts"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert_ne!(ws.json(&["status"])["conflicts"], json!([]));
 
     let report = ws.json(&["reset", "--yes"]);
     assert_eq!(report["conflicts_cleared"], 1);
     let status = ws.json(&["status"]);
-    assert!(status["conflicts"].as_array().unwrap().is_empty());
-    assert!(status["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(status["conflicts"], json!([]));
+    assert_eq!(status["dirty"], json!([]));
     // The server moved on: being behind is a pull's business, not a reset's (ADR-0046).
     assert_eq!(status["behind"][0], "PROJ-142");
 }
@@ -7569,7 +7552,7 @@ fn reset_keeps_a_locally_created_issue_unless_asked_to_delete_it() {
 
     let report = ws.json(&["reset", "--yes"]);
     assert_eq!(report["kept"][0]["key"], key);
-    assert!(report["removed"].as_array().unwrap().is_empty());
+    assert_eq!(report["removed"], json!([]));
     assert!(
         ws.path().join(&file).is_file(),
         "unpushed work is not deleted by a plain reset"
@@ -7578,10 +7561,7 @@ fn reset_keeps_a_locally_created_issue_unless_asked_to_delete_it() {
     let report = ws.json(&["reset", "--include-new", "--yes"]);
     assert_eq!(report["removed"][0]["key"], key);
     assert!(!ws.path().join(&file).exists());
-    assert!(ws.json(&["status"])["new_issues"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert_eq!(ws.json(&["status"])["new_issues"], json!([]));
 }
 
 /// A staged upload is the only copy of that file anywhere. Reset restores from
@@ -7623,7 +7603,7 @@ fn reset_rescues_a_file_that_no_longer_parses() {
     let report = ws.json(&["reset", "--yes"]);
     assert_eq!(report["restored"][0]["key"], "PROJ-142");
     assert_eq!(ws.read(ISSUE_FILE), original);
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// Dropping other people's work by accident is the failure mode here, so a
@@ -7664,7 +7644,7 @@ fn reset_drops_time_that_was_booked_but_never_pushed() {
 
     ws.json(&["reset", "--yes"]);
     assert_eq!(ws.read(ISSUE_FILE), original);
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// A card dragged between board columns is a staged change no `.md` file
@@ -7692,10 +7672,7 @@ fn reset_puts_a_dragged_card_back_in_its_column() {
     assert_eq!(report["moves_undone"][0], "PROJ-142");
     assert!(from.exists(), "the card belongs back in In Progress");
     assert!(!to_dir.join(card).exists());
-    assert!(ws.json(&["status"])["staged_transitions"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert_eq!(ws.json(&["status"])["staged_transitions"], json!([]));
 }
 
 #[test]
@@ -7704,8 +7681,8 @@ fn reset_on_a_clean_workspace_says_so_and_does_nothing() {
     ws.init();
     ws.json(&["pull"]);
     let report = ws.json(&["reset", "--yes"]);
-    assert!(report["restored"].as_array().unwrap().is_empty());
-    assert!(report["removed"].as_array().unwrap().is_empty());
+    assert_eq!(report["restored"], json!([]));
+    assert_eq!(report["removed"], json!([]));
     assert!(ws.path().join(ISSUE_FILE).is_file());
 }
 
@@ -7854,7 +7831,7 @@ fn changing_the_sprint_moves_the_issue_between_boards() {
         ws.read(ISSUE_FILE).contains("sprint: Sprint 43"),
         "the server moved it and the pull saw it"
     );
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// Removing the line is how a file says "put it back in the backlog".
@@ -7948,7 +7925,7 @@ fn editing_sprint_history_is_reported_rather_than_attempted() {
             .any(|w| w.as_str().unwrap().contains("history")),
         "{report}"
     );
-    assert!(report["results"].as_array().unwrap().is_empty());
+    assert_eq!(report["results"], json!([]));
 }
 
 /// A name no board knows cannot be resolved to an id, and guessing would move
@@ -7986,11 +7963,11 @@ fn a_sprint_the_workspace_does_not_know_is_refused_rather_than_guessed() {
 /// back to the parent's sprint on the way out.
 #[test]
 fn a_sub_task_cannot_be_moved_into_a_sprint_of_its_own() {
+    const SUB_TASK: &str = "PROJ-0143. Add integration test.md";
     let ws = Ws::new();
     ws.init();
     ws.json(&["pull"]);
 
-    const SUB_TASK: &str = "PROJ-0143. Add integration test.md";
     let text = ws.read(SUB_TASK);
     assert!(!text.contains("sprint:"), "{text}");
     ws.write(
@@ -8079,7 +8056,7 @@ fn a_sub_task_moves_to_another_parent_on_data_center() {
     );
 
     assert!(ws.read(DC_SUB_TASK).contains("parent: DC-78"));
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// Jira does not touch a parent when a sub-task is created under it, so the
@@ -8166,10 +8143,10 @@ fn a_pushed_sub_task_merges_into_a_parent_with_local_edits() {
 /// has to follow it in that one pull.
 #[test]
 fn a_sub_task_created_or_moved_on_the_server_reaches_its_parent_in_one_pull() {
+    const DC_ROLLBACK: &str = "DC-0078. Document the LDAP rollback plan.md";
     let ws = Ws::of(Deployment::DataCenter);
     ws.init();
     ws.json(&["pull"]);
-    const DC_ROLLBACK: &str = "DC-0078. Document the LDAP rollback plan.md";
 
     let path = ws.fixtures.join("issues.json");
     let mut issues: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -8230,7 +8207,7 @@ fn a_re_parenting_the_server_does_not_make_fails_the_push() {
     let ws = Ws::of(Deployment::DataCenter).with_auth("basic");
     ws.write_fixture(
         "ignored.json",
-        serde_json::json!(["POST /secure/MoveSubTaskParent.jspa"]),
+        &serde_json::json!(["POST /secure/MoveSubTaskParent.jspa"]),
     );
     ws.init();
     ws.json(&["pull"]);
@@ -8411,7 +8388,7 @@ fn a_change_the_server_accepts_and_ignores_fails_the_push() {
     let ws = Ws::new();
     ws.write_fixture(
         "ignored.json",
-        serde_json::json!([
+        &serde_json::json!([
             "PUT /issue/PROJ-142",
             "POST /rest/agile/1.0/sprint/43/issue",
         ]),
@@ -8457,7 +8434,7 @@ fn a_swallowed_follow_up_to_a_create_fails_the_issue_and_keeps_the_edit() {
     let ws = Ws::new();
     ws.write_fixture(
         "ignored.json",
-        serde_json::json!(["POST /rest/agile/1.0/sprint/43/issue"]),
+        &serde_json::json!(["POST /rest/agile/1.0/sprint/43/issue"]),
     );
     ws.init();
     ws.json(&["pull"]);
@@ -9346,7 +9323,7 @@ fn push_leads_with_a_one_line_summary() {
     let push = ws.json(&["push"]);
     assert_eq!(push["summary"]["ok"], 2);
     assert_eq!(push["summary"]["failed"], 0);
-    assert!(push["summary"]["stale"].as_array().unwrap().is_empty());
+    assert_eq!(push["summary"]["stale"], json!([]));
 }
 
 /// The other half of any bulk edit: choosing what to edit. Without it the
@@ -9362,7 +9339,8 @@ fn list_selects_issues_from_the_working_copy() {
     assert_eq!(all["schema"], "jired/list/1");
     let total = all["count"].as_u64().unwrap();
     assert!(total >= 2, "{all}");
-    assert!(all["issues"][0]["file"].as_str().unwrap().ends_with(".md"));
+    let file = all["issues"][0]["file"].as_str().unwrap();
+    assert!(file.strip_suffix(".md").is_some(), "{file}");
 
     let some = ws.json(&["list", "--summary-contains", "login"]);
     assert_eq!(some["count"], 1);
@@ -9965,7 +9943,7 @@ fn editing_a_custom_field_pushes_the_shape_jira_expects() {
     );
 
     ws.json(&["push"]);
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// Deleting the entry is how a file says "clear this field".
@@ -10209,7 +10187,7 @@ fn doctor_migrates_filenames_written_before_the_padding_convention() {
     assert!(linked.exists(), "grouping links were rebuilt");
 
     let status = ws.json(&["status"]);
-    assert!(status["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(status["dirty"], json!([]));
 
     let again = ws.json(&["doctor"]);
     assert_eq!(again["fixed"], 0);
@@ -10462,7 +10440,7 @@ fn a_checklist_edit_is_pushed_as_the_plugins_own_syntax() {
         after.contains("- [ ] `IN PROGRESS` Restart the pool\n  after the connector"),
         "{after}"
     );
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// Items typed into an issue that has none — the round trip the plugin's web UI
@@ -10567,7 +10545,7 @@ fn a_checklist_is_written_where_no_edit_screen_carries_its_field() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "editmeta-DC-77.json",
-        serde_json::json!({"fields": {
+        &serde_json::json!({"fields": {
             "summary": {"name": "Summary", "required": true, "operations": ["set"]},
             "description": {"name": "Description", "required": false, "operations": ["set"]},
         }}),
@@ -10594,7 +10572,7 @@ fn a_checklist_is_written_where_no_edit_screen_carries_its_field() {
         "{}",
         ws.read(file)
     );
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// A property takes whatever it is given, read or not — another checklist app
@@ -10605,7 +10583,7 @@ fn a_checklist_property_nothing_reads_fails_and_keeps_the_edit() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "ignored.json",
-        serde_json::json!(["PUT /issue/DC-77/properties/com.railsware.SmartChecklist.checklist"]),
+        &serde_json::json!(["PUT /issue/DC-77/properties/com.railsware.SmartChecklist.checklist"]),
     );
     ws.init();
     ws.json(&["config", "set", "checklist.apply_wait", "0"]);
@@ -10639,7 +10617,7 @@ fn a_checklist_the_plugin_applies_late_is_waited_for() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "late.json",
-        serde_json::json!({"PUT /issue/DC-77/properties/com.railsware.SmartChecklist.checklist": 2}),
+        &serde_json::json!({"PUT /issue/DC-77/properties/com.railsware.SmartChecklist.checklist": 2}),
     );
     ws.init();
     ws.json(&["pull"]);
@@ -10671,7 +10649,7 @@ fn a_checklist_applied_after_the_wait_is_taken_in_by_the_next_pull() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "late.json",
-        serde_json::json!({"PUT /issue/DC-78/properties/com.railsware.SmartChecklist.checklist": 1}),
+        &serde_json::json!({"PUT /issue/DC-78/properties/com.railsware.SmartChecklist.checklist": 1}),
     );
     ws.init();
     ws.json(&["config", "set", "checklist.apply_wait", "0"]);
@@ -10772,7 +10750,7 @@ fn an_item_starting_in_brackets_keeps_them_on_the_server() {
     );
     let pull = ws.json(&["pull"]);
     assert!(pull["conflicts"].as_array().unwrap().is_empty(), "{pull}");
-    assert!(ws.json(&["status"])["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(ws.json(&["status"])["dirty"], json!([]));
 }
 
 /// The report's second half. A checklist the server would not take, on an
@@ -10797,7 +10775,7 @@ fn a_new_issues_checklist_the_server_refused_stays_in_its_file() {
     // A fresh fixture numbers new issues from 90001; this is the next key (ADR-0052).
     ws.write_fixture(
         "faults.json",
-        serde_json::json!({
+        &serde_json::json!({
             "PUT /issue/DC-90001/properties/com.railsware.SmartChecklist.checklist": {
                 "kind": "generic",
                 "message": "HTTP 400: Field 'customfield_10206' cannot be set."
@@ -10843,7 +10821,7 @@ fn a_new_issues_checklist_the_server_refused_stays_in_its_file() {
         "{status}"
     );
 
-    ws.write_fixture("faults.json", serde_json::json!({}));
+    ws.write_fixture("faults.json", &serde_json::json!({}));
     let resumed = ws.json(&["push", "--resume"]);
     assert_eq!(resumed["summary"]["ok"], 1, "{resumed}");
     assert_eq!(resumed["results"][0]["key"], "DC-90001", "{resumed}");
@@ -11147,7 +11125,7 @@ fn section<'a>(text: &'a str, heading: &str) -> &'a str {
         .split_once(&format!("{heading}\n"))
         .unwrap_or_else(|| panic!("{heading} is missing from:\n{text}"))
         .1;
-    body.split_once("\n## ").map(|(s, _)| s).unwrap_or(body)
+    body.split_once("\n## ").map_or(body, |(s, _)| s)
 }
 
 /// Resolve a link of whichever kind this platform produced.
@@ -11231,7 +11209,7 @@ fn grouping_folders_are_never_mistaken_for_issues() {
 
     let status = ws.json(&["status"]);
     assert_eq!(status["workspace"]["issues"], 3);
-    assert!(status["dirty"].as_array().unwrap().is_empty());
+    assert_eq!(status["dirty"], json!([]));
 
     let again = ws.json(&["pull"]);
     assert_eq!(again["updated"].as_array().unwrap().len(), 0);
@@ -11399,10 +11377,7 @@ fn dragging_a_card_between_columns_stages_a_transition() {
 
     let after = ws.read(ISSUE_FILE);
     assert!(after.contains("status: Done"), "{after}");
-    assert!(ws.json(&["status"])["staged_transitions"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert_eq!(ws.json(&["status"])["staged_transitions"], json!([]));
 }
 
 #[test]
@@ -11545,7 +11520,7 @@ fn a_card_dropped_somewhere_that_is_not_a_column_says_so() {
     std::fs::rename(&from, to_dir.join("PROJ-0142. Fix login flow.md")).unwrap();
 
     let status = ws.json(&["status"]);
-    assert!(status["staged_transitions"].as_array().unwrap().is_empty());
+    assert_eq!(status["staged_transitions"], json!([]));
     let warning = status["warnings"][0]["message"]
         .as_str()
         .unwrap_or_default();
@@ -11644,7 +11619,7 @@ fn pull_dry_run_writes_nothing() {
 
     let report = ws.json(&["pull", "--dry-run"]);
     assert_eq!(report["dry_run"], true);
-    assert!(!report["created"].as_array().unwrap().is_empty());
+    assert_ne!(report["created"], json!([]));
     assert!(
         !ws.path().join(ISSUE_FILE).exists(),
         "a dry run must not write files"
@@ -11819,10 +11794,10 @@ fn diff_leaves_out_sprint_history_it_could_never_push() {
     ws.write(ISSUE_FILE, &text);
 
     let status = ws.json(&["status"]);
-    assert_eq!(status["dirty"].as_array().map(|d| d.len()), Some(0));
+    assert_eq!(status["dirty"].as_array().map(std::vec::Vec::len), Some(0));
     let diff = ws.json(&["diff"]);
     assert_eq!(
-        diff["issues"].as_array().map(|i| i.len()),
+        diff["issues"].as_array().map(std::vec::Vec::len),
         Some(0),
         "diff must not report what push cannot send: {diff}"
     );
@@ -11955,7 +11930,7 @@ fn sprints_needs_no_board_when_every_board_gives_the_same_answer() {
     let ws = Ws::new();
     ws.write_fixture(
         "boards.json",
-        serde_json::json!([
+        &serde_json::json!([
             {"id": "11", "name": "TSK board", "type": "scrum"},
             {"id": "12", "name": "sprints", "type": "scrum"},
             {"id": "13", "name": "TSK", "type": "scrum"},
@@ -11980,14 +11955,14 @@ fn sprints_asks_which_board_when_the_boards_disagree() {
     let ws = Ws::new();
     ws.write_fixture(
         "boards.json",
-        serde_json::json!([
+        &serde_json::json!([
             {"id": "11", "name": "TSK board", "type": "scrum"},
             {"id": "12", "name": "sprints", "type": "scrum"},
         ]),
     );
     ws.write_fixture(
         "sprints-11.json",
-        serde_json::json!([
+        &serde_json::json!([
             {"id": "77", "name": "Ops Sprint 7", "state": "active", "board_id": "11"},
         ]),
     );
@@ -12013,14 +11988,14 @@ fn boards_says_which_project_each_board_belongs_to() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "boards.json",
-        serde_json::json!([
+        &serde_json::json!([
             {"id": "11", "name": "TSK board", "type": "scrum"},
             {"id": "13", "name": "TSK", "type": "kanban"},
         ]),
     );
     ws.write_fixture(
         "board-11-config.json",
-        serde_json::json!({"location": {"type": "project", "key": "DC", "name": "Data Centre"}}),
+        &serde_json::json!({"location": {"type": "project", "key": "DC", "name": "Data Centre"}}),
     );
     ws.init();
 
@@ -12039,7 +12014,7 @@ fn a_data_center_board_is_placed_from_its_project_listing() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "boards.json",
-        serde_json::json!([
+        &serde_json::json!([
             {"id": "11", "name": "TSK board", "type": "scrum"},
             {"id": "12", "name": "sprints", "type": "scrum"},
             {"id": "13", "name": "TSK", "type": "kanban"},
@@ -12048,7 +12023,7 @@ fn a_data_center_board_is_placed_from_its_project_listing() {
     for id in ["11", "12", "13"] {
         ws.write_fixture(
             &format!("board-{id}-config.json"),
-            serde_json::json!({
+            &serde_json::json!({
                 "id": id,
                 "name": "a board",
                 "type": "scrum",
@@ -12059,13 +12034,13 @@ fn a_data_center_board_is_placed_from_its_project_listing() {
     for id in ["11", "12"] {
         ws.write_fixture(
             &format!("board-{id}-projects.json"),
-            serde_json::json!({"values": [{"id": "10000", "key": "DC", "name": "Data Centre"}]}),
+            &serde_json::json!({"values": [{"id": "10000", "key": "DC", "name": "Data Centre"}]}),
         );
     }
     // Two projects have no single answer; naming the first would be a guess (ADR-0050).
     ws.write_fixture(
         "board-13-projects.json",
-        serde_json::json!({"values": [{"key": "DC"}, {"key": "OPS"}]}),
+        &serde_json::json!({"values": [{"key": "DC"}, {"key": "OPS"}]}),
     );
     ws.init();
 
@@ -12254,7 +12229,7 @@ fn watch_on_an_empty_workspace_says_so() {
     ws.init();
     let report = ws.json(&["watch", "--all"]);
     assert_eq!(report["watched"], 0);
-    assert!(report["issues"].as_array().unwrap().is_empty());
+    assert_eq!(report["issues"], json!([]));
 }
 
 /// `--quiet` already takes the narration; what it leaves behind is the reason
@@ -12887,6 +12862,7 @@ fn writes(calls: &[Value]) -> Vec<String> {
 /// saved filter runs to exactly what `search` finds with its JQL; and it can be
 /// edited, re-shared and deleted without the browser.
 #[test]
+#[expect(clippy::too_many_lines, reason = "one scenario, told in order")]
 fn a_filter_can_be_saved_run_edited_shared_and_deleted() {
     for deployment in [Deployment::Cloud, Deployment::DataCenter] {
         let ws = Ws::of(deployment);
@@ -12957,7 +12933,7 @@ fn a_filter_can_be_saved_run_edited_shared_and_deleted() {
         let searched = ws.json(&["search", "--jql", &jql, "--limit", "100"]);
         assert_eq!(ran["schema"], "jired/search/1");
         assert_eq!(ran["issues"], searched["issues"], "{deployment:?}");
-        assert!(!ran["issues"].as_array().unwrap().is_empty());
+        assert_ne!(ran["issues"], json!([]));
         let by_name = ws.json(&["filter", "show", name]);
         assert_eq!(by_name["schema"], "jired/filter/1");
         assert_eq!(by_name["filter"]["id"], id.as_str());
@@ -13361,7 +13337,7 @@ fn a_grant_revoked_on_the_server_leaves_the_file_too() {
     let ws = scheme_ws();
     ws.json(&["pull"]);
     mutate_scheme(&ws, |grants| {
-        grants.retain(|g| g["permission"] != "EDIT_ISSUES")
+        grants.retain(|g| g["permission"] != "EDIT_ISSUES");
     });
     let report = ws.json(&["pull"]);
     let scheme = &report["permission_scheme"];
@@ -13559,14 +13535,14 @@ fn journaled_code(ws: &Ws, args: &[&str], code: i32) -> (Value, Vec<Value>) {
 }
 
 /// A pulled scheme workspace with the file edited by `edit`.
-fn edited_scheme(ws: &Ws, edit: impl Fn(String) -> String) {
+fn edited_scheme(ws: &Ws, edit: impl Fn(&str) -> String) {
     ws.json(&["pull"]);
-    let text = edit(ws.read(SCHEME_FILE));
+    let text = edit(&ws.read(SCHEME_FILE));
     ws.write(SCHEME_FILE, &text);
 }
 
 /// Users get Create Issues; the reporter loses Edit Issues.
-fn grant_and_revoke(text: String) -> String {
+fn grant_and_revoke(text: &str) -> String {
     text.replace(
         "CREATE_ISSUES = [\n",
         "CREATE_ISSUES = [\n    \"projectRole:Users\",\n",
@@ -13639,7 +13615,7 @@ fn push_grants_then_revokes_and_leaves_the_scheme_clean() {
     assert!(!text.contains("\"reporter\""), "{text}");
     let (again, calls) = journaled(&ws, &["push"]);
     assert!(again.get("permission_scheme").is_none(), "{again:#}");
-    assert!(scheme_calls(&calls).is_empty());
+    assert_eq!(scheme_calls(&calls), [] as [&serde_json::Value; 0]);
 }
 
 #[test]
@@ -13773,7 +13749,7 @@ fn a_grant_the_server_accepts_and_ignores_is_exit_10() {
     });
     ws.write_fixture(
         "ignored.json",
-        serde_json::json!(["POST /rest/api/2/permissionscheme/10000/permission"]),
+        &serde_json::json!(["POST /rest/api/2/permissionscheme/10000/permission"]),
     );
     let (report, _) = journaled_code(&ws, &["push"], 10);
     let scheme = &report["permission_scheme"];
@@ -13792,7 +13768,7 @@ fn a_failed_grant_skips_the_rest_and_keeps_them_in_the_file() {
     edited_scheme(&ws, grant_and_revoke);
     ws.write_fixture(
         "faults.json",
-        serde_json::json!({
+        &serde_json::json!({
             "DELETE /rest/api/2/permissionscheme/10000/permission/10011":
                 {"kind": "generic", "message": "boom"}
         }),
@@ -13849,7 +13825,7 @@ fn another_commands_push_never_sends_the_scheme() {
     let ws = scheme_ws();
     edited_scheme(&ws, grant_and_revoke);
     let (_, calls) = journaled(&ws, &["comment", "DC-77", "-m", "on it", "--push"]);
-    assert!(!calls.is_empty());
+    assert_ne!(calls, [] as [serde_json::Value; 0]);
     assert!(scheme_calls(&calls).is_empty(), "{calls:?}");
 }
 
@@ -14235,7 +14211,7 @@ fn a_change_the_server_accepts_and_ignores_is_exit_10() {
     let ws = directory_ws(Deployment::DataCenter);
     ws.write_fixture(
         "ignored.json",
-        json!(["PUT /rest/api/2/user?username=jane"]),
+        &json!(["PUT /rest/api/2/user?username=jane"]),
     );
     let err = ws.json_err(&["user", "edit", "jane", "--name", "Jane Doe"], 10);
     assert_eq!(err["kind"], "unsupported_server", "{err}");
@@ -14299,7 +14275,7 @@ fn group_show_lists_members_inactive_ones_marked() {
         .as_array_mut()
         .unwrap()
         .push(json!("omar"));
-    ws.write_fixture("directory.json", dir);
+    ws.write_fixture("directory.json", &dir);
 
     let doc = ws.json(&["group", "show", "DC-OPS"]);
     assert_eq!(doc["group"]["name"], "dc-ops");
@@ -14361,8 +14337,7 @@ fn members_of(ws: &Ws, group: &str) -> Value {
         .unwrap()
         .iter()
         .find(|g| g["name"] == group)
-        .map(|g| g["members"].clone())
-        .unwrap_or(Value::Null)
+        .map_or(Value::Null, |g| g["members"].clone())
 }
 
 #[test]
@@ -14486,7 +14461,7 @@ fn a_failed_add_says_how_many_were_sent() {
     let ws = directory_ws(Deployment::DataCenter);
     ws.write_fixture(
         "faults.json",
-        json!({"POST /rest/api/2/group/user?groupname=qa":
+        &json!({"POST /rest/api/2/group/user?groupname=qa":
                {"kind": "network", "message": "connection reset", "after": 1}}),
     );
     let err = ws.json_err(&["group", "add", "qa", "jane", "omar"], 4);
@@ -14787,7 +14762,7 @@ fn a_member_added_on_the_server_merges_into_an_edited_file() {
     ws.write(ROLES_FILE, &edited);
     mutate_role(&ws, "Developers", |actors| {
         actors.push(json!({"id": 10400, "displayName": "qa",
-                           "type": "atlassian-group-role-actor", "name": "qa"}))
+                           "type": "atlassian-group-role-actor", "name": "qa"}));
     });
     let report = ws.json(&["pull"]);
     let roles = &report["project_roles"];
@@ -14811,7 +14786,7 @@ fn a_member_added_on_the_server_merges_into_an_edited_file() {
 fn a_member_removed_on_the_server_leaves_the_file_too() {
     let ws = roles_ws();
     ws.json(&["pull"]);
-    mutate_role(&ws, "Developers", |actors| actors.clear());
+    mutate_role(&ws, "Developers", std::vec::Vec::clear);
     let report = ws.json(&["pull"]);
     let roles = &report["project_roles"];
     assert_eq!(roles["outcome"], "updated", "{report:#}");
@@ -14960,14 +14935,14 @@ fn status_names_a_role_that_does_not_exist() {
     );
 }
 
-fn edited_roles(ws: &Ws, edit: impl Fn(String) -> String) {
+fn edited_roles(ws: &Ws, edit: impl Fn(&str) -> String) {
     ws.json(&["pull"]);
-    let text = edit(ws.read(ROLES_FILE));
+    let text = edit(&ws.read(ROLES_FILE));
     ws.write(ROLES_FILE, &text);
 }
 
 /// Ilya joins the Developers; Jane leaves them.
-fn add_and_remove(text: String) -> String {
+fn add_and_remove(text: &str) -> String {
     text.replace(
         "Developers = [\n    \"group:dc-ops\",\n    \"user:jane\",  # Jane D\n]",
         "Developers = [\n    \"group:dc-ops\",\n    \"user:ilya\",\n]",
@@ -15096,7 +15071,7 @@ fn roles_the_server_changed_are_refused_as_stale() {
     edited_roles(&ws, add_and_remove);
     mutate_role(&ws, "Users", |actors| {
         actors.push(json!({"id": 10500, "displayName": "qa",
-                           "type": "atlassian-group-role-actor", "name": "qa"}))
+                           "type": "atlassian-group-role-actor", "name": "qa"}));
     });
     let (report, calls) = journaled_code(&ws, &["push"], 5);
     assert!(role_calls(&calls).is_empty(), "{calls:?}");
@@ -15119,7 +15094,7 @@ fn a_member_the_server_accepts_and_ignores_is_exit_10() {
     edited_roles(&ws, |t| t.replace("Users = []", "Users = [\"group:qa\"]"));
     ws.write_fixture(
         "ignored.json",
-        json!(["POST /rest/api/2/project/DC/role/10000"]),
+        &json!(["POST /rest/api/2/project/DC/role/10000"]),
     );
     let (report, _) = journaled_code(&ws, &["push"], 10);
     let roles = &report["project_roles"];
@@ -15140,7 +15115,7 @@ fn a_failed_add_skips_the_rest_and_keeps_them_in_the_file() {
     edited_roles(&ws, add_and_remove);
     ws.write_fixture(
         "faults.json",
-        json!({"POST /rest/api/2/project/DC/role/10001":
+        &json!({"POST /rest/api/2/project/DC/role/10001":
                {"kind": "generic", "message": "boom"}}),
     );
     let (report, _) = journaled_code(&ws, &["push"], 1);
@@ -15218,7 +15193,7 @@ fn another_commands_push_never_sends_the_roles() {
     let ws = roles_ws();
     edited_roles(&ws, add_and_remove);
     let (_, calls) = journaled(&ws, &["comment", "DC-77", "-m", "on it", "--push"]);
-    assert!(!calls.is_empty());
+    assert_ne!(calls, [] as [serde_json::Value; 0]);
     assert!(role_calls(&calls).is_empty(), "{calls:?}");
 }
 
@@ -15464,7 +15439,10 @@ fn permission_scheme_edit_refuses_another_schemes_name() {
 #[test]
 fn a_create_the_server_accepts_and_ignores_is_exit_10() {
     let ws = schemes_ws();
-    ws.write_fixture("ignored.json", json!(["POST /rest/api/2/permissionscheme"]));
+    ws.write_fixture(
+        "ignored.json",
+        &json!(["POST /rest/api/2/permissionscheme"]),
+    );
     let (_, calls) = journaled_code(&ws, &["permission-scheme", "create", "QA"], 10);
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert_eq!(scheme_names(&ws).len(), 3);
@@ -15599,7 +15577,7 @@ fn a_delete_the_server_refuses_is_passed_on() {
     let ws = schemes_ws();
     ws.write_fixture(
         "faults.json",
-        json!({"DELETE /rest/api/2/permissionscheme/10400":
+        &json!({"DELETE /rest/api/2/permissionscheme/10400":
                {"kind": "generic", "message": "The scheme is in use by another project"}}),
     );
     let err = ws.json_err(&["permission-scheme", "delete", "Support", "--yes"], 1);
@@ -15645,13 +15623,13 @@ fn an_administrator_is_told_what_the_credential_reaches() {
     let ws = Ws::of(Deployment::DataCenter);
     ws.write_fixture(
         "mypermissions.json",
-        json!({"permissions": {
+        &json!({"permissions": {
             "ADMINISTER": {"key": "ADMINISTER", "havePermission": true},
             "SYSTEM_ADMIN": {"key": "SYSTEM_ADMIN", "havePermission": true}}}),
     );
     ws.write_fixture(
         "web-access.json",
-        json!({"keeps_session": false, "admin_page": "websudo"}),
+        &json!({"keeps_session": false, "admin_page": "websudo"}),
     );
     ws.init();
     let check = administration_check(&ws.json(&["doctor", "--dry-run"]));
@@ -16006,9 +15984,9 @@ fn the_screens_are_written_on_cloud_too() {
     assert_eq!(ws.read(DEFAULT_SCREEN_FILE), SCREEN_FILE_EXAMPLE);
 }
 
-fn edited_screen(ws: &Ws, file: &str, edit: impl Fn(String) -> String) {
+fn edited_screen(ws: &Ws, file: &str, edit: impl Fn(&str) -> String) {
     ws.json(&["pull"]);
-    let text = edit(ws.read(file));
+    let text = edit(&ws.read(file));
     ws.write(file, &text);
 }
 
@@ -16020,7 +15998,7 @@ fn screen_calls(calls: &[Value]) -> Vec<&Value> {
 }
 
 /// Labels goes on the Field Tab, after Summary.
-fn add_labels_after_summary(t: String) -> String {
+fn add_labels_after_summary(t: &str) -> String {
     t.replace(
         "    \"summary\",  # Summary\n",
         "    \"summary\",  # Summary\n    \"labels\",\n",
@@ -16289,7 +16267,7 @@ fn an_order_the_server_does_not_keep_is_exit_10() {
     edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
     ws.write_fixture(
         "ignored.json",
-        json!(["POST /rest/api/2/screens/10100/tabs/10200/fields/labels/move"]),
+        &json!(["POST /rest/api/2/screens/10100/tabs/10200/fields/labels/move"]),
     );
     let (report, _) = journaled_code(&ws, &["push"], 10);
     assert_eq!(
@@ -16305,7 +16283,7 @@ fn a_failed_call_skips_the_rest_and_leaves_the_file_dirty() {
     edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
     ws.write_fixture(
         "faults.json",
-        json!({"POST /rest/api/2/screens/10100/tabs/10200/fields":
+        &json!({"POST /rest/api/2/screens/10100/tabs/10200/fields":
                {"kind": "generic", "message": "boom"}}),
     );
     let (report, _) = journaled_code(&ws, &["push"], 1);
@@ -16380,7 +16358,7 @@ fn another_commands_push_never_sends_a_screen() {
     let ws = screens_ws();
     edited_screen(&ws, DEFAULT_SCREEN_FILE, add_labels_after_summary);
     let (_, calls) = journaled(&ws, &["comment", "DC-77", "-m", "on it", "--push"]);
-    assert!(!calls.is_empty());
+    assert_ne!(calls, [] as [serde_json::Value; 0]);
     assert!(screen_calls(&calls).is_empty(), "{calls:?}");
 }
 

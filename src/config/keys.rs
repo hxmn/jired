@@ -456,7 +456,7 @@ pub fn nearest(key: &str) -> Vec<&'static str> {
         .map(|k| (distance(&key.to_lowercase(), k.key), k.key))
         .filter(|(d, _)| *d <= 4)
         .collect();
-    scored.sort();
+    scored.sort_unstable();
     scored.into_iter().take(3).map(|(_, k)| k).collect()
 }
 

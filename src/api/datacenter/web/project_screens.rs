@@ -66,7 +66,7 @@ fn tags(html: &str) -> Vec<Tag<'_>> {
         let raw = &html[open..close];
         let name: String = raw[1..]
             .chars()
-            .take_while(|c| c.is_ascii_alphanumeric())
+            .take_while(char::is_ascii_alphanumeric)
             .collect::<String>()
             .to_ascii_lowercase();
         at = close + 1;
@@ -102,16 +102,19 @@ fn title(html: &str) -> String {
     lower
         .find("<title")
         .and_then(|i| lower[i..].find('>').map(|j| i + j + 1))
-        .map(|from| {
+        .map_or_default(|from| {
             let to = lower[from..]
                 .find("</title")
                 .map_or(html.len(), |j| from + j);
             strip_tags(&html[from..to])
         })
-        .unwrap_or_default()
 }
 
 /// The wiring on the page, or what the page was instead.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 pub(crate) fn parse(html: &str) -> Result<ScreenWiring, String> {
     let all = tags(html);
     if !all.iter().any(|t| t.id_is("project-config-panel-screens")) {

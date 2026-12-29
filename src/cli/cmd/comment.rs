@@ -40,14 +40,15 @@ pub fn run(g: &GlobalArgs, args: &CommentArgs, out: Out) -> Result<ExitCode> {
         Some(issue) => crate::project::naming::key_from_input(issue)?,
         None => pick::choose(&mut ctx, "Comment on which issue?", Listing::WithFiles)?,
     };
-    let body = message_or_stdin(&args.message, "comment body")?;
+    let body = message_or_stdin(args.message.as_deref(), "comment body")?;
 
-    let before = match args.dry_run {
-        true => Some(crate::cli::cmd::edit::Snapshot::take(
+    let before = if args.dry_run {
+        Some(crate::cli::cmd::edit::Snapshot::take(
             &mut ctx,
             std::slice::from_ref(&key),
-        )?),
-        false => None,
+        )?)
+    } else {
+        None
     };
     let file = edit_issue(&mut ctx, &key, |doc| {
         doc.comments.push(CommentBlock {
@@ -75,7 +76,7 @@ pub fn run(g: &GlobalArgs, args: &CommentArgs, out: Out) -> Result<ExitCode> {
     match &pushed {
         Some(report) if report.dry_run => {}
         Some(report) if report.results.iter().all(|r| r.ok) => {
-            out.say(format!("commented on {key}"))
+            out.say(format!("commented on {key}"));
         }
         Some(_) => out.say(format!(
             "the comment is staged in {file}, but the push failed — \

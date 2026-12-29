@@ -27,6 +27,7 @@
 
 use crate::value::{ChecklistEntry, ChecklistItem};
 use serde_json::Value;
+use std::fmt::Write as _;
 
 /// Status names that say nothing beyond what the checkbox already shows.
 const IMPLIED: [(&str, bool); 2] = [("TO DO", false), ("DONE", true)];
@@ -194,7 +195,9 @@ pub fn to_text(entries: &[ChecklistEntry], note: &str) -> std::result::Result<St
         match entry {
             ChecklistEntry::Header(h) => match h.trim() {
                 "" => return Err("a `### ` group has no name".to_string()),
-                name => out.push_str(&format!("# {name}\n")),
+                name => {
+                    let _ = writeln!(out, "# {name}");
+                }
             },
             ChecklistEntry::Item(item) => {
                 let title = item.title.trim();
@@ -207,12 +210,10 @@ pub fn to_text(entries: &[ChecklistEntry], note: &str) -> std::result::Result<St
                         item.status.as_deref().unwrap_or_default()
                     ));
                 };
-                out.push_str(&format!("{marker} {}\n", escaped(title)));
-                for line in item.description.iter().flat_map(|d| d.lines()) {
-                    match line.trim() {
-                        "" => continue,
-                        note_line => out.push_str(&format!("{note} {note_line}\n")),
-                    }
+                let _ = writeln!(out, "{marker} {}", escaped(title));
+                let lines = item.description.iter().flat_map(|d| d.lines());
+                for line in lines.map(str::trim).filter(|l| !l.is_empty()) {
+                    let _ = writeln!(out, "{note} {line}");
                 }
             }
         }
@@ -314,7 +315,7 @@ fn parse_dump(dump: &str) -> Vec<ChecklistEntry> {
         };
         let rank = between(chunk, ", rank=", ", status=")
             .and_then(|r| r.trim().parse::<i64>().ok())
-            .unwrap_or(index as i64);
+            .unwrap_or_else(|| i64::try_from(index).unwrap_or(i64::MAX));
         let status = between(chunk, "status=Status(", ")");
         let checked = status
             .and_then(|s| between(s, "statusState=", ","))
@@ -514,7 +515,7 @@ mod tests {
     #[test]
     fn an_empty_checklist_is_empty_rather_than_the_dump_as_an_item() {
         let empty = json!(["Checklist(id=871, issueId=50455, _items=[])"]);
-        assert!(from_field(&empty).is_empty());
+        assert_eq!(from_field(&empty), vec![]);
     }
 
     #[test]
@@ -678,9 +679,9 @@ mod tests {
 
     #[test]
     fn anything_unrecognizable_yields_nothing_rather_than_guesses() {
-        assert!(from_field(&json!(null)).is_empty());
-        assert!(from_field(&json!(7)).is_empty());
-        assert!(from_field(&json!({"unexpected": true})).is_empty());
-        assert!(parse_text("   \n\n").is_empty());
+        assert_eq!(from_field(&json!(null)), vec![]);
+        assert_eq!(from_field(&json!(7)), vec![]);
+        assert_eq!(from_field(&json!({"unexpected": true})), vec![]);
+        assert_eq!(parse_text("   \n\n"), vec![]);
     }
 }

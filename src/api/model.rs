@@ -34,6 +34,7 @@ pub struct Project {
     pub key: String,
     pub name: String,
     #[serde(default)]
+    #[expect(clippy::struct_field_names, reason = "Jira's own name")]
     pub project_type: Option<String>,
 }
 
@@ -42,6 +43,7 @@ pub struct Board {
     pub id: String,
     pub name: String,
     #[serde(rename = "type")]
+    #[expect(clippy::struct_field_names, reason = "Jira's own name")]
     pub board_type: String,
     #[serde(default)]
     pub project_key: Option<String>,
@@ -293,10 +295,10 @@ impl VersionInput {
             body["description"] = serde_json::json!(text);
         }
         if let Some(start) = &self.start {
-            body["startDate"] = serde_json::json!(format_day(start));
+            body["startDate"] = serde_json::json!(format_day(*start));
         }
         if let Some(release) = &self.release {
-            body["releaseDate"] = serde_json::json!(format_day(release));
+            body["releaseDate"] = serde_json::json!(format_day(*release));
         }
         body
     }
@@ -331,10 +333,13 @@ impl VersionUpdate {
             body.insert("description".into(), serde_json::json!(text));
         }
         if let Some(start) = &self.start {
-            body.insert("startDate".into(), serde_json::json!(format_day(start)));
+            body.insert("startDate".into(), serde_json::json!(format_day(*start)));
         }
         if let Some(release) = &self.release {
-            body.insert("releaseDate".into(), serde_json::json!(format_day(release)));
+            body.insert(
+                "releaseDate".into(),
+                serde_json::json!(format_day(*release)),
+            );
         }
         if let Some(released) = self.released {
             body.insert("released".into(), serde_json::json!(released));
@@ -608,7 +613,7 @@ pub struct WebAccess {
 pub enum AdminPage {
     /// It answered with itself.
     Open,
-    /// It asked for secure administrator access (WebSudo).
+    /// It asked for secure administrator access (`WebSudo`).
     WebSudo,
     /// It sent the request to a login or session-timeout page.
     Bounced,
@@ -746,7 +751,7 @@ pub struct GrantInput {
 }
 
 /// A day as Jira writes a version's dates: `2026-10-29`.
-pub fn format_day(day: &NaiveDate) -> String {
+pub fn format_day(day: NaiveDate) -> String {
     day.format("%Y-%m-%d").to_string()
 }
 
@@ -784,7 +789,7 @@ impl RichText {
             RichText::Adf(v) => v
                 .get("content")
                 .and_then(|c| c.as_array())
-                .is_none_or(|a| a.is_empty()),
+                .is_none_or(std::vec::Vec::is_empty),
         }
     }
 
@@ -804,9 +809,7 @@ impl RichText {
             return RichText::Empty;
         }
         match markup {
-            Markup::Adf => serde_json::from_str(raw)
-                .map(RichText::Adf)
-                .unwrap_or(RichText::Empty),
+            Markup::Adf => serde_json::from_str(raw).map_or(RichText::Empty, RichText::Adf),
             Markup::Wiki => RichText::Wiki(raw.to_string()),
         }
     }

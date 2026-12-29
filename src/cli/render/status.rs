@@ -1,7 +1,9 @@
 //! How `status`'s report reads on a terminal.
 
 use crate::json::Out;
-use crate::sync::status::*;
+use crate::sync::status::{
+    humanize_age, DirtyIssue, NewIssue, StagedTransition, StatusReport, WorkspaceState, CLEAN,
+};
 
 impl StatusReport {
     pub fn render(&self, out: Out) {
@@ -14,25 +16,23 @@ impl StatusReport {
             self.workspace
                 .project
                 .as_ref()
-                .map(|p| format!(", project {p}"))
-                .unwrap_or_default()
+                .map_or_default(|p| format!(", project {p}"))
         ));
-        match (
+        if let (Some(at), Some(age)) = (
             &self.workspace.last_fetch,
             self.workspace.last_fetch_age_seconds,
         ) {
-            (Some(at), Some(age)) => out.say(style::out(
+            out.say(style::out(
                 DIM,
                 format!(
                     "last fetch {} ({})",
                     crate::api::model::format_local(at),
                     humanize_age(age)
                 ),
-            )),
-            _ => {
-                out.say("never fetched");
-                out.hint("use \"jired pull\" to fetch and write issue files");
-            }
+            ));
+        } else {
+            out.say("never fetched");
+            out.hint("use \"jired pull\" to fetch and write issue files");
         }
 
         let width = self.key_width();
@@ -331,8 +331,7 @@ fn render_conflicts(out: Out, conflicts: &[crate::store::state::ConflictRow], wi
                 c.field,
                 c.resolved
                     .as_ref()
-                    .map(|r| format!("  (resolved: {r})"))
-                    .unwrap_or_default()
+                    .map_or_default(|r| format!("  (resolved: {r})"))
             ));
         }
         out.hint("use \"jired resolve --ours|--theirs\", or edit and \"jired resolve --done\"");
@@ -355,10 +354,7 @@ fn render_pending(out: Out, pending_ops: &[crate::store::state::PendingOp], widt
                 op.issue_key,
                 op.kind,
                 op.status,
-                op.error
-                    .as_ref()
-                    .map(|e| format!(": {e}"))
-                    .unwrap_or_default()
+                op.error.as_ref().map_or_default(|e| format!(": {e}"))
             ));
         }
         out.hint("use \"jired push --resume\" to finish them");

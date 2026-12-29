@@ -119,6 +119,10 @@ fn kept(cur: &[String], want: &[String]) -> Vec<bool> {
 /// is legal in: new tabs, renames, fields leaving a tab, fields arriving,
 /// order within each tab, tabs deleted — once every field moved off them has
 /// left — and tab order last, among the tabs that remain.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
     let mut ops = Vec::new();
     let mut sim: Vec<SimTab> = current
@@ -156,7 +160,7 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
                     tab: id.clone(),
                     name: t.name.clone(),
                 });
-                s.name = t.name.clone();
+                s.name.clone_from(&t.name);
             }
         }
     }
@@ -168,7 +172,7 @@ pub fn plan(current: &model::Screen, wanted: &ScreenDoc) -> Vec<ScreenOp> {
             .map(key_of)
     };
     // A field on a doomed tab and wanted nowhere goes with the tab (ADR-0081).
-    for s in sim.iter_mut() {
+    for s in &mut sim {
         let TabRef::Id(id) = s.key.clone() else {
             continue;
         };
@@ -447,10 +451,10 @@ pub fn refresh(engine: &Engine, client: &dyn JiraApi, project: &str) -> Result<S
     let all = match read_all(client, project) {
         Ok(all) => all,
         Err(e) => {
-            tracing::debug!("cannot read the project's screens: {}", e.message);
+            tracing::debug!("cannot read the project's screens: {}", e);
             return Ok(SchemeFetch {
                 status: "unavailable",
-                reason: Some(e.message.clone()),
+                reason: Some(e.to_string()),
             });
         }
     };
@@ -481,11 +485,11 @@ pub(crate) fn stored(
 }
 
 /// The screen files in the folder, by the id their names start with.
-pub(crate) fn files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
+pub(crate) fn files(root: &Path) -> BTreeMap<String, PathBuf> {
     let dir = root.join(DIR);
     let mut out = BTreeMap::new();
     let Ok(entries) = std::fs::read_dir(&dir) else {
-        return Ok(out);
+        return out;
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -493,7 +497,7 @@ pub(crate) fn files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
             out.insert(id, entry.path());
         }
     }
-    Ok(out)
+    out
 }
 
 /// The workspace-relative name of a screen's file.
@@ -554,6 +558,10 @@ fn write(path: &Path, text: &str) -> Result<()> {
 ///
 /// A screen both sides changed is one side's or the other's, by `--strategy`:
 /// there is no merging an order. A problem with a file never fails the pull.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn pull(
     ctx: &mut Context,
     engine: &Engine,
@@ -622,7 +630,7 @@ pub fn pull(
         Ok(_) => {}
     }
 
-    let on_disk = files(&root)?;
+    let on_disk = files(&root);
     let all_names: Vec<&model::Screen> = remote.screens.iter().collect();
     let names = field_names(&all_names);
     let mut settled: Vec<model::Screen> = Vec::new();
@@ -906,7 +914,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Vec<ScreenStatus>> {
     let base = stored(engine, &project, SchemeSide::Base)?;
     let remote = stored(engine, &project, SchemeSide::Remote)?;
     let mut out = Vec::new();
-    for (id, path) in files(&root)? {
+    for (id, path) in files(&root) {
         let file = relative(&root, &path);
         let status = |state, changes, problems| ScreenStatus {
             file: file.clone(),
@@ -919,7 +927,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Vec<ScreenStatus>> {
         let w = match ScreenDoc::parse(&text, &file) {
             Ok(w) => w,
             Err(e) => {
-                out.push(status("invalid", Vec::new(), vec![e.message.clone()]));
+                out.push(status("invalid", Vec::new(), vec![e.to_string()]));
                 continue;
             }
         };
@@ -975,13 +983,14 @@ fn call_for(
     let mut tab = |r: &TabRef| -> String {
         match r {
             TabRef::Id(id) => id.clone(),
-            TabRef::New(name) => match created.get(name) {
-                Some(id) => id.clone(),
-                None => {
+            TabRef::New(name) => {
+                if let Some(id) = created.get(name) {
+                    id.clone()
+                } else {
                     new_name = Some(name.clone());
                     STAND_IN.to_string()
                 }
-            },
+            }
         }
     };
     let mut call = match op {
@@ -1025,12 +1034,12 @@ async fn send(
         }
         ScreenOp::RenameTab { tab: t, name } => client.rename_screen_tab(screen, t, name).await?,
         ScreenOp::RemoveField { tab: t, field } => {
-            client.remove_screen_field(screen, t, field).await?
+            client.remove_screen_field(screen, t, field).await?;
         }
         ScreenOp::AddField { tab: t, field } => {
             client
                 .add_screen_field(screen, &tab(t, created), field)
-                .await?
+                .await?;
         }
         ScreenOp::MoveField {
             tab: t,
@@ -1039,12 +1048,12 @@ async fn send(
         } => {
             client
                 .move_screen_field(screen, &tab(t, created), field, place)
-                .await?
+                .await?;
         }
         ScreenOp::MoveTab { tab: t, pos } => {
             client
                 .move_screen_tab(screen, &tab(t, created), *pos)
-                .await?
+                .await?;
         }
         ScreenOp::DeleteTab { tab: t } => client.delete_screen_tab(screen, t).await?,
     }
@@ -1056,6 +1065,10 @@ async fn send(
 /// One result per screen with something to send, in the order of the files'
 /// names. Every refusal is a result rather than an `Err`, so that a screen
 /// that cannot be pushed costs the report of nothing else.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn push(
     ctx: &mut Context,
     engine: &Engine,
@@ -1076,9 +1089,9 @@ pub fn push(
         return Ok(Vec::new());
     };
     let mut remote = stored(engine, &project, SchemeSide::Remote)?;
-    let d = engine.account.deployment;
+    let deployment = engine.account.deployment;
     let mut results = Vec::new();
-    for (id, path) in files(&root)? {
+    for (id, path) in files(&root) {
         if !args.screen_files.is_empty() && !args.screen_files.contains(&id) {
             continue;
         }
@@ -1086,8 +1099,8 @@ pub fn push(
         let refuse = |e: JiredError| IssueResult::failed(&file, &e);
         let text =
             std::fs::read_to_string(&path).map_err(|e| crate::error::io_error("read", &path, e))?;
-        let w = match ScreenDoc::parse(&text, &file) {
-            Ok(w) => w,
+        let working = match ScreenDoc::parse(&text, &file) {
+            Ok(working) => working,
             Err(e) => {
                 results.push(refuse(e));
                 continue;
@@ -1100,7 +1113,7 @@ pub fn push(
             ));
             continue;
         };
-        let problems = validate(&w, &id, &b);
+        let problems = validate(&working, &id, &b);
         warnings.extend(problems.warnings.iter().map(|p| format!("{file}: {p}")));
         if !problems.errors.is_empty() {
             results.push(refuse(
@@ -1110,7 +1123,7 @@ pub fn push(
             ));
             continue;
         }
-        if plan(&b, &w).is_empty() {
+        if plan(&b, &working).is_empty() {
             continue;
         }
 
@@ -1139,7 +1152,7 @@ pub fn push(
             continue;
         }
         // Against the live screen: under `--force` the file is what is wanted (ADR-0081).
-        let ops = plan(&live, &w);
+        let ops = plan(&live, &working);
         if ops.is_empty() {
             continue;
         }
@@ -1148,7 +1161,7 @@ pub fn push(
             .iter()
             .flat_map(|t| t.fields.iter().map(|f| f.id.as_str()))
             .collect();
-        let arriving: Vec<&String> = w
+        let arriving: Vec<&String> = working
             .tabs
             .iter()
             .flat_map(|t| t.fields.iter())
@@ -1184,7 +1197,7 @@ pub fn push(
 
         let mut created: BTreeMap<String, String> = BTreeMap::new();
         let report = |op: &ScreenOp, created: &BTreeMap<String, String>, status, error| {
-            let call = call_for(op, d, &id, created);
+            let call = call_for(op, deployment, &id, created);
             OpReport {
                 kind: kind(op),
                 status,
@@ -1213,12 +1226,7 @@ pub fn push(
             match crate::api::block_on(send(client, op, &id, &mut created)) {
                 Ok(()) => reports.push(report(op, &created, OpOutcome::Done, None)),
                 Err(e) => {
-                    reports.push(report(
-                        op,
-                        &created,
-                        OpOutcome::Failed,
-                        Some(e.message.clone()),
-                    ));
+                    reports.push(report(op, &created, OpOutcome::Failed, Some(e.to_string())));
                     first_error = Some(e);
                 }
             }
@@ -1242,7 +1250,7 @@ pub fn push(
             }
         };
         // Ids of the tabs made go in the file, so the next push plans the rest (ADR-0081).
-        let mut settled = w.clone();
+        let mut settled = working.clone();
         for t in settled.tabs.iter_mut().filter(|t| t.id.is_none()) {
             t.id = created.get(&t.name).cloned();
         }
@@ -1333,7 +1341,7 @@ mod tests {
                 .map(|(id, name, fields)| TabDoc {
                     id: id.map(str::to_string),
                     name: name.to_string(),
-                    fields: fields.iter().map(|f| f.to_string()).collect(),
+                    fields: fields.iter().map(ToString::to_string).collect(),
                 })
                 .collect(),
         }
@@ -1354,7 +1362,10 @@ mod tests {
     #[test]
     fn nothing_to_do_is_no_calls() {
         let cur = screen(&[("10", "Main", &["a", "b", "c"])]);
-        assert!(plan(&cur, &doc(&[(Some("10"), "Main", &["a", "b", "c"])])).is_empty());
+        assert_eq!(
+            plan(&cur, &doc(&[(Some("10"), "Main", &["a", "b", "c"])])),
+            vec![]
+        );
     }
 
     #[test]
@@ -1491,7 +1502,7 @@ mod tests {
             self.0
         }
         fn below(&mut self, n: usize) -> usize {
-            (self.next() % n as u64) as usize
+            usize::try_from(self.next() % n as u64).unwrap()
         }
     }
 
@@ -1592,18 +1603,13 @@ mod tests {
                     .filter(|o| matches!(o, ScreenOp::MoveField { tab, .. } if *tab == key))
                     .count();
                 let before: Vec<String> = match &t.id {
-                    Some(id) => cur
-                        .tabs
-                        .iter()
-                        .find(|x| &x.id == id)
-                        .map(|x| {
-                            x.fields
-                                .iter()
-                                .map(|f| f.id.clone())
-                                .filter(|f| t.fields.contains(f))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
+                    Some(id) => cur.tabs.iter().find(|x| &x.id == id).map_or_default(|x| {
+                        x.fields
+                            .iter()
+                            .map(|f| f.id.clone())
+                            .filter(|f| t.fields.contains(f))
+                            .collect()
+                    }),
                     None => Vec::new(),
                 };
                 let bound = t.fields.len() - lcs(&before, &t.fields);

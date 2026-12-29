@@ -96,7 +96,7 @@ impl IssueResult {
             key: key.to_string(),
             ok: false,
             new_key: None,
-            error: Some(e.message.clone()),
+            error: Some(e.to_string()),
             error_kind: Some(e.kind.as_str().to_string()),
             hint: e.hint.clone(),
             ops: vec![],
@@ -367,6 +367,7 @@ fn push_files(
 
 /// What a push is asked to do: the engine's half of `jired push`'s flags.
 #[derive(Debug, Clone, Default)]
+#[expect(clippy::struct_excessive_bools, reason = "each is a flag of `push`")]
 pub struct PushOptions {
     pub issues: Vec<String>,
     pub dry_run: bool,
@@ -388,6 +389,10 @@ pub struct PushOptions {
     pub screen_files: Vec<String>,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
     let quiet = args.quiet || ctx.resolver.resolve_bool("push.notify")? == Some(false);
     let args = &PushOptions {
@@ -550,7 +555,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
     };
     for (from, to) in &rekeyed {
         if let Some(pos) = wanted.iter().position(|k| k == from) {
-            wanted[pos] = to.clone();
+            wanted[pos].clone_from(to);
         }
     }
 
@@ -588,8 +593,8 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         let has_uploads =
             !crate::sync::attachments::pending_uploads(&engine.state, &row.key, &attachment_dir)?
                 .is_empty();
-        let moved = board_moves.get(&row.key);
-        if hash == base.md_hash && !has_uploads && moved.is_none() {
+        let transition = board_moves.get(&row.key);
+        if hash == base.md_hash && !has_uploads && transition.is_none() {
             continue;
         }
 
@@ -692,9 +697,9 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             }
 
             let mut sent = working.clone();
-            if let Some(to) = moved {
+            if let Some(to) = transition {
                 if working.frontmatter.status == base_doc.frontmatter.status {
-                    sent.frontmatter.status = to.clone();
+                    sent.frontmatter.status.clone_from(to);
                 }
             }
             let kept = working.frontmatter.link_pairs();
@@ -709,15 +714,16 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             let raw = engine.state.raw_blocks(&row.key, "description")?;
             let base_fields = base.raw.get("fields").unwrap_or(&Value::Null);
             // Only the edit screen says which of two story-point fields to set (ADR-0080).
-            let screen = match fields.story_points.len() > 1
+            let screen = if fields.story_points.len() > 1
                 && base_doc.frontmatter.story_points != working.frontmatter.story_points
             {
-                true => edit_meta
+                edit_meta
                     .get_or_insert_with(|| crate::api::block_on(client.edit_meta(&row.key)))
                     .as_ref()
                     .ok()
-                    .and_then(Option::as_ref),
-                false => None,
+                    .and_then(Option::as_ref)
+            } else {
+                None
             };
             let plan_ctx = PlanContext {
                 field_meta: &field_meta,
@@ -738,7 +744,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
                 &base.raw,
                 &raw,
                 &attachment_dir,
-                moved.map(String::as_str),
+                transition.map(String::as_str),
                 &mut link_types,
                 &mut report.warnings,
             )
@@ -761,8 +767,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             .flat_map(|op| match &op.action {
                 Action::UpdateFields(payload) => payload
                     .as_object()
-                    .map(|o| o.keys().map(String::as_str).collect::<Vec<_>>())
-                    .unwrap_or_default(),
+                    .map_or_default(|o| o.keys().map(String::as_str).collect::<Vec<_>>()),
                 Action::UpdateDescription(_) => vec!["description"],
                 _ => Vec::new(),
             })
@@ -785,8 +790,9 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
         }
         let mut ops = ops;
         if args.quiet {
-            ops.iter_mut()
-                .for_each(|op| quieten(&op.action, &mut op.request));
+            for op in &mut ops {
+                quieten(&op.action, &mut op.request);
+            }
         }
 
         if args.dry_run {
@@ -812,7 +818,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
             client.as_ref(),
             &row.key,
             &base.updated,
-            ops,
+            &ops,
             args,
             &file.relative,
             &base_url,
@@ -881,10 +887,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
              `jired push --resume` retries it",
             op.issue_key,
             op.kind,
-            op.error
-                .as_ref()
-                .map(|e| format!(" ({e})"))
-                .unwrap_or_default(),
+            op.error.as_ref().map_or_default(|e| format!(" ({e})")),
         ));
     }
 
@@ -903,8 +906,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
                 report.groups = Some(groups);
             }
             Err(e) => report.warnings.push(format!(
-                "cannot rebuild grouping folders: {} — `jired doctor --regroup` retries it",
-                e.message
+                "cannot rebuild grouping folders: {e} — `jired doctor --regroup` retries it"
             )),
         }
     }
@@ -1033,8 +1035,7 @@ pub fn edited_regions(
             let label = raw
                 .iter()
                 .find(|b| b.id == id)
-                .map(|b| b.label.clone())
-                .unwrap_or_default();
+                .map_or_default(|b| b.label.clone());
             out.push((id, label));
         }
     }
@@ -1099,7 +1100,7 @@ fn check_screen(
         Ok(None) => return Ok(()),
         // A failed lookup must not fail the push; the server still checks (ADR-0074).
         Err(e) => {
-            tracing::warn!("{key}: cannot read the {screen:?} screen: {}", e.message);
+            tracing::warn!("{key}: cannot read the {screen:?} screen: {}", e);
             return Ok(());
         }
     };
@@ -1108,12 +1109,17 @@ fn check_screen(
         .map(|(id, f)| (id.clone(), f.name.clone()))
         .collect();
     let refused = crate::sync::screen::refused_by_screen(&meta, sent.into_iter(), &names);
-    match refused.is_empty() {
-        true => Ok(()),
-        false => Err(crate::sync::screen::refusal(key, screen, &refused)),
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(crate::sync::screen::refusal(key, screen, &refused))
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn create_issue(
     ctx: &mut Context,
     engine: &Engine,
@@ -1151,9 +1157,10 @@ fn create_issue(
     }
 
     let markup = engine.markup();
-    let issue_type = match doc.frontmatter.issue_type.is_empty() {
-        true => "Task".to_string(),
-        false => doc.frontmatter.issue_type.clone(),
+    let issue_type = if doc.frontmatter.issue_type.is_empty() {
+        "Task".to_string()
+    } else {
+        doc.frontmatter.issue_type.clone()
     };
     // Only the create screen says which story-point field to set (ADR-0080).
     let create_meta = crate::api::block_on(client.create_meta(&project, &issue_type));
@@ -1216,15 +1223,12 @@ fn create_issue(
         temp_key,
         Screen::Create,
         create_meta,
-        payload
-            .as_object()
-            .map(|o| {
-                o.keys()
-                    .filter(|k| k.as_str() != "project" && k.as_str() != "issuetype")
-                    .map(String::as_str)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default(),
+        payload.as_object().map_or_default(|o| {
+            o.keys()
+                .filter(|k| k.as_str() != "project" && k.as_str() != "issuetype")
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+        }),
         &field_meta,
     )?;
 
@@ -1288,28 +1292,27 @@ fn create_issue(
         ));
     }
 
-    let created = match adopted {
-        Some(found) => Ok(found),
-        None => {
-            engine.state.clear_ops(temp_key)?;
-            let op_ids = engine
-                .state
-                .journal_ops(temp_key, &[("create_issue".into(), request.to_string())])?;
-            let created = crate::api::block_on(client.create_issue(payload));
-            match &created {
-                Ok(_) => engine.state.mark_op(op_ids[0], OpStatus::Done, None)?,
-                // Left `pending`: the next push looks for it before it creates (ADR-0073).
-                Err(e) if e.details["outcome"] == "unknown" => {
-                    engine
-                        .state
-                        .mark_op(op_ids[0], OpStatus::Pending, Some(&e.message))?
-                }
-                Err(e) => engine
+    let created = if let Some(found) = adopted {
+        Ok(found)
+    } else {
+        engine.state.clear_ops(temp_key)?;
+        let op_ids = engine
+            .state
+            .journal_ops(temp_key, &[("create_issue".into(), request.to_string())])?;
+        let created = crate::api::block_on(client.create_issue(payload));
+        match &created {
+            Ok(_) => engine.state.mark_op(op_ids[0], OpStatus::Done, None)?,
+            // Left `pending`: the next push looks for it before it creates (ADR-0073).
+            Err(e) if e.details["outcome"] == "unknown" => {
+                engine
                     .state
-                    .mark_op(op_ids[0], OpStatus::Failed, Some(&e.message))?,
+                    .mark_op(op_ids[0], OpStatus::Pending, Some(&e.to_string()))?;
             }
-            created
+            Err(e) => engine
+                .state
+                .mark_op(op_ids[0], OpStatus::Failed, Some(&e.to_string()))?,
         }
+        created
     };
     let (new_key, new_id) = match created {
         Ok(created) => created,
@@ -1319,7 +1322,7 @@ fn create_issue(
                     key: temp_key.to_string(),
                     ok: false,
                     new_key: None,
-                    error: Some(e.message.clone()),
+                    error: Some(e.to_string()),
                     error_kind: Some(e.kind.as_str().to_string()),
                     hint: e.hint.clone(),
                     ops: vec![OpReport {
@@ -1327,7 +1330,7 @@ fn create_issue(
                         status: OpOutcome::Failed,
                         summary: None,
                         request: None,
-                        error: Some(e.message.clone()),
+                        error: Some(e.to_string()),
                     }],
                 },
                 Vec::new(),
@@ -1354,7 +1357,7 @@ fn create_issue(
                 key: temp_key.to_string(),
                 ok: false,
                 new_key: Some(new_key.clone()),
-                error: Some(format!("{new_key} was created, but: {}", e.message)),
+                error: Some(format!("{new_key} was created, but: {e}")),
                 error_kind: Some(e.kind.as_str().to_string()),
                 hint: Some(format!(
                     "the issue exists; run `jired push` again to finish {new_key} \
@@ -1430,7 +1433,7 @@ fn finish_unsettled_creates(
                     row.key
                 ));
                 for k in wanted.iter_mut().filter(|k| **k == temp_key) {
-                    *k = row.key.clone();
+                    k.clone_from(&row.key);
                 }
             }
             Err(e) => report.results.push(IssueResult::failed(&row.key, &e)),
@@ -1486,7 +1489,14 @@ fn find_created(
 
 /// Everything after the create call: the follow-ups, the re-read, and the
 /// file rebuilt around the new key.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the caller's state, which no type of its own would make clearer"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn finish_create(
     ctx: &mut Context,
     engine: &Engine,
@@ -1523,20 +1533,18 @@ fn finish_create(
                     summary: Some(f.summary.clone()),
                     request: None,
                     error: None,
-                })
+                });
             }
             Err(e) => {
-                ctx.out.warn(format!(
-                    "{new_key} was created, but {}: {}",
-                    f.summary, e.message
-                ));
+                ctx.out
+                    .warn(format!("{new_key} was created, but {}: {}", f.summary, e));
                 failure_kinds.push(Some(e.kind.as_str()));
                 reports.push(OpReport {
                     kind: f.kind,
                     status: OpOutcome::Failed,
                     summary: Some(f.summary.clone()),
                     request: Some(f.request.clone()),
-                    error: Some(e.message.clone()),
+                    error: Some(e.to_string()),
                 });
             }
         }
@@ -1662,16 +1670,25 @@ fn keep_unapplied(rebuilt: &mut IssueDoc, original: &IssueDoc, action: &Action) 
     match action {
         // A follow-up's field update only ever carries the checklist (ADR-0071).
         Action::SetChecklist { .. } | Action::UpdateFields(_) => {
-            rebuilt.checklist = original.checklist.clone();
+            rebuilt.checklist.clone_from(&original.checklist);
         }
         Action::MoveSprint { .. } => {
-            rebuilt.frontmatter.sprint = original.frontmatter.sprint.clone();
+            rebuilt
+                .frontmatter
+                .sprint
+                .clone_from(&original.frontmatter.sprint);
         }
         Action::Transition { .. } => {
-            rebuilt.frontmatter.status = original.frontmatter.status.clone();
+            rebuilt
+                .frontmatter
+                .status
+                .clone_from(&original.frontmatter.status);
         }
         Action::CreateLink { .. } | Action::CreateRemoteLink { .. } => {
-            rebuilt.frontmatter.links = original.frontmatter.links.clone();
+            rebuilt
+                .frontmatter
+                .links
+                .clone_from(&original.frontmatter.links);
         }
         _ => {}
     }
@@ -1759,9 +1776,10 @@ fn unknown_sprint(key: &str, name: &str, known: &[String]) -> JiredError {
     .with_detail("issue", key.to_string())
     .with_detail("sprint", name.to_string())
     .with_detail("known", json!(known))
-    .with_hint(match known.is_empty() {
-        true => "run `jired fetch` to pick up the boards and their sprints".to_string(),
-        false => format!("one of: {}", known.join(", ")),
+    .with_hint(if known.is_empty() {
+        "run `jired fetch` to pick up the boards and their sprints".to_string()
+    } else {
+        format!("one of: {}", known.join(", "))
     })
 }
 
@@ -1770,7 +1788,10 @@ fn unknown_sprint(key: &str, name: &str, known: &[String]) -> JiredError {
 /// Comparison is done on the simplified form of both sides, so a file written
 /// before jired started collapsing these values does not read as an edit; and
 /// what goes out is rebuilt from the shape the server last sent.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the caller's state, which no type of its own would make clearer"
+)]
 fn plan_custom_fields(
     bf: &crate::doc::Frontmatter,
     wf: &crate::doc::Frontmatter,
@@ -1850,10 +1871,9 @@ fn retry_stale(ctx: &mut Context, report: &mut PushReport, args: &PushOptions) -
     let pulled = match crate::sync::pull::run_scoped(ctx, &pull_args, Some(&stale)) {
         Ok(pulled) => pulled,
         Err(e) => {
-            report.warnings.push(format!(
-                "could not re-fetch the stale issues: {}",
-                e.message
-            ));
+            report
+                .warnings
+                .push(format!("could not re-fetch the stale issues: {e}"));
             return Ok(());
         }
     };
@@ -1940,7 +1960,7 @@ fn refresh_parents(ctx: &mut Context, engine: &Engine, report: &mut PushReport) 
                     "could not rewrite {} after its sub-tasks changed: {} — \
                      `jired pull` retries it",
                     pending.join(", "),
-                    e.message
+                    e
                 ));
                 break;
             }
@@ -2036,10 +2056,8 @@ fn verify(
         let issue = match crate::api::block_on(client.issue(key)) {
             Ok(issue) => with_web_links(ctx, engine, client, issue),
             Err(e) => {
-                ctx.out.warn(format!(
-                    "{key}: cannot read it back to verify: {}",
-                    e.message
-                ));
+                ctx.out
+                    .warn(format!("{key}: cannot read it back to verify: {e}"));
                 continue;
             }
         };
@@ -2053,10 +2071,8 @@ fn verify(
         let server = match rendered {
             Ok(r) => r.doc,
             Err(e) => {
-                ctx.out.warn(format!(
-                    "{key}: cannot read it back to verify: {}",
-                    e.message
-                ));
+                ctx.out
+                    .warn(format!("{key}: cannot read it back to verify: {e}"));
                 continue;
             }
         };
@@ -2146,9 +2162,10 @@ fn differences(
             continue;
         }
         // The server's copy comes back as `story_points`, never under `custom:` (ADR-0080).
-        let have = match field_map.story_points.contains(id) {
-            true => json!(s.story_points),
-            false => s.custom.get(id).cloned().unwrap_or(Value::Null),
+        let have = if field_map.story_points.contains(id) {
+            json!(s.story_points)
+        } else {
+            s.custom.get(id).cloned().unwrap_or(Value::Null)
         };
         let want = crate::api::custom::simplify(want);
         if created && blank(&want) {
@@ -2172,9 +2189,10 @@ fn differences(
         ));
     }
     let checklist = |d: &IssueDoc| {
-        crate::api::checklist::to_text(&d.checklist, crate::api::checklist::NOTE)
-            .map(|t| crate::api::checklist::normalized(&t))
-            .unwrap_or_else(|_| format!("{:?}", d.checklist))
+        crate::api::checklist::to_text(&d.checklist, crate::api::checklist::NOTE).map_or_else(
+            |_| format!("{:?}", d.checklist),
+            |t| crate::api::checklist::normalized(&t),
+        )
     };
     if !(created && asked.checklist.is_empty()) && checklist(asked) != checklist(server) {
         out.push((
@@ -2240,9 +2258,11 @@ fn canonical(v: &Value) -> Value {
         ),
         Value::Array(items) => Value::Array(items.iter().map(canonical).collect()),
         Value::String(s) if crate::value::names_a_zone(s) => crate::value::parse_timestamp(s)
-            .map(|at| json!(crate::api::model::format_timestamp(&at)))
-            .unwrap_or_else(|| v.clone()),
-        Value::Number(n) => n.as_f64().map(|f| json!(f)).unwrap_or_else(|| v.clone()),
+            .map_or_else(
+                || v.clone(),
+                |at| json!(crate::api::model::format_timestamp(&at)),
+            ),
+        Value::Number(n) => n.as_f64().map_or_else(|| v.clone(), |f| json!(f)),
         other => other.clone(),
     }
 }
@@ -2259,8 +2279,7 @@ fn same_value(name: &str, want: &Value, have: &Value) -> bool {
     let set = |v: &Value| -> Vec<String> {
         let mut items: Vec<String> = v
             .as_array()
-            .map(|a| a.iter().map(text).collect())
-            .unwrap_or_default();
+            .map_or_default(|a| a.iter().map(text).collect());
         items.sort();
         items.dedup();
         items
@@ -2305,7 +2324,7 @@ fn with_web_links(
         Err(e) => {
             ctx.out.warn(format!(
                 "{}: cannot read its web links back: {} — the last ones seen are kept",
-                issue.key, e.message
+                issue.key, e
             ));
             if let Ok(Some(row)) = engine.state.issue(&issue.key) {
                 if let Some(previous) = row.remote.map(|r| r.raw).or(row.base.map(|b| b.raw)) {
@@ -2350,8 +2369,7 @@ fn refresh_linked(
                 pending.push(key.clone());
             }
             Err(e) => warnings.push(format!(
-                "{key}: could not re-read it after linking it: {} — `jired pull {key}` does",
-                e.message
+                "{key}: could not re-read it after linking it: {e} — `jired pull {key}` does"
             )),
         }
     }
@@ -2372,7 +2390,7 @@ fn refresh_linked(
                 warnings.push(format!(
                     "could not merge the new links into {}: {} — `jired pull` does",
                     pending.join(", "),
-                    e.message
+                    e
                 ));
                 break;
             }
@@ -2412,6 +2430,10 @@ struct FollowUp {
 /// worked out before the write rather than after it, so `--dry-run` can show
 /// them: a plan listing `create_issue` alone was how the rest of a file went
 /// unnoticed until it came back missing.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn follow_ups_after_create(
     doc: &IssueDoc,
     deployment: crate::api::Deployment,
@@ -2450,7 +2472,7 @@ fn follow_ups_after_create(
                         }),
                     },
                     Err(why) => {
-                        warnings.push(format!("the Checklist section was not sent because {why}"))
+                        warnings.push(format!("the Checklist section was not sent because {why}"));
                     }
                 }
             }
@@ -2579,9 +2601,10 @@ fn resolved_link(
     .with_detail("issue", key.to_string())
     .with_detail("direction", direction.to_string())
     .with_detail("known", json!(known))
-    .with_hint(match known.is_empty() {
-        true => "the server offered no link types; check the credential can read them".to_string(),
-        false => format!("one of: {}", known.join(", ")),
+    .with_hint(if known.is_empty() {
+        "the server offered no link types; check the credential can read them".to_string()
+    } else {
+        format!("one of: {}", known.join(", "))
     }))
 }
 
@@ -2653,14 +2676,15 @@ fn unknown_versions(
     .with_detail("field", field.to_string())
     .with_detail("versions", json!(unknown))
     .with_detail("known", json!(names))
-    .with_hint(match names.is_empty() {
-        true => format!(
+    .with_hint(if names.is_empty() {
+        format!(
             "{project} has no versions yet — create one with `jired release create \"{first}\"`"
-        ),
-        false => format!(
+        )
+    } else {
+        format!(
             "one of: {} — or create it with `jired release create \"{first}\"`",
             names.join(", ")
-        ),
+        )
     }))
 }
 
@@ -2744,16 +2768,19 @@ fn project_of(key: &str, base_raw: &Value) -> String {
     base_raw
         .pointer("/fields/project/key")
         .and_then(Value::as_str)
-        .map(str::to_string)
-        .unwrap_or_else(|| key.split('-').next().unwrap_or(key).to_string())
+        .map_or_else(
+            || key.split('-').next().unwrap_or(key).to_string(),
+            str::to_string,
+        )
 }
 
 /// The `(inwardIssue, outwardIssue)` of the create call, given which side this
 /// issue is on. `{key}` stands for an issue not yet created.
 fn link_ends(self_key: &str, other: &str, self_is_inward: bool) -> (String, String) {
-    match self_is_inward {
-        true => (self_key.to_string(), other.to_string()),
-        false => (other.to_string(), self_key.to_string()),
+    if self_is_inward {
+        (self_key.to_string(), other.to_string())
+    } else {
+        (other.to_string(), self_key.to_string())
     }
 }
 
@@ -2769,12 +2796,11 @@ fn link_id_in(base_raw: &Value, direction: &str, other_key: &str) -> Option<Stri
         .iter()
         .find_map(|l| {
             let t = l.get("type")?;
-            let (desc, other) = match l.get("outwardIssue") {
-                Some(o) => (t.get("outward")?.as_str()?, o.get("key")?.as_str()?),
-                None => {
-                    let i = l.get("inwardIssue")?;
-                    (t.get("inward")?.as_str()?, i.get("key")?.as_str()?)
-                }
+            let (desc, other) = if let Some(o) = l.get("outwardIssue") {
+                (t.get("outward")?.as_str()?, o.get("key")?.as_str()?)
+            } else {
+                let i = l.get("inwardIssue")?;
+                (t.get("inward")?.as_str()?, i.get("key")?.as_str()?)
             };
             if desc != direction || other != other_key {
                 return None;
@@ -2961,15 +2987,13 @@ pub fn issue_field(
             "priority".into(),
             fm.priority
                 .as_ref()
-                .map(|p| json!({ "name": p }))
-                .unwrap_or(Value::Null),
+                .map_or(Value::Null, |p| json!({ "name": p })),
         ),
         "parent" => Mapped::Send(
             "parent".into(),
             fm.parent
                 .as_ref()
-                .map(|p| json!({ "key": p }))
-                .unwrap_or(Value::Null),
+                .map_or(Value::Null, |p| json!({ "key": p })),
         ),
         "assignee" => {
             let id = fm
@@ -3097,9 +3121,10 @@ fn checklist_write(
     text: String,
 ) -> ChecklistWrite {
     if deployment == crate::api::Deployment::Cloud {
-        let value = match text.is_empty() {
-            true => Value::Null,
-            false => json!(text),
+        let value = if text.is_empty() {
+            Value::Null
+        } else {
+            json!(text)
         };
         return ChecklistWrite::Field(field.to_string(), value);
     }
@@ -3137,7 +3162,14 @@ struct PlanContext<'a> {
     done_transition: Option<&'a str>,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the caller's state, which no type of its own would make clearer"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 fn plan(
     ctx: &PlanContext<'_>,
     base: &IssueDoc,
@@ -3192,7 +3224,7 @@ fn plan(
             }
             Mapped::Elsewhere => {}
             Mapped::Refused(why) => {
-                warnings.push(format!("{}: {why}; the change was not sent", bf.key))
+                warnings.push(format!("{}: {why}; the change was not sent", bf.key));
             }
         }
     }
@@ -3290,7 +3322,12 @@ fn plan(
     // The Sprint field is read-only on most instances; a board call moves it (SPEC-0019).
     if bf.sprint != wf.sprint {
         let (before, after) = (bf.sprint.last(), wf.sprint.last());
-        if !crate::doc::frontmatter::sprint_history_only(&bf.sprint, &wf.sprint) {
+        if crate::doc::frontmatter::sprint_history_only(&bf.sprint, &wf.sprint) {
+            warnings.push(format!(
+                "{}: sprint history cannot be changed; only the sprint it is in now",
+                bf.key
+            ));
+        } else {
             // The board accepts a sub-task and ignores it, so refuse here (SPEC-0019).
             if is_subtask(base_raw) {
                 return Err(JiredError::usage(format!(
@@ -3322,7 +3359,7 @@ fn plan(
                         kind: "move_sprint",
                         summary: format!(
                             "{} → {label}",
-                            before.map(String::as_str).unwrap_or("the backlog")
+                            before.map_or("the backlog", String::as_str)
                         ),
                         request: json!({"method": "POST", "path": path,
                                         "body": {"issues": ["{key}"]}}),
@@ -3336,24 +3373,19 @@ fn plan(
                 Err(known) => {
                     return Err(unknown_sprint(
                         &bf.key,
-                        after.map(String::as_str).unwrap_or(""),
+                        after.map_or("", String::as_str),
                         &known,
                     ))
                 }
             }
-        } else {
-            warnings.push(format!(
-                "{}: sprint history cannot be changed; only the sprint it is in now",
-                bf.key
-            ));
         }
     }
 
     // An explicit `status:` edit wins over a card move (ADR-0004).
-    let target_status = if bf.status != wf.status {
-        Some(wf.status.clone())
-    } else {
+    let target_status = if bf.status == wf.status {
         board_move.map(str::to_string)
+    } else {
+        Some(wf.status.clone())
     };
 
     // After the fields, which the transition's screen may require (ADR-0071).
@@ -3418,7 +3450,7 @@ fn plan(
         };
         let duration = validate_duration(w, &base.frontmatter.key, warnings);
         match (&w.id, duration) {
-            (_, None) => continue,
+            (_, None) => {}
             (WorklogId::New, Some(time_spent)) => {
                 let input = worklog_input(w, time_spent, markup, &[]);
                 ops.push(Op {
@@ -3807,14 +3839,21 @@ fn moved_on(live: chrono::DateTime<chrono::Utc>, base: chrono::DateTime<chrono::
     live.with_nanosecond(0).unwrap_or(live) > base
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the caller's state, which no type of its own would make clearer"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn execute(
     ctx: &mut Context,
     engine: &Engine,
     client: &dyn JiraApi,
     key: &str,
     base_updated: &chrono::DateTime<chrono::Utc>,
-    ops: Vec<Op>,
+    ops: &[Op],
     args: &PushOptions,
     file: &str,
     base_url: &str,
@@ -3896,13 +3935,13 @@ fn execute(
             Err(e) => {
                 engine
                     .state
-                    .mark_op(*op_id, OpStatus::Failed, Some(&e.message))?;
+                    .mark_op(*op_id, OpStatus::Failed, Some(&e.to_string()))?;
                 reports.push(OpReport {
                     kind: op.kind,
                     status: OpOutcome::Failed,
                     summary: Some(op.summary.clone()),
                     request: Some(op.request.clone()),
-                    error: Some(e.message.clone()),
+                    error: Some(e.to_string()),
                 });
                 failure = Some(e);
             }
@@ -3915,7 +3954,7 @@ fn execute(
             key: key.to_string(),
             ok: false,
             new_key: None,
-            error: Some(e.message.clone()),
+            error: Some(e.to_string()),
             error_kind: Some(e.kind.as_str().to_string()),
             hint: e.hint.clone(),
             ops: reports,
@@ -4019,7 +4058,7 @@ fn record_created(
     marked: &mut Marked,
 ) {
     // Each entry marked before this one is a `[new]` fewer ahead of it (ADR-0073).
-    let (section, entry, marker) = match action {
+    let (section, entry, heading_id) = match action {
         Action::CreateComment { entry, .. } => (
             crate::doc::SECTION_COMMENTS,
             entry - marked.comments,
@@ -4037,7 +4076,7 @@ fn record_created(
         .projector
         .read_raw(file)
         .ok()
-        .and_then(|text| crate::doc::assign_entry_id(&text, section, entry, &marker))
+        .and_then(|text| crate::doc::assign_entry_id(&text, section, entry, &heading_id))
         .map(|text| crate::workspace::write_atomic(&path, text));
     if matches!(written, Some(Ok(()))) {
         match action {
@@ -4046,8 +4085,8 @@ fn record_created(
         }
     } else {
         ctx.out.warn(format!(
-            "{file}: {marker} was created, but its `[new]` heading could not be given \
-             the id; change it to `[{marker}]` before pushing again, or it is sent twice"
+            "{file}: {heading_id} was created, but its `[new]` heading could not be given \
+             the id; change it to `[{heading_id}]` before pushing again, or it is sent twice"
         ));
     }
 }
@@ -4089,13 +4128,12 @@ impl QuietEdits {
     }
 
     fn require_project(&mut self, client: &dyn JiraApi, key: &str, project: &str) -> Result<()> {
-        let may = match self.asked.get(project) {
-            Some(may) => *may,
-            None => {
-                let may = crate::api::block_on(client.may_edit_quietly(project))?;
-                self.asked.insert(project.to_string(), may);
-                may
-            }
+        let may = if let Some(may) = self.asked.get(project) {
+            *may
+        } else {
+            let may = crate::api::block_on(client.may_edit_quietly(project))?;
+            self.asked.insert(project.to_string(), may);
+            may
         };
         if may {
             return Ok(());
@@ -4115,6 +4153,10 @@ impl QuietEdits {
 
 /// Carry out one operation; for one that makes a comment, a worklog or an
 /// attachment, the id the server gave it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 fn perform(
     client: &dyn JiraApi,
     key: &str,
@@ -4272,7 +4314,10 @@ fn rewrite_keeping(
     let mut doc = base_doc.clone();
     keep(&mut doc);
     // Sealed with the base's hash, so a kept edit still reads as one (ADR-0077).
-    doc.frontmatter.jired.content_hash = base_doc.frontmatter.jired.content_hash.clone();
+    doc.frontmatter
+        .jired
+        .content_hash
+        .clone_from(&base_doc.frontmatter.jired.content_hash);
 
     let outcome = engine.projector.write(&doc, Some(file))?;
     engine
@@ -4294,8 +4339,7 @@ fn rewrite_keeping(
 fn field_names(payload: &Value) -> String {
     payload
         .as_object()
-        .map(|o| o.keys().cloned().collect::<Vec<_>>().join(", "))
-        .unwrap_or_default()
+        .map_or_default(|o| o.keys().cloned().collect::<Vec<_>>().join(", "))
 }
 
 fn first_line(text: &str) -> String {
@@ -4329,7 +4373,10 @@ mod tests {
         let asked = doc("parent: PROJ-1\n");
         let server = doc("parent: PROJ-1\nepic: PROJ-1\n");
         let map = crate::api::normalize::FieldMap::default();
-        assert!(differences(&asked, &server, false, &[], &map, true).is_empty());
+        assert_eq!(
+            differences(&asked, &server, false, &[], &map, true),
+            [] as [(std::string::String, serde_json::Value, serde_json::Value); 0]
+        );
         assert_eq!(
             differences(&asked, &server, false, &[], &map, false).len(),
             1
@@ -4495,7 +4542,7 @@ mod tests {
             description: RichText::Empty,
             fields: crate::api::IssueFields {
                 parent: parent.map(str::to_string),
-                sprint: sprint.iter().map(|s| s.to_string()).collect(),
+                sprint: sprint.iter().map(ToString::to_string).collect(),
                 ..Default::default()
             },
             comments: vec![],
@@ -4692,7 +4739,7 @@ mod tests {
             release_date: None,
         };
         let known = [v("0.4.0", false), v("0.5.0", false), v("0.1.0", true)];
-        let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let names = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
 
         let err = unknown_versions(
             "TSK-487",

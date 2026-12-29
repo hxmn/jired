@@ -80,7 +80,7 @@ fn id_width<'a>(ids: impl Iterator<Item = &'a str>) -> usize {
 /// What an empty listing says: that nothing matched, or that there is
 /// nothing at all.
 fn none_found(out: Out, what: &str, text: Option<&str>, project: Option<&str>) {
-    let place = project.map(|p| format!(" in {p}")).unwrap_or_default();
+    let place = project.map_or_default(|p| format!(" in {p}"));
     out.say(match text {
         Some(t) => format!("no {what}{place} matches `{t}`"),
         None => format!("no {what}{place}"),
@@ -104,7 +104,7 @@ pub fn run_issue_types(g: &GlobalArgs, args: &IssueTypesArgs, out: Out) -> Resul
     let text = args.text.as_deref();
     let shown: Vec<&IssueType> = all
         .iter()
-        .filter(|t| !(args.subtask && !t.subtask) && !(args.standard && t.subtask))
+        .filter(|t| (t.subtask || !args.subtask) && !(t.subtask && args.standard))
         .filter(|t| matches(text, &[&t.name, &t.id]))
         .collect();
 

@@ -42,7 +42,7 @@ pub fn guarded<T>(f: impl FnOnce() -> T) -> std::result::Result<T, String> {
             let payload = info.payload();
             let message = payload
                 .downcast_ref::<&str>()
-                .map(|s| s.to_string())
+                .map(std::string::ToString::to_string)
                 .or_else(|| payload.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "a panic with no message".to_string());
             let message = match info.location() {

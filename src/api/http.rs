@@ -115,18 +115,18 @@ pub(crate) fn install_crypto_provider() {
 /// post-quantum key exchange; the one that does, aws-lc-rs, is the C and cmake
 /// build `Cargo.toml` keeps out. Connections still negotiate X25519 as before,
 /// so the deprecation is accepted here, in one place, rather than the toolchain.
-#[allow(deprecated)]
+#[expect(deprecated, reason = "the replacement needs a C toolchain, ADR-0029")]
 pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
 
 impl HttpClient {
-    pub fn new(conn: Connection) -> Result<Self> {
+    pub fn new(conn: &Connection) -> Result<Self> {
         install_crypto_provider();
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         // Per request: a default header goes to any host a payload names (ADR-0033).
-        let auth = auth_header(&conn)
+        let auth = auth_header(conn)
             .map_err(|e| JiredError::auth(format!("cannot build the authorization header: {e}")))?;
         let origin = reqwest::Url::parse(&conn.base_url)
             .map(|u| u.origin().ascii_serialization())
@@ -665,7 +665,7 @@ fn b64(s: &str) -> String {
             *chunk.get(1).unwrap_or(&0),
             *chunk.get(2).unwrap_or(&0),
         ];
-        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
         out.push(TABLE[(n >> 18) as usize & 63] as char);
         out.push(TABLE[(n >> 12) as usize & 63] as char);
         out.push(if chunk.len() > 1 {
@@ -756,7 +756,7 @@ fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
 }
 
 fn backoff(attempt: u32) -> Duration {
-    let base = 2f64.powi(attempt as i32).min(30.0);
+    let base = f64::from(1u32 << attempt.min(5)).min(30.0);
     // Jitter keeps clients that failed together from retrying together (ADR-0034).
     let jitter = rand::random::<f64>() * 0.5;
     Duration::from_secs_f64(base * (1.0 + jitter))

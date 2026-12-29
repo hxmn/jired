@@ -15,6 +15,7 @@ use crate::doc::frontmatter;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
 use clap::{Args, CommandFactory};
+use std::fmt::Write as _;
 use std::path::Path;
 
 /// The opening marker is located by this prefix, not by its full text: the
@@ -258,6 +259,10 @@ pub const READ_ONLY: &[ReadOnly] = &[
 ];
 
 #[derive(Args, Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of the command"
+)]
 pub struct InitAgentsArgs {
     /// Print what would be written instead of writing it
     #[arg(long)]
@@ -559,8 +564,7 @@ pub fn write_block(
             let e_end = e + end.len();
             let e_end = existing[e_end..]
                 .find('\n')
-                .map(|n| e_end + n + 1)
-                .unwrap_or(existing.len());
+                .map_or(existing.len(), |n| e_end + n + 1);
             format!("{}{}{}", &existing[..s], block, &existing[e_end..])
         }
         _ if existing.trim().is_empty() => block,
@@ -675,10 +679,8 @@ pub fn codex_rules() -> String {
             .map(|t| format!("\"{t}\""))
             .collect::<Vec<_>>()
             .join(", ");
-        s.push_str(&format!(
-            "\nprefix_rule(\n    pattern = [{pattern}],\n    decision = \"allow\",\n    justification = \"{}\",\n)\n",
-            r.why.replace('\\', "\\\\").replace('"', "\\\"")
-        ));
+        let _ = write!(s, "\nprefix_rule(\n    pattern = [{pattern}],\n    decision = \"allow\",\n    justification = \"{}\",\n)\n",
+            r.why.replace('\\', "\\\\").replace('"', "\\\""));
     }
     s
 }
@@ -805,15 +807,15 @@ pub(crate) fn render_root(members: &[crate::cli::cmd::holding::Member]) -> Strin
 
     s.push_str("## Workspaces\n\n| Directory | Project | Server |\n|---|---|---|\n");
     for m in members {
-        s.push_str(&format!(
-            "| `{}` | {} | {} |\n",
+        let _ = writeln!(
+            s,
+            "| `{}` | {} | {} |",
             m.name,
             m.project
                 .as_deref()
-                .map(|p| format!("`{p}`"))
-                .unwrap_or_else(|| "—".into()),
-            m.url.as_deref().unwrap_or("—"),
-        ));
+                .map_or_else(|| "—".into(), |p| format!("`{p}`")),
+            m.url.as_deref().unwrap_or("—")
+        );
     }
     s.push_str(
         "\n`jired init-agents` here regenerates this file; `jired init` of a new \
@@ -821,13 +823,14 @@ pub(crate) fn render_root(members: &[crate::cli::cmd::holding::Member]) -> Strin
          --all-workspaces` notices when it is out of date.\n\n",
     );
 
-    let example = members.first().map(|m| m.name.as_str()).unwrap_or("KEY");
+    let example = members.first().map_or("KEY", |m| m.name.as_str());
     s.push_str("## One workspace from here\n\n");
-    s.push_str(&format!(
+    let _ = write!(
+        s,
         "Name it with `--dir`, after the subcommand so the permission patterns \
          match: `jired status --dir {example}`, `jired push --dry-run --dir \
          {example}`. Every workspace command works this way, writes included.\n\n"
-    ));
+    );
 
     s.push_str("## A new project\n\n");
     s.push_str(
@@ -836,7 +839,8 @@ pub(crate) fn render_root(members: &[crate::cli::cmd::holding::Member]) -> Strin
     );
 
     s.push_str("## Without --dir\n\n");
-    s.push_str(&format!(
+    let _ = write!(
+        s,
         "These read the instance, change nothing, and run here as inside a \
          workspace when every workspace is on one server: {}. Writes — `role \
          create`, `group add`, `filter create` and the like — need a workspace: give \
@@ -846,10 +850,11 @@ pub(crate) fn render_root(members: &[crate::cli::cmd::holding::Member]) -> Strin
             .map(|argv| code(argv))
             .collect::<Vec<_>>()
             .join(", ")
-    ));
+    );
 
     s.push_str("## Every workspace at once\n\n");
-    s.push_str(&format!(
+    let _ = write!(
+        s,
         "With `--all-workspaces`, {} run in each workspace in turn, in directory \
          order. One that fails does not stop the rest; the exit code is \
          the highest any of them gave. With `--json` the result is one \
@@ -865,7 +870,7 @@ pub(crate) fn render_root(members: &[crate::cli::cmd::holding::Member]) -> Strin
             .map(|name| code(&[name]))
             .collect::<Vec<_>>()
             .join(", ")
-    ));
+    );
 
     s.push_str("## Rules that carry over\n\n");
     s.push_str(
@@ -876,14 +881,19 @@ pub(crate) fn render_root(members: &[crate::cli::cmd::holding::Member]) -> Strin
         "- Never read `.jired/state.db` and never call the Jira REST API by hand: \
          the commands above are the interface.\n",
     );
-    s.push_str(&format!(
+    let _ = writeln!(
+        s,
         "- Global flags go after the subcommand and after `--dry-run`: `jired doctor \
          --dry-run --all-workspaces` runs without asking, `jired --dir {example} \
-         status` does not.\n"
-    ));
+         status` does not."
+    );
     s
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the document reads top to bottom as it is written"
+)]
 pub fn render() -> String {
     let mut s = String::new();
     s.push_str("# Working with this jired workspace\n\n");
@@ -960,12 +970,13 @@ pub fn render() -> String {
          that has one of those names is written with a closing `##` \
          (`## Attachments ##`); keep it, or the text ends there.\n\n",
     );
-    s.push_str(&format!(
+    let _ = write!(
+        s,
         "Editable frontmatter fields: {}. A difference in one of these becomes an API \
          call on the next push. The one exception is `epic`, which jired cannot send \
          yet: a change to it is warned about rather than sent.\n\n",
         field_list(frontmatter::EDITABLE)
-    ));
+    );
     s.push_str(
         "`links:` is a list of single-entry maps, one link per line, spelled with the \
          instance's own directed wording: `- is blocked by: PROJ-1`, `- blocks: PROJ-2`. \
@@ -975,16 +986,18 @@ pub fn render() -> String {
          other end of every link it makes, so a chain — `A blocks B`, `B blocks C` — \
          goes out in one `jired push A B`.\n\n",
     );
-    s.push_str(&format!(
+    let _ = write!(
+        s,
         "Read-only fields: {}; `jired:` is the whole sync block. They only report \
          server state, so an edit is dropped with a warning on the next write.\n\n",
         field_list(frontmatter::READ_ONLY)
-    ));
-    s.push_str(&format!(
+    );
+    let _ = write!(
+        s,
         "Identity fields: {}. Changing one is an error, not a warning — it would write \
          one issue's content over another's.\n\n",
         field_list(frontmatter::IDENTITY)
-    ));
+    );
     s.push_str(
         "Any other key you add to the header is preserved verbatim and never sent. \
          Frontmatter `summary` wins over the `# ` heading if they disagree.\n\n",
@@ -1533,7 +1546,8 @@ pub fn render() -> String {
          after upgrading jired. It exits 1 when something needs a human.\n\n",
     );
     // Never spell the markers out here: the block would be cut at them (ADR-0060).
-    s.push_str(&format!(
+    let _ = write!(
+        s,
         "This section of `CLAUDE.md` and `AGENTS.md` is generated, between the \
          `BEGIN jired` and `END jired` HTML comments that bracket it; anything \
          written outside them survives a regeneration. The opening comment \
@@ -1545,7 +1559,7 @@ pub fn render() -> String {
          binary that generated it, not necessarily the one you are about to \
          run.\n\n",
         env!("CARGO_PKG_VERSION")
-    ));
+    );
 
     s.push_str("## Lossy regions\n\n");
     s.push_str(
@@ -1601,7 +1615,7 @@ pub fn render() -> String {
             "`* (x) task` — wiki markup has no task list",
         ),
     ] {
-        s.push_str(&format!("| {md} | {wiki} |\n"));
+        let _ = writeln!(s, "| {md} | {wiki} |");
     }
     s.push_str(
         "\nWrite text as you mean it; do not escape for Jira. Text that is literal in \
@@ -1667,7 +1681,7 @@ pub fn render() -> String {
 
     s.push_str("## Exit codes\n\n| Code | Meaning |\n|---|---|\n");
     for (code, _, meaning) in crate::error::ExitCode::ALL {
-        s.push_str(&format!("| {} | {meaning} |\n", code.as_i32()));
+        let _ = writeln!(s, "| {} | {meaning} |", code.as_i32());
     }
     s.push('\n');
 
@@ -1718,15 +1732,16 @@ pub fn render() -> String {
     traps(&mut s);
 
     s.push_str("## Commands you may run without asking\n\n");
-    s.push_str(&format!(
+    let _ = write!(
+        s,
         "`jired init-agents` grants these in `{CLAUDE_SETTINGS}` and `{CODEX_RULES}`. \
          Each one sends nothing to Jira and writes nothing into the working copy; \
          some refresh the read-only snapshot under `.jired/`, which no file you edit \
          depends on. Everything else asks first, which is the point.\n\n"
-    ));
+    );
     s.push_str("| Command | Why it is safe |\n|---|---|\n");
     for r in READ_ONLY {
-        s.push_str(&format!("| `{}` | {} |\n", r.argv.join(" "), r.why));
+        let _ = writeln!(s, "| `{}` | {} |", r.argv.join(" "), r.why);
     }
     s.push_str(
         "\nBoth permission systems match the start of the command line, so put the \
@@ -1736,24 +1751,22 @@ pub fn render() -> String {
 
     s.push_str("## Environment variables\n\n| Variable | Setting | Meaning |\n|---|---|---|\n");
     for def in keys::KEYS {
-        s.push_str(&format!(
-            "| `{}` | `{}` | {} |\n",
-            def.env, def.key, def.doc
-        ));
+        let _ = writeln!(s, "| `{}` | `{}` | {} |", def.env, def.key, def.doc);
     }
     for (env, doc) in keys::ENV_ONLY {
-        s.push_str(&format!("| `{env}` | — | {doc} |\n"));
+        let _ = writeln!(s, "| `{env}` | — | {doc} |");
     }
     s.push('\n');
 
     s.push_str("## Commands\n\n| Command | Purpose |\n|---|---|\n");
     let cmd = crate::cli::Cli::command();
     for sub in cmd.get_subcommands() {
-        s.push_str(&format!(
-            "| `jired {}` | {} |\n",
+        let _ = writeln!(
+            s,
+            "| `jired {}` | {} |",
             sub.get_name(),
-            sub.get_about().map(|a| a.to_string()).unwrap_or_default()
-        ));
+            sub.get_about().map_or_default(ToString::to_string)
+        );
     }
     s.push('\n');
     s.push_str("Run `jired <command> --help` for the full flag list.\n");

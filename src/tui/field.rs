@@ -40,30 +40,32 @@ impl Choice {
             }
             return;
         };
-        match self
+        if let Some(i) = self
             .options
             .iter()
             .position(|o| o.eq_ignore_ascii_case(value))
         {
-            Some(i) => self.index = Some(i),
-            None => {
-                self.options.push(value.to_string());
-                self.index = Some(self.options.len() - 1);
-            }
+            self.index = Some(i);
+        } else {
+            self.options.push(value.to_string());
+            self.index = Some(self.options.len() - 1);
         }
     }
 
     /// Step through the options, treating "empty" as one of them when allowed.
     pub fn step(&mut self, forward: bool) {
-        if self.options.is_empty() {
+        let Some(last) = self.options.len().checked_sub(1) else {
             return;
-        }
-        let len = self.options.len() as isize;
-        let first = if self.optional { -1 } else { 0 };
-        let current = self.index.map_or(-1, |i| i as isize);
-        let span = len - first;
-        let next = (current - first + if forward { 1 } else { -1 }).rem_euclid(span) + first;
-        self.index = (next >= 0).then_some(next as usize);
+        };
+        let around = |end| (!self.optional).then_some(end);
+        self.index = match self.index {
+            None if forward => Some(0),
+            None => Some(last),
+            Some(i) if forward && i < last => Some(i + 1),
+            Some(_) if forward => around(0),
+            Some(0) => around(last),
+            Some(i) => Some(i - 1),
+        };
     }
 
     pub fn options(&self) -> &[String] {
@@ -81,6 +83,10 @@ pub enum Value {
     Choice(Choice),
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent properties of a field"
+)]
 pub struct Field {
     pub label: &'static str,
     /// Shown dim in place of an empty value.

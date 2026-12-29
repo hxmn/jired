@@ -1,6 +1,6 @@
 //! `jired fetch-spec` — the server's own description of the API it serves.
 //!
-//! Atlassian publishes no OpenAPI document for Data Center, but every Jira
+//! Atlassian publishes no `OpenAPI` document for Data Center, but every Jira
 //! serves a WADL beside each REST module it mounts. Written to disk under a name
 //! that says which server and which version answered, because a description is
 //! only worth keeping if you can tell later what it describes.
@@ -58,6 +58,10 @@ pub struct SkippedSpec {
     pub reason: String,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn run(g: &GlobalArgs, args: &FetchSpecArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     let session = crate::store::session::SessionStore::open(&ctx.workspace)?;
@@ -92,7 +96,12 @@ pub fn run(g: &GlobalArgs, args: &FetchSpecArgs, out: Out) -> Result<ExitCode> {
     for module in &modules {
         match crate::api::block_on(client.api_spec(module)) {
             Ok(Some(spec)) if is_spec(&spec.media_type, &spec.bytes) => {
-                let name = spec_file_name(&account.base_url, account.deployment, &version, module);
+                let name = spec_file_name(
+                    &account.base_url,
+                    account.deployment,
+                    version.as_deref(),
+                    module,
+                );
                 let file = output_dir.join(&name);
                 std::fs::write(&file, &spec.bytes)
                     .map_err(|e| io_error("write the specification", &file, e))?;
@@ -125,11 +134,11 @@ pub fn run(g: &GlobalArgs, args: &FetchSpecArgs, out: Out) -> Result<ExitCode> {
                 reason: "this server does not serve one".to_string(),
             }),
             Err(e) => {
-                out.warn(format!("{}: {}", module.path, e.message));
+                out.warn(format!("{}: {}", module.path, e));
                 skipped.push(SkippedSpec {
                     module: module.name.clone(),
                     path: module.path.clone(),
-                    reason: e.message.clone(),
+                    reason: e.to_string(),
                 });
                 first_error.get_or_insert(e);
             }
@@ -176,11 +185,11 @@ pub fn run(g: &GlobalArgs, args: &FetchSpecArgs, out: Out) -> Result<ExitCode> {
 fn spec_file_name(
     base_url: &str,
     deployment: Deployment,
-    version: &Option<String>,
+    version: Option<&str>,
     module: &SpecModule,
 ) -> String {
     let host = slug(host_of(base_url));
-    let version = slug(version.as_deref().unwrap_or("unknown"));
+    let version = slug(version.unwrap_or("unknown"));
     format!(
         "{host}-{}-{version}-{}.{}",
         deployment.as_str(),
@@ -193,8 +202,7 @@ fn spec_file_name(
 fn host_of(base_url: &str) -> &str {
     let rest = base_url
         .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(base_url);
+        .map_or(base_url, |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
     let host = authority.rsplit('@').next().unwrap_or(authority);
     host.rsplit_once(':')
@@ -290,7 +298,7 @@ mod tests {
             spec_file_name(
                 "https://jira.corp.example/jira",
                 Deployment::DataCenter,
-                &Some("9.12.4".to_string()),
+                Some("9.12.4".to_string()).as_deref(),
                 &module("api-2"),
             ),
             "jira.corp.example-datacenter-9.12.4-api-2.wadl"
@@ -305,7 +313,7 @@ mod tests {
             spec_file_name(
                 "https://jira.corp.example",
                 Deployment::DataCenter,
-                &None,
+                None,
                 &module("api-2"),
             ),
             "jira.corp.example-datacenter-unknown-api-2.wadl"
@@ -313,7 +321,7 @@ mod tests {
         let name = spec_file_name(
             "https://jira.corp.example",
             Deployment::DataCenter,
-            &Some("10.3.0-SNAPSHOT/../..".to_string()),
+            Some("10.3.0-SNAPSHOT/../..".to_string()).as_deref(),
             &module("agile-1.0"),
         );
         assert_eq!(

@@ -32,7 +32,10 @@ use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
 use crate::rules::sprint::board_names;
-use crate::rules::sprint::*;
+use crate::rules::sprint::{
+    already, board_for, check_dates, check_one_running, check_order, checked_date, checked_name,
+    close_request, existing, is_id, needs_a_start, normalize, pick_board, set_current_sprint,
+};
 use crate::store::state::SprintRow;
 use crate::style::{self, CYAN};
 use crate::sync::Engine;
@@ -222,7 +225,7 @@ pub fn run(g: &GlobalArgs, cmd: &SprintCmd, out: Out) -> Result<ExitCode> {
             let moved = stage_moves(&mut ctx, &args.issues, Some(&target), out)?;
             finish(
                 &mut ctx,
-                moved,
+                &moved,
                 Some(target),
                 stage::Sending {
                     push: args.push,
@@ -238,7 +241,7 @@ pub fn run(g: &GlobalArgs, cmd: &SprintCmd, out: Out) -> Result<ExitCode> {
             let moved = stage_moves(&mut ctx, &args.issues, None, out)?;
             finish(
                 &mut ctx,
-                moved,
+                &moved,
                 None,
                 stage::Sending {
                     push: args.push,
@@ -301,23 +304,26 @@ pub(crate) fn resolve_sprint(ctx: &Context, wanted: &str) -> Result<SprintRow> {
         return Ok((*only).clone());
     }
     if candidates.len() > 1 {
-        let names: Vec<String> = candidates
+        let described: Vec<String> = candidates
             .iter()
-            .map(|s| match by_id.is_some_and(|i| i.id == s.id) {
-                true => format!("{} (id {})", s.name, s.id),
-                false => format!("{} (named {wanted}, id {})", s.name, s.id),
+            .map(|s| {
+                if by_id.is_some_and(|i| i.id == s.id) {
+                    format!("{} (id {})", s.name, s.id)
+                } else {
+                    format!("{} (named {wanted}, id {})", s.name, s.id)
+                }
             })
             .collect();
         return Err(JiredError::usage(format!(
             "`{wanted}` could be any of {} sprints",
-            names.len()
+            described.len()
         ))
         .with_detail("sprint", wanted.to_string())
         .with_detail("ambiguous", true)
-        .with_detail("known", serde_json::json!(names))
+        .with_detail("known", serde_json::json!(described))
         .with_hint(format!(
             "name the sprint in full, or write `id:{wanted}` for the id: {}",
-            names.join(", ")
+            described.join(", ")
         )));
     }
 
@@ -357,15 +363,14 @@ fn stage_moves(
 /// Report the staged moves, and send them when asked.
 fn finish(
     ctx: &mut Context,
-    moved: Vec<Staged>,
+    moved: &[Staged],
     target: Option<SprintRow>,
     sending: stage::Sending,
     out: Out,
 ) -> Result<ExitCode> {
     let where_to = target
         .as_ref()
-        .map(|t| t.name.clone())
-        .unwrap_or_else(|| "the backlog".to_string());
+        .map_or_else(|| "the backlog".to_string(), |t| t.name.clone());
     let outcome = stage::finish(
         ctx,
         moved,
@@ -431,7 +436,7 @@ fn start(g: &GlobalArgs, args: &StartArgs, out: Out) -> Result<ExitCode> {
         &ctx,
         client.as_ref(),
         &sprint,
-        SprintUpdate {
+        &SprintUpdate {
             goal: args.goal.clone(),
             start: given_start,
             end: given_end,
@@ -479,13 +484,17 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     check_order(start, end)?;
 
     let renamed = update.name.is_some();
-    let exit = send(&ctx, client.as_ref(), &sprint, update, args.dry_run, out);
+    let exit = send(&ctx, client.as_ref(), &sprint, &update, args.dry_run, out);
     if renamed && !args.dry_run && exit.is_ok() {
         out.hint("run `jired pull` to bring `sprint:` in the issue files up to the new name");
     }
     exit
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn close(g: &GlobalArgs, args: &CloseArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
@@ -679,21 +688,20 @@ fn report_incomplete(incomplete: &[Incomplete], carried_to: Option<&Sprint>, out
         return;
     }
     let keys: Vec<&str> = incomplete.iter().map(|i| i.key.as_str()).collect();
-    match carried_to {
-        Some(target) => out.say(format!(
+    if let Some(target) = carried_to {
+        out.say(format!(
             "{} issue(s) are not done and go to {}: {}",
             keys.len(),
             target.name,
             keys.join(", ")
-        )),
-        None => {
-            out.warn(format!(
-                "{} issue(s) are not done and stay in the closed sprint: {}",
-                keys.len(),
-                keys.join(", ")
-            ));
-            out.hint("--move-incomplete-to \"the next sprint\" carries them over instead");
-        }
+        ));
+    } else {
+        out.warn(format!(
+            "{} issue(s) are not done and stay in the closed sprint: {}",
+            keys.len(),
+            keys.join(", ")
+        ));
+        out.hint("--move-incomplete-to \"the next sprint\" carries them over instead");
     }
 }
 
@@ -750,7 +758,7 @@ fn send(
     ctx: &Context,
     client: &dyn JiraApi,
     sprint: &Sprint,
-    update: SprintUpdate,
+    update: &SprintUpdate,
     dry_run: bool,
     out: Out,
 ) -> Result<ExitCode> {
@@ -776,7 +784,7 @@ fn send(
         return Ok(ExitCode::Success);
     }
 
-    let updated = crate::api::block_on(client.update_sprint(&sprint.id, &update))?;
+    let updated = crate::api::block_on(client.update_sprint(&sprint.id, update))?;
     remember(ctx, &updated, out);
     out.say(sprint_row(&updated));
     if let (Some(start), Some(end)) = (&updated.start_date, &updated.end_date) {
@@ -805,6 +813,10 @@ fn brief(sprint: &Sprint) -> serde_json::Value {
     serde_json::json!({ "id": sprint.id, "name": sprint.name })
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     ctx.lock()?;
@@ -813,7 +825,8 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
 
     let boards = crate::api::block_on(client.boards(project.as_deref()))?;
 
-    let Some(wanted) = compose(&mut ctx, args, &boards, client.as_ref(), &project)? else {
+    let Some(wanted) = compose(&mut ctx, args, &boards, client.as_ref(), project.as_deref())?
+    else {
         return Err(JiredError::generic("cancelled — no sprint was created"));
     };
 
@@ -867,30 +880,7 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
         state: sprint.state.clone(),
     };
     let moved = stage_moves(&mut ctx, &args.issues, Some(&row), out)?;
-    let pushed = if !moved.is_empty() {
-        let keys: Vec<String> = moved
-            .iter()
-            .filter(|m| m.changed)
-            .map(|m| m.key.clone())
-            .collect();
-        if args.push && !keys.is_empty() {
-            let report = push_these(&mut ctx, &keys, false, args.notify.no_notify)?;
-            report_push(&report, out);
-            match report.results.iter().all(|r| r.ok) {
-                true => out.say(format!("moved {} issue(s) into it", keys.len())),
-                false => out.say(format!(
-                    "{} issue(s) are staged for it, but the push failed — \
-                     fix the cause and run `jired push`",
-                    keys.len()
-                )),
-            }
-            Some(report)
-        } else {
-            out.say(format!("staged {} issue(s) for it", keys.len()));
-            out.hint("run `jired push` to move them");
-            None
-        }
-    } else {
+    let pushed = if moved.is_empty() {
         out.hint(format!(
             "put issues in it with `jired sprint add KEY --sprint \"{}\"`",
             sprint.name
@@ -901,6 +891,30 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
             crate::project::naming::group_dir(&sprint.name, None)
         ));
         None
+    } else {
+        let keys: Vec<String> = moved
+            .iter()
+            .filter(|m| m.changed)
+            .map(|m| m.key.clone())
+            .collect();
+        if args.push && !keys.is_empty() {
+            let report = push_these(&mut ctx, &keys, false, args.notify.no_notify)?;
+            report_push(&report, out);
+            if report.results.iter().all(|r| r.ok) {
+                out.say(format!("moved {} issue(s) into it", keys.len()));
+            } else {
+                out.say(format!(
+                    "{} issue(s) are staged for it, but the push failed — \
+                 fix the cause and run `jired push`",
+                    keys.len()
+                ));
+            }
+            Some(report)
+        } else {
+            out.say(format!("staged {} issue(s) for it", keys.len()));
+            out.hint("run `jired push` to move them");
+            None
+        }
     };
 
     let exit = match &pushed {
@@ -929,7 +943,7 @@ fn compose(
     args: &CreateArgs,
     boards: &[Board],
     client: &dyn JiraApi,
-    project: &Option<String>,
+    project: Option<&str>,
 ) -> Result<Option<NewSprint>> {
     let interactive = ctx.resolver.interactive();
     if args.interactive && !interactive {
@@ -965,7 +979,7 @@ fn compose(
                 })
                 .collect();
             let mut screen = SprintScreen::new(
-                project.as_deref().unwrap_or_default(),
+                project.unwrap_or_default(),
                 &known,
                 &existing(client, boards),
                 chrono::Utc::now(),
@@ -981,7 +995,7 @@ fn compose(
         return Err(
             JiredError::missing_value(match (args.name.is_some(), boards) {
                 (true, many) => format!("a board is required — one of: {}", board_names(many)),
-                (false, [_]) | (false, []) => "a name is required".to_string(),
+                (false, [_] | []) => "a name is required".to_string(),
                 (false, _) => "a name and a board are required".to_string(),
             })
             .with_hint(
@@ -1011,16 +1025,15 @@ fn ask(ui: &Ui, boards: &[Board], seed: Seed) -> Result<NewSprint> {
         None => ui.ask("Name", Some("what the team will call it"), None)?,
     };
 
-    let board = match seed.board {
-        Some(board) => board,
-        None => {
-            let options: Vec<String> = boards.iter().map(|b| b.name.clone()).collect();
-            if options.is_empty() {
-                ui.ask("Board", Some("the id of the board it belongs to"), None)?
-            } else {
-                let chosen = ui.choose("Board", &options, 0)?;
-                options[chosen].clone()
-            }
+    let board = if let Some(board) = seed.board {
+        board
+    } else {
+        let options: Vec<String> = boards.iter().map(|b| b.name.clone()).collect();
+        if options.is_empty() {
+            ui.ask("Board", Some("the id of the board it belongs to"), None)?
+        } else {
+            let chosen = ui.choose("Board", &options, 0)?;
+            options[chosen].clone()
         }
     };
 
@@ -1073,7 +1086,7 @@ mod tests {
         assert_eq!(sprints, ["Sprint 42", "Sprint 43", "Sprint 41"]);
 
         assert!(set_current_sprint(&mut sprints, None));
-        assert!(sprints.is_empty());
+        assert_eq!(sprints, [] as [std::string::String; 0]);
         assert!(!set_current_sprint(&mut sprints, None));
     }
 

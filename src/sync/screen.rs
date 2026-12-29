@@ -157,11 +157,13 @@ mod tests {
     /// has to be safe when handed the empty one it can see.
     #[test]
     fn a_screen_nobody_described_refuses_nothing() {
-        assert!(refused_by_screen(
-            &screen(&["summary", "priority"]),
-            ["summary", "priority"].into_iter(),
-            &names(),
-        )
-        .is_empty());
+        assert_eq!(
+            refused_by_screen(
+                &screen(&["summary", "priority"]),
+                ["summary", "priority"].into_iter(),
+                &names(),
+            ),
+            [] as [(std::string::String, std::string::String); 0]
+        );
     }
 }

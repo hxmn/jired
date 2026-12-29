@@ -45,8 +45,7 @@ pub(crate) fn find(client: &dyn JiraApi, wanted: &str) -> Result<Filter> {
                     let by = f
                         .owner
                         .as_ref()
-                        .map(|o| format!(", owned by {}", o.display_name))
-                        .unwrap_or_default();
+                        .map_or_default(|o| format!(", owned by {}", o.display_name));
                     format!("id:{} ({}{by})", f.id, f.name)
                 })
                 .collect();
@@ -104,12 +103,13 @@ pub(crate) fn check_jql(client: &dyn Issues, jql: &str) -> Result<usize> {
     match crate::api::block_on(client.count(jql)) {
         Ok(total) => Ok(total),
         // A 400 from search is the user's JQL, so it is a usage error (SPEC-0017).
-        Err(e) if status(&e) == Some(400) => Err(JiredError::usage(format!(
-            "Jira refused the JQL — {}",
-            e.message
-        ))
-        .with_detail("jql", jql.to_string())
-        .with_hint("nothing was saved; `jired search --count '…'` tries a query on its own")),
+        Err(e) if status(&e) == Some(400) => {
+            Err(JiredError::usage(format!("Jira refused the JQL — {e}"))
+                .with_detail("jql", jql.to_string())
+                .with_hint(
+                    "nothing was saved; `jired search --count '…'` tries a query on its own",
+                ))
+        }
         Err(e) => Err(e),
     }
 }

@@ -31,7 +31,7 @@ const MAX_STEPS: usize = 4;
 /// Data Center has no REST call for this. `PUT /issue` accepts a sub-task's
 /// `parent`, answers 204 and leaves the parent where it was
 /// ([JRASERVER-68763], open since 2018), and the only other route Atlassian
-/// offers is a ScriptRunner endpoint — an app, not something jired can assume.
+/// offers is a `ScriptRunner` endpoint — an app, not something jired can assume.
 /// So this posts the same forms a browser would: fetch the step, send back
 /// every field it declared with `parentIssue` filled in, and follow Jira's
 /// redirect to the next one.
@@ -65,7 +65,7 @@ pub async fn move_subtask_parent(
         };
         // Jira answers a refused step with the same form again (SPEC-0005).
         if posted.contains(&form.action) {
-            return Err(refused(key, parent, complaint(&page.html)));
+            return Err(refused(key, parent, complaint(&page.html).as_deref()));
         }
         let fields = form.submission(answer.take().map(|p| (PARENT_FIELD, p)));
         posted.push(form.action.clone());
@@ -123,8 +123,8 @@ fn not_the_wizard(key: &str, landed: &str) -> JiredError {
     )
 }
 
-fn refused(key: &str, parent: &str, why: Option<String>) -> JiredError {
-    let message = match &why {
+fn refused(key: &str, parent: &str, why: Option<&str>) -> JiredError {
+    let message = match why {
         Some(why) => format!("{key}: Jira would not move it under {parent}: {why}"),
         None => format!("{key}: Jira would not move it under {parent}"),
     };
@@ -143,7 +143,7 @@ mod tests {
 
     /// A page shaped like the one Jira serves: a header form jired must not
     /// touch, then the wizard step.
-    const STEP_ONE: &str = r##"
+    const STEP_ONE: &str = r#"
         <html><body>
         <form action="/secure/QuickSearch.jspa" method="get">
           <input type="text" name="searchString" value="">
@@ -157,7 +157,7 @@ mod tests {
           <input type="submit" name="Next" id="next_submit" value="Next &gt;&gt;">
           <input type="submit" name="cancel" value="Cancel">
         </form>
-        </body></html>"##;
+        </body></html>"#;
 
     /// The reported failure: a PAT reaches Jira, Jira bounces the web action to
     /// its session-timeout page, and serves that as HTTP 200. What names the

@@ -19,6 +19,7 @@ use crate::store::state::StateStore;
 use crate::style::{self, BOLD, DIM, GREEN, RED, YELLOW};
 use clap::Args;
 use serde::Serialize;
+use std::fmt::Write as _;
 
 #[derive(Args, Debug, Clone, Default)]
 pub struct DoctorArgs {
@@ -177,7 +178,7 @@ pub fn run(g: &GlobalArgs, args: &DoctorArgs, out: Out) -> Result<ExitCode> {
     };
 
     render(&checks, out);
-    finish(checks, args.dry_run && !apply, out)
+    Ok(finish(checks, args.dry_run && !apply, out))
 }
 
 /// How old a fetch may get before `--all-workspaces` flags it. A constant
@@ -287,10 +288,12 @@ fn survey(g: &GlobalArgs, m: &crate::cli::cmd::holding::Member, out: Out) -> Sur
     };
     if let Ok(Some(account)) = SessionStore::open(&ctx.workspace).and_then(|s| s.account()) {
         found.base_url = Some(account.base_url.trim_end_matches('/').to_string());
-        found.identity = account.identity.clone();
+        found.identity.clone_from(&account.identity);
         found.secret = Some(account.secret_location());
     }
-    if let Ok(report) = crate::sync::status::run(&mut ctx, &Default::default()) {
+    if let Ok(report) =
+        crate::sync::status::run(&mut ctx, &crate::sync::status::StatusOptions::default())
+    {
         found.clean = Some(report.is_clean());
         found.fetch_age = report.workspace.last_fetch_age_seconds;
     }
@@ -534,7 +537,7 @@ fn across_coverage(
         .and_then(|s| crate::api::block_on(s.client.projects()));
     let projects = match projects {
         Ok(projects) => projects,
-        Err(e) => return ok(NAME, format!("cannot ask the server: {}", e.message)),
+        Err(e) => return ok(NAME, format!("cannot ask the server: {e}")),
     };
     let have: std::collections::BTreeSet<&str> = members
         .iter()
@@ -606,7 +609,7 @@ fn render(checks: &[Check], out: Out) {
     }
 }
 
-fn finish(checks: Vec<Check>, dry_run: bool, out: Out) -> Result<ExitCode> {
+fn finish(checks: Vec<Check>, dry_run: bool, out: Out) -> ExitCode {
     let fixed = checks.iter().filter(|c| c.status == Status::Fixed).count();
     let pending = checks
         .iter()
@@ -638,11 +641,11 @@ fn finish(checks: Vec<Check>, dry_run: bool, out: Out) -> Result<ExitCode> {
     };
     out.emit("doctor", &report);
 
-    Ok(if problems == 0 {
+    if problems == 0 {
         ExitCode::Success
     } else {
         ExitCode::Generic
-    })
+    }
 }
 
 fn ok(name: &'static str, detail: impl Into<String>) -> Check {
@@ -823,10 +826,7 @@ fn check_credentials(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     if let Err(e) = account.token() {
         return Ok(problem(
             "credentials",
-            format!(
-                "the stored token cannot be read ({}) — run `jired init --force`",
-                e.message
-            ),
+            format!("the stored token cannot be read ({e}) — run `jired init --force`"),
         ));
     }
 
@@ -859,11 +859,7 @@ fn check_credentials(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         Ok(()) => Ok(repaired("credentials", false, detail)),
         Err(e) => Ok(problem(
             "credentials",
-            format!(
-                "cannot move the credential to {}: {}",
-                wanted.describe(),
-                e.message
-            ),
+            format!("cannot move the credential to {}: {}", wanted.describe(), e),
         )),
     }
 }
@@ -881,11 +877,11 @@ fn check_administration(ctx: &mut Context) -> Result<Check> {
     };
     let client = match ctx.client_for(&account) {
         Ok(client) => client,
-        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {}", e.message))),
+        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {e}"))),
     };
     let perms = match crate::api::block_on(client.my_global_permissions()) {
         Ok(perms) => perms,
-        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {}", e.message))),
+        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {e}"))),
     };
     let admin = perms.administers() != "none";
     let mut said = vec![match perms.administers() {
@@ -911,13 +907,13 @@ fn check_administration(ctx: &mut Context) -> Result<Check> {
                         Some(AdminPage::WebSudo) => said
                             .push("the admin screens ask for secure administrator access".into()),
                         Some(AdminPage::Bounced) => {
-                            said.push("the admin screens send it to sign in".into())
+                            said.push("the admin screens send it to sign in".into());
                         }
                         None => {}
                     }
                 }
                 Ok(None) => {}
-                Err(e) => said.push(format!("cannot open a web page: {}", e.message)),
+                Err(e) => said.push(format!("cannot open a web page: {e}")),
             }
         } else if pat {
             said.push(
@@ -957,7 +953,7 @@ fn check_filenames(
         let doc = match projector.read(&file.relative) {
             Ok(doc) => doc,
             Err(e) => {
-                blocked.push(format!("{}: {}", file.relative, e.message));
+                blocked.push(format!("{}: {}", file.relative, e));
                 continue;
             }
         };
@@ -1039,6 +1035,10 @@ fn check_filenames(
 ///
 /// `## Worklogs` is newer still, and a file written before it simply lacks the
 /// heading; the entries come back from the last snapshot with the checklist.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn check_sections(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     use crate::doc::{
         ChecklistEntry, ChildItem, SECTION_CHECKLIST, SECTION_CHILDREN, SECTION_WORKLOGS,
@@ -1067,7 +1067,7 @@ fn check_sections(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         let mut doc = match projector.read(&file.relative) {
             Ok(doc) => doc,
             Err(e) => {
-                blocked.push(format!("{}: {}", file.relative, e.message));
+                blocked.push(format!("{}: {}", file.relative, e));
                 continue;
             }
         };
@@ -1093,7 +1093,7 @@ fn check_sections(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         };
         let snapshot = base_snapshot(&state, field_map.as_ref(), engine.as_ref(), key);
         if let Some(issue) = &snapshot {
-            doc.checklist = issue.fields.checklist.clone();
+            doc.checklist.clone_from(&issue.fields.checklist);
             // A file that has the heading may hold worklogs not pushed yet (ADR-0058).
             if !has(SECTION_WORKLOGS) {
                 doc.worklogs = crate::sync::render::worklog_entries(issue);
@@ -1197,7 +1197,7 @@ fn check_custom_fields(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
             match base_custom(&state, &render_ctx, engine.markup(), &field_map, key) {
                 Ok(custom) => custom,
                 Err(e) => {
-                    blocked.push(format!("{}: {}", file.relative, e.message));
+                    blocked.push(format!("{}: {}", file.relative, e));
                     continue;
                 }
             }
@@ -1303,7 +1303,7 @@ fn base_custom(
     key: &str,
 ) -> Result<std::collections::BTreeMap<String, serde_json::Value>> {
     let Some(base) = state.issue(key)?.and_then(|row| row.base) else {
-        return Ok(Default::default());
+        return Ok(std::collections::BTreeMap::new());
     };
     let issue = crate::api::normalize::issue_from_json(&base.raw, markup, field_map)?;
     Ok(crate::sync::render::render_issue(&issue, render_ctx)?
@@ -1383,7 +1383,7 @@ fn check_attachments(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
 
     let mode = match Mode::from_resolver(&mut ctx.resolver) {
         Ok(mode) => mode,
-        Err(e) => return Ok(problem("attachments", e.message.clone())),
+        Err(e) => return Ok(problem("attachments", e.to_string())),
     };
     let state = StateStore::open(&ctx.workspace)?;
     let projector = crate::project::Projector::new(ctx.workspace.root());
@@ -1421,7 +1421,7 @@ fn check_attachments(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
                         });
                     } else if live.iter().any(|a| a.filename == name) {
                         held += 1;
-                        held_bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+                        held_bytes += entry.metadata().map_or(0, |m| m.len());
                     }
                 }
                 if removed {
@@ -1551,7 +1551,7 @@ fn check_agents(ctx: &Context, args: &DoctorArgs) -> Result<Check> {
     }
     let mut detail = format!("refreshing {}", stale.join(", "));
     if !stamps.is_empty() {
-        detail.push_str(&format!("; {}", stamps.join(", ")));
+        let _ = write!(detail, "; {}", stamps.join(", "));
     }
     Ok(repaired("agents", args.dry_run, detail))
 }
@@ -1567,7 +1567,7 @@ fn check_groups(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     }
     let engine = match crate::sync::Engine::open(ctx) {
         Ok(engine) => engine,
-        Err(e) => return Ok(problem("groups", e.message.clone())),
+        Err(e) => return Ok(problem("groups", e.to_string())),
     };
     let options = crate::sync::group::GroupOptions::from_context(ctx)?;
     let report = crate::sync::group::regroup(&engine, engine.projector.root(), &options)?;

@@ -10,7 +10,7 @@
 //! them: the full-screen form, line prompts, and exit 7 naming what is missing.
 
 use crate::cli::cmd::edit::{edit_issue, push_one, report_push};
-use crate::cli::cmd::prompt::Ui;
+use crate::cli::cmd::prompt::{question_line, Ui};
 use crate::cli::context::Context;
 use crate::cli::GlobalArgs;
 use crate::doc::{WorklogEntry, WorklogId};
@@ -75,12 +75,13 @@ pub fn run(g: &GlobalArgs, args: &LogworkArgs, out: Out) -> Result<ExitCode> {
     let started = booking.started.clone();
     let key = crate::project::naming::key_from_input(&booking.issue)?;
 
-    let before = match args.dry_run {
-        true => Some(crate::cli::cmd::edit::Snapshot::take(
+    let before = if args.dry_run {
+        Some(crate::cli::cmd::edit::Snapshot::take(
             &mut ctx,
             std::slice::from_ref(&key),
-        )?),
-        false => None,
+        )?)
+    } else {
+        None
     };
     let file = edit_issue(&mut ctx, &key, |doc| {
         doc.worklogs.push(WorklogEntry {
@@ -108,7 +109,7 @@ pub fn run(g: &GlobalArgs, args: &LogworkArgs, out: Out) -> Result<ExitCode> {
     match &pushed {
         Some(report) if report.dry_run => {}
         Some(report) if report.results.iter().all(|r| r.ok) => {
-            out.say(format!("logged {time} against {key}"))
+            out.say(format!("logged {time} against {key}"));
         }
         Some(_) => out.say(format!(
             "{time} is staged in {file}, but the push failed — \
@@ -271,7 +272,7 @@ fn ask(ui: &Ui, seed: Seed) -> Result<Booking> {
             if crate::doc::parse_duration(&answer).is_some() {
                 break answer;
             }
-            ui.question_line(format!("`{answer}` is not a length of time"));
+            question_line(format!("`{answer}` is not a length of time"));
         },
     };
 

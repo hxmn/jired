@@ -76,6 +76,7 @@ fn a_missing_path_argument_is_a_programming_error() {
 /// A route nothing lists is a route the contract never checks, which is the
 /// one way this table could quietly stop describing what jired sends.
 #[test]
+#[expect(clippy::too_many_lines, reason = "one scenario, told in order")]
 fn every_route_is_in_the_table() {
     let listed: Vec<&str> = ALL.iter().map(|r| r.id).collect();
     for id in [
@@ -256,9 +257,10 @@ fn walk(node: roxmltree::Node, prefix: &str, out: &mut BTreeMap<(String, String)
     for resource in node.children().filter(|c| c.has_tag_name("resource")) {
         // Some resource paths start with a slash and some do not (SPEC-0017).
         let segment = resource.attribute("path").unwrap_or("").trim_matches('/');
-        let path = match prefix.is_empty() {
-            true => segment.to_string(),
-            false => format!("{prefix}/{segment}"),
+        let path = if prefix.is_empty() {
+            segment.to_string()
+        } else {
+            format!("{prefix}/{segment}")
         };
 
         for method in resource.children().filter(|c| c.has_tag_name("method")) {
@@ -309,9 +311,10 @@ fn every_route_jired_uses_is_declared_by_the_server_with_the_same_method() {
             .filter(|(_, p)| p == route.path)
             .map(|(m, _)| m.as_str())
             .collect();
-        let near = match others.is_empty() {
-            true => "and no method at that path at all".to_string(),
-            false => format!("but the server declares {others:?} there"),
+        let near = if others.is_empty() {
+            "and no method at that path at all".to_string()
+        } else {
+            format!("but the server declares {others:?} there")
         };
         panic!(
             "{}: Jira {RECORDED} does not declare {} {}, {near}",

@@ -261,6 +261,10 @@ struct Wanted {
     attachment: crate::api::RemoteAttachment,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn pull(g: &GlobalArgs, args: &AttachmentsPullArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     let mode = attachments::Mode::from_resolver(&mut ctx.resolver)?;
@@ -442,6 +446,10 @@ struct Freed {
     attachment: crate::api::RemoteAttachment,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn prune(g: &GlobalArgs, args: &AttachmentsPruneArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     if args.issues.is_empty() && !args.all {
@@ -493,7 +501,7 @@ fn prune(g: &GlobalArgs, args: &AttachmentsPruneArgs, out: Out) -> Result<ExitCo
             let mut keep = |reason: &str| {
                 kept.push(serde_json::json!({
                     "key": row.key, "filename": name, "reason": reason
-                }))
+                }));
             };
             if staged.contains(&path) {
                 keep("staged");

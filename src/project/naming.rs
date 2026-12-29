@@ -158,13 +158,19 @@ pub fn file_stem(key: &str, summary: &str) -> String {
     let prefix = format!("{key}. ");
     let room = MAX_STEM.saturating_sub(prefix.chars().count());
     let stem = if clean.is_empty() {
-        key.to_string()
+        key.clone()
     } else {
         let short = truncate(&clean, room);
         let bytes = MAX_STEM_BYTES.saturating_sub(prefix.len());
         format!("{prefix}{}", truncate_bytes(&short, bytes))
     };
     guard_reserved(&stem)
+}
+
+/// Whether a file name ends the way every issue file does. Case counts: jired
+/// writes `.md` and nothing else.
+pub fn is_markdown(name: &str) -> bool {
+    name.strip_suffix(".md").is_some()
 }
 
 pub fn file_name(key: &str, summary: &str) -> String {
@@ -227,7 +233,7 @@ pub fn key_from_input(input: &str) -> crate::error::Result<String> {
 /// The keys an argument holds when it is nothing but keys, two or more of them.
 fn crammed_keys(input: &str) -> Option<Vec<String>> {
     let input = input.trim().trim_matches('"');
-    if input.contains(['/', '\\']) || input.ends_with(".md") {
+    if input.contains(['/', '\\']) || is_markdown(input) {
         return None;
     }
     let tokens: Vec<&str> = input

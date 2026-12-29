@@ -260,16 +260,7 @@ impl Picker {
     }
 
     fn move_by(&mut self, delta: isize) {
-        if self.matches.is_empty() {
-            return;
-        }
-        let last = self.matches.len() as isize - 1;
-        let next = self.selected as isize + delta;
-        self.selected = if delta.abs() == 1 {
-            next.rem_euclid(last + 1) as usize
-        } else {
-            next.clamp(0, last) as usize
-        };
+        self.selected = crate::tui::moved(self.selected, delta, self.matches.len());
     }
 
     fn refilter(&mut self) {
@@ -352,7 +343,7 @@ fn score(haystack: &str, needle: &str) -> Option<i32> {
     if wanted.peek().is_some() {
         return None;
     }
-    Some(total - (hay.len() as i32 / 8))
+    Some(total - i32::try_from(hay.len() / 8).unwrap_or(i32::MAX))
 }
 
 #[cfg(test)]

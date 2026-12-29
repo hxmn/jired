@@ -72,7 +72,10 @@ fn block_to_ast(node: &Value, store: &mut RawStore) -> Block {
             Block::BulletList(list_items_to_ast(node, store))
         }
         "orderedList" if all_children_are(node, "listItem") => Block::OrderedList {
-            start: attr(node, "order").and_then(Value::as_u64).unwrap_or(1) as u32,
+            start: attr(node, "order")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .unwrap_or(1),
             items: list_items_to_ast(node, store),
         },
         "taskList" if all_children_are(node, "taskItem") => {
@@ -144,8 +147,7 @@ fn text_to_ast(node: &Value, store: &mut RawStore) -> Inline {
     for mark in node
         .get("marks")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
+        .map_or(&[][..], Vec::as_slice)
     {
         match node_type(mark) {
             "strong" => marks.strong = true,
@@ -416,6 +418,7 @@ fn resolve(reference: &RawRef, store: &RawStore) -> Option<Value> {
 /// Without that, `[strong, em]` and `[em, strong]` would round-trip to
 /// different documents and every pull would show a spurious diff.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "one per ADF mark")]
 struct MarkSet {
     strong: bool,
     em: bool,
@@ -498,7 +501,7 @@ impl MarkSet {
 }
 
 fn container(ty: &str, content: Vec<Value>) -> Value {
-    json!({ "type": ty, "content": content })
+    json!({ "type": ty, "content": Value::Array(content) })
 }
 
 fn node_type(node: &Value) -> &str {
@@ -516,8 +519,7 @@ fn attr_str<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
 fn children(node: &Value) -> &[Value] {
     node.get("content")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
+        .map_or(&[][..], Vec::as_slice)
 }
 
 /// Recursively concatenate every `text` field, for approximations and code blocks.
@@ -636,6 +638,7 @@ mod tests {
 
     /// Every bidirectionally supported node, already in the converter's
     /// canonical shape, so equality pins the serializer as well as the parser.
+    #[expect(clippy::too_many_lines, reason = "one literal document")]
     fn canonical_document() -> Value {
         json!({
             "type": "doc",
@@ -838,7 +841,7 @@ mod tests {
         let mut store = RawStore::new();
         let doc = to_ast(&canonical_document(), &mut store);
         assert!(store.is_empty(), "{:?}", store.blocks());
-        assert!(doc.raw_ids().is_empty());
+        assert_eq!(doc.raw_ids(), [] as [std::string::String; 0]);
         assert_eq!(doc.blocks.len(), 9);
         assert!(matches!(doc.blocks[0], Block::Heading { level: 2, .. }));
         assert!(matches!(doc.blocks[3], Block::OrderedList { start: 3, .. }));

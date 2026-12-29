@@ -10,7 +10,6 @@ use crate::config::{file::ConfigFile, Resolver};
 use crate::error::Result;
 use crate::json::Out;
 use crate::workspace::{Workspace, WorkspaceLock};
-use std::path::PathBuf;
 
 pub struct Context {
     pub workspace: Workspace,
@@ -56,7 +55,7 @@ impl Context {
             insecure: account.tls_insecure
                 || self.resolver.resolve_bool("tls.insecure")?.unwrap_or(false),
         };
-        crate::api::open_client(crate::api::Connection {
+        crate::api::open_client(&crate::api::Connection {
             base_url: account.base_url.clone(),
             deployment: account.deployment,
             auth_kind: account.auth_kind,
@@ -68,16 +67,5 @@ impl Context {
 
     pub fn local_config(&self) -> Result<ConfigFile> {
         ConfigFile::load(&self.workspace.config_path())
-    }
-
-    pub fn global_config_file(&self) -> Result<ConfigFile> {
-        match crate::config::global_config_path() {
-            Some(p) => ConfigFile::load(&p),
-            None => Ok(ConfigFile::empty()),
-        }
-    }
-
-    pub fn global_config_path(&self) -> Option<PathBuf> {
-        crate::config::global_config_path()
     }
 }

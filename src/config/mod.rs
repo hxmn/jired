@@ -115,31 +115,30 @@ impl Resolver {
     /// The error names both the config key and its env var so a non-interactive
     /// caller can fix the invocation without reading the docs.
     pub fn require(&mut self, key: &str) -> Result<String> {
-        match self.get(key)? {
-            Some((v, _)) => Ok(v),
-            None => {
-                let def = keys::lookup(key);
-                let env = def.map(|d| d.env).unwrap_or("");
-                let flag = def.and_then(|d| d.flag);
-                let mut err = JiredError::missing_value(format!(
-                    "missing required value `{key}`{}",
-                    if self.interactive {
-                        ""
-                    } else {
-                        " and interactive input is disabled"
-                    }
-                ))
-                .with_detail("key", key)
-                .with_detail("env", env);
-                if let Some(flag) = flag {
-                    err = err
-                        .with_detail("flag", format!("--{flag}"))
-                        .with_hint(format!("pass --{flag}, or set {env}"));
+        if let Some((v, _)) = self.get(key)? {
+            Ok(v)
+        } else {
+            let def = keys::lookup(key);
+            let env = def.map_or("", |d| d.env);
+            let flag = def.and_then(|d| d.flag);
+            let mut err = JiredError::missing_value(format!(
+                "missing required value `{key}`{}",
+                if self.interactive {
+                    ""
                 } else {
-                    err = err.with_hint(format!("set {env}, or `jired config set {key} <value>`"));
+                    " and interactive input is disabled"
                 }
-                Err(err)
+            ))
+            .with_detail("key", key)
+            .with_detail("env", env);
+            if let Some(flag) = flag {
+                err = err
+                    .with_detail("flag", format!("--{flag}"))
+                    .with_hint(format!("pass --{flag}, or set {env}"));
+            } else {
+                err = err.with_hint(format!("set {env}, or `jired config set {key} <value>`"));
             }
+            Err(err)
         }
     }
 
@@ -172,8 +171,7 @@ impl Resolver {
         Ok(self
             .resolve_value(key)?
             .as_deref()
-            .map(split_list)
-            .unwrap_or_default())
+            .map_or_default(split_list))
     }
 
     pub fn resolve_u64(&mut self, key: &str) -> Result<Option<u64>> {
@@ -199,7 +197,7 @@ impl Resolver {
                 out.push((
                     def.key,
                     present.as_ref().map(|_| "<set>".to_string()),
-                    present.map(|(_, s)| s).unwrap_or(Source::Default),
+                    present.map_or(Source::Default, |(_, s)| s),
                 ));
                 continue;
             }
@@ -329,6 +327,14 @@ fn builtin_defaults(mut user: HashMap<String, String>) -> HashMap<String, String
     user
 }
 
+/// The user's own config file, empty when there is none.
+pub fn global_config_file() -> Result<ConfigFile> {
+    match global_config_path() {
+        Some(p) => ConfigFile::load(&p),
+        None => Ok(ConfigFile::empty()),
+    }
+}
+
 /// Path of the global config file, honouring `XDG_CONFIG_HOME`.
 pub fn global_config_path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("jired").join("config.toml"))
@@ -378,7 +384,10 @@ mod tests {
         );
 
         let mut r = Resolver::builder().build();
-        assert!(r.resolve_list("ignored_custom_fields").unwrap().is_empty());
+        assert_eq!(
+            r.resolve_list("ignored_custom_fields").unwrap(),
+            [] as [std::string::String; 0]
+        );
     }
 
     /// Each rung of the chain must win over every rung below it.

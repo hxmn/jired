@@ -16,6 +16,7 @@ use crate::json::Out;
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 /// What an issue with nothing in a field is counted under. Spelled out rather
 /// than left blank: a blank row in a chart is a row nobody can name.
@@ -175,7 +176,7 @@ impl IssuesReport {
         let mut totals: BTreeMap<String, usize> = BTreeMap::new();
         let mut columns: BTreeSet<String> = BTreeSet::new();
         for issue in issues {
-            let across = second.map(|d| issue.values(d)).unwrap_or_default();
+            let across = second.map_or_default(|d| issue.values(d));
             for value in issue.values(first) {
                 let (counts, total) = rows.entry(value).or_default();
                 *total += 1;
@@ -217,9 +218,10 @@ impl IssuesReport {
     fn table(&self) -> (Vec<String>, Vec<Vec<String>>) {
         let mut head = vec![self.by.first().copied().unwrap_or_default().to_string()];
         head.extend(self.columns.iter().cloned());
-        head.push(match self.columns.is_empty() {
-            true => "issues".to_string(),
-            false => "total".to_string(),
+        head.push(if self.columns.is_empty() {
+            "issues".to_string()
+        } else {
+            "total".to_string()
         });
         let mut body: Vec<Vec<String>> = self
             .rows
@@ -257,22 +259,23 @@ impl IssuesReport {
         let align: Vec<&str> = (0..head.len())
             .map(|i| if i == 0 { "---" } else { "---:" })
             .collect();
-        out.push_str(&format!("| {} |\n", align.join(" | ")));
+        let _ = writeln!(out, "| {} |", align.join(" | "));
         for line in body {
-            out.push_str(&format!(
-                "| {} |\n",
+            let _ = writeln!(
+                out,
+                "| {} |",
                 line.iter().map(|c| cell(c)).collect::<Vec<_>>().join(" | ")
-            ));
+            );
         }
         out
     }
 
     pub fn render(&self, out: Out, markdown: bool) {
+        use crate::style::{self, BOLD, DIM};
         if markdown {
             out.say(self.markdown().trim_end());
             return;
         }
-        use crate::style::{self, BOLD, DIM};
         let (head, body) = self.table();
         let widths: Vec<usize> = (0..head.len())
             .map(|i| {
@@ -297,9 +300,10 @@ impl IssuesReport {
         out.say(style::out(DIM, line(&head)));
         let last = body.len() - 1;
         for (i, cells) in body.iter().enumerate() {
-            match i == last {
-                true => out.say(style::out(BOLD, line(cells))),
-                false => out.say(line(cells)),
+            if i == last {
+                out.say(style::out(BOLD, line(cells)));
+            } else {
+                out.say(line(cells));
             }
         }
     }
@@ -313,16 +317,16 @@ pub fn natural(a: &str, b: &str) -> Ordering {
         (false, true) => return Ordering::Less,
         _ => {}
     }
-    let (mut x, mut y) = (chunks(a).into_iter(), chunks(b).into_iter());
+    let (mut left, mut right) = (chunks(a).into_iter(), chunks(b).into_iter());
     loop {
-        match (x.next(), y.next()) {
+        match (left.next(), right.next()) {
             (None, None) => return a.cmp(b),
             (None, Some(_)) => return Ordering::Less,
             (Some(_), None) => return Ordering::Greater,
-            (Some(p), Some(q)) => {
-                let order = match (p.parse::<u128>(), q.parse::<u128>()) {
+            (Some(lhs), Some(rhs)) => {
+                let order = match (lhs.parse::<u128>(), rhs.parse::<u128>()) {
                     (Ok(m), Ok(n)) => m.cmp(&n),
-                    _ => p.to_lowercase().cmp(&q.to_lowercase()),
+                    _ => lhs.to_lowercase().cmp(&rhs.to_lowercase()),
                 };
                 if order != Ordering::Equal {
                     return order;
@@ -341,7 +345,7 @@ fn chunks(s: &str) -> Vec<String> {
                 if last.chars().last().is_some_and(|l| l.is_ascii_digit())
                     == c.is_ascii_digit() =>
             {
-                last.push(c)
+                last.push(c);
             }
             _ => out.push(c.to_string()),
         }
@@ -355,7 +359,7 @@ mod tests {
 
     fn issue(sprints: &[&str], issue_type: &str) -> Facts {
         Facts {
-            sprint: sprints.iter().map(|s| s.to_string()).collect(),
+            sprint: sprints.iter().map(ToString::to_string).collect(),
             issue_type: issue_type.into(),
             ..Facts::default()
         }
@@ -407,7 +411,7 @@ mod tests {
     fn one_field_is_a_list_of_counts() {
         let issues = vec![issue(&[], "Story"), issue(&[], "Story")];
         let report = IssuesReport::build(&[Dim::Type], &issues);
-        assert!(report.columns.is_empty());
+        assert_eq!(report.columns, [] as [std::string::String; 0]);
         assert_eq!(report.rows.len(), 1);
         assert_eq!(report.rows[0].total, 2);
         assert!(report.markdown().contains("| type | issues |"));

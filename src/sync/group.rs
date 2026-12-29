@@ -87,7 +87,7 @@ pub fn regroup(engine: &Engine, root: &Path, options: &GroupOptions) -> Result<G
     }
 
     let closed: std::collections::HashSet<String> = if options.include_closed_sprints {
-        Default::default()
+        std::collections::HashSet::new()
     } else {
         engine
             .state
@@ -99,14 +99,14 @@ pub fn regroup(engine: &Engine, root: &Path, options: &GroupOptions) -> Result<G
     };
 
     for (parent, children) in &by_parent {
-        let label = files
-            .get(parent)
-            .map(|f| f.relative.trim_end_matches(".md").to_string())
-            .unwrap_or_else(|| naming::padded_key(parent));
+        let label = files.get(parent).map_or_else(
+            || naming::padded_key(parent),
+            |f| f.relative.trim_end_matches(".md").to_string(),
+        );
         let dir = root
             .join(naming::GROUP_PARENT)
             .join(naming::group_dir(&label, None));
-        link_all(&files, children, &dir, options.mode, &mut report)?;
+        link_all(&files, children, &dir, options.mode, &mut report);
         report.parents += 1;
     }
 
@@ -117,7 +117,7 @@ pub fn regroup(engine: &Engine, root: &Path, options: &GroupOptions) -> Result<G
         let dir = root
             .join(naming::GROUP_SPRINTS)
             .join(naming::group_dir(sprint, None));
-        link_all(&files, members, &dir, options.mode, &mut report)?;
+        link_all(&files, members, &dir, options.mode, &mut report);
         report.sprints += 1;
     }
 
@@ -174,7 +174,7 @@ fn regroup_boards(
                 .join(naming::GROUP_BOARDS)
                 .join(&board_dir)
                 .join(naming::group_dir(&column.name, None));
-            link_all(files, &members, &dir, options.mode, report)?;
+            link_all(files, &members, &dir, options.mode, report);
         }
         count += 1;
     }
@@ -187,7 +187,7 @@ fn link_all(
     dir: &Path,
     mode: LinkMode,
     report: &mut GroupReport,
-) -> Result<()> {
+) {
     for key in keys {
         let Some(file) = files.get(key) else {
             continue;
@@ -208,10 +208,9 @@ fn link_all(
                 report.kind.get_or_insert(kind);
                 report.links += 1;
             }
-            Err(e) => report.warnings.push(format!("{key}: {}", e.message)),
+            Err(e) => report.warnings.push(format!("{key}: {e}")),
         }
     }
-    Ok(())
 }
 
 /// Empty a grouping folder of what jired made in it — links to issue files,

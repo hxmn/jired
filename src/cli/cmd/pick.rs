@@ -160,8 +160,8 @@ fn issues(ctx: &mut Context, listing: Listing) -> Result<Vec<KnownIssue>> {
             status: fm.status.clone(),
             status_category: String::new(),
             priority: fm.priority.clone().unwrap_or_default(),
-            assignee: fm.assignee.as_deref().map(display_name).unwrap_or_default(),
-            reporter: fm.reporter.as_deref().map(display_name).unwrap_or_default(),
+            assignee: fm.assignee.as_deref().map_or_default(display_name),
+            reporter: fm.reporter.as_deref().map_or_default(display_name),
             created: fm
                 .created
                 .as_deref()

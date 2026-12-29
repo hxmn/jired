@@ -35,6 +35,28 @@ impl Prompter for TerminalPrompter {
     }
 }
 
+/// A question, or part of one. Always printed: asking without showing what
+/// is being asked would leave the user staring at a bare cursor.
+fn print_prompt(text: impl AsRef<str>) {
+    let _ = writeln!(std::io::stderr(), "{}", text.as_ref());
+}
+
+/// A line that belongs to a question — a menu row, a correction — rather
+/// than to the decoration around it, so it prints even in quiet modes.
+pub fn question_line(text: impl AsRef<str>) {
+    print_prompt(format!("  {}", text.as_ref()));
+}
+
+/// Puts the terminal back when the secret prompt ends, however it ends.
+struct RawMode;
+
+impl Drop for RawMode {
+    fn drop(&mut self) {
+        let _ = crossterm::terminal::disable_raw_mode();
+        eprintln!();
+    }
+}
+
 /// Read a line without showing it, so a pasted token never lands in the
 /// scrollback buffer.
 ///
@@ -53,15 +75,8 @@ fn read_secret() -> Result<String> {
         return Ok(buf);
     }
 
-    struct Raw;
-    impl Drop for Raw {
-        fn drop(&mut self) {
-            let _ = crossterm::terminal::disable_raw_mode();
-            eprintln!();
-        }
-    }
     crossterm::terminal::enable_raw_mode()?;
-    let _raw = Raw;
+    let _raw = RawMode;
 
     let mut buf = String::new();
     loop {
@@ -89,6 +104,10 @@ fn read_secret() -> Result<String> {
 /// One type carries both halves of the decision every prompt has to make: may we
 /// ask at all (`interactive`), and may we decorate (`decorate` is off in JSON and
 /// quiet modes, where the output is somebody else's input).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the terminal"
+)]
 pub struct Ui {
     interactive: bool,
     decorate: bool,
@@ -138,14 +157,8 @@ impl Ui {
     /// Chrome: skipped when the output belongs to a machine.
     fn line(&self, text: impl AsRef<str>) {
         if self.decorate {
-            self.emit(text);
+            print_prompt(text);
         }
-    }
-
-    /// A question, or part of one. Always printed: asking without showing what
-    /// is being asked would leave the user staring at a bare cursor.
-    fn emit(&self, text: impl AsRef<str>) {
-        let _ = writeln!(std::io::stderr(), "{}", text.as_ref());
     }
 
     pub fn blank(&self) {
@@ -192,12 +205,6 @@ impl Ui {
         ));
     }
 
-    /// A line that belongs to a question — a menu row, a correction — rather
-    /// than to the decoration around it, so it prints even in quiet modes.
-    pub fn question_line(&self, text: impl AsRef<str>) {
-        self.emit(format!("  {}", text.as_ref()));
-    }
-
     /// Ask for a line of text.
     ///
     /// `help` is shown once above the input; `default` is used when the user
@@ -213,7 +220,7 @@ impl Ui {
             if let Some(d) = default {
                 return Ok(d.to_string());
             }
-            self.emit(format!(
+            print_prompt(format!(
                 "  {}",
                 self.paint(DIM, "a value is needed here; press ctrl-c to stop")
             ));
@@ -222,17 +229,17 @@ impl Ui {
 
     fn ask_raw(&self, label: &str, help: Option<&str>, default: Option<&str>) -> Result<String> {
         self.require_interactive(label)?;
-        self.emit("");
+        print_prompt("");
         if !label.is_empty() {
             let heading = match default {
                 Some(d) => format!("{label} {}", self.paint(DIM, &format!("[{d}]"))),
                 None => label.to_string(),
             };
-            self.emit(self.paint(BOLD, &heading));
+            print_prompt(self.paint(BOLD, &heading));
         }
         if let Some(h) = help {
             for l in h.lines() {
-                self.emit(format!("  {}", self.paint(DIM, l)));
+                print_prompt(format!("  {}", self.paint(DIM, l)));
             }
         }
         let mut err = std::io::stderr();
@@ -252,11 +259,11 @@ impl Ui {
     pub fn ask_secret(&self, label: &str, help: Option<&str>) -> Result<String> {
         loop {
             self.require_interactive(label)?;
-            self.emit("");
-            self.emit(self.paint(BOLD, label));
+            print_prompt("");
+            print_prompt(self.paint(BOLD, label));
             if let Some(h) = help {
                 for l in h.lines() {
-                    self.emit(format!("  {}", self.paint(DIM, l)));
+                    print_prompt(format!("  {}", self.paint(DIM, l)));
                 }
             }
             let mut err = std::io::stderr();
@@ -266,7 +273,7 @@ impl Ui {
             if !value.is_empty() {
                 return Ok(value);
             }
-            self.emit(format!(
+            print_prompt(format!(
                 "  {}",
                 self.paint(
                     DIM,
@@ -293,7 +300,7 @@ impl Ui {
             return Ok(default_yes);
         }
         let hint = if default_yes { "[Y/n]" } else { "[y/N]" };
-        self.emit("");
+        print_prompt("");
         loop {
             let mut err = std::io::stderr();
             write!(
@@ -312,7 +319,7 @@ impl Ui {
                 "y" | "yes" => return Ok(true),
                 "n" | "no" => return Ok(false),
                 "" => return Ok(default_yes),
-                _ => self.emit(format!("  {}", self.paint(DIM, "please answer y or n"))),
+                _ => print_prompt(format!("  {}", self.paint(DIM, "please answer y or n"))),
             }
         }
     }
@@ -320,16 +327,16 @@ impl Ui {
     /// Offer a short numbered menu and return the chosen index.
     pub fn choose(&self, label: &str, options: &[String], default: usize) -> Result<usize> {
         loop {
-            self.emit("");
-            self.emit(self.paint(BOLD, label));
+            print_prompt("");
+            print_prompt(self.paint(BOLD, label));
             for (i, option) in options.iter().enumerate() {
-                self.emit(format!("  {:>2}. {option}", i + 1));
+                print_prompt(format!("  {:>2}. {option}", i + 1));
             }
             let answer = self.ask_raw("", None, Some(&(default + 1).to_string()))?;
             match answer.parse::<usize>() {
                 Ok(n) if n >= 1 && n <= options.len() => return Ok(n - 1),
                 _ if answer.is_empty() => return Ok(default),
-                _ => self.emit(format!(
+                _ => print_prompt(format!(
                     "  {}",
                     self.paint(
                         DIM,

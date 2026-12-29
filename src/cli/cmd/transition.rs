@@ -55,6 +55,10 @@ struct StagedIssue {
     transition_id: String,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> {
     let mut ctx = Context::open(g, out)?;
     let engine = Engine::open(&mut ctx)?;
@@ -93,9 +97,10 @@ pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> 
     };
 
     ctx.lock()?;
-    let before = match args.dry_run {
-        true => Some(crate::cli::cmd::edit::Snapshot::take(&mut ctx, &keys)?),
-        false => None,
+    let before = if args.dry_run {
+        Some(crate::cli::cmd::edit::Snapshot::take(&mut ctx, &keys)?)
+    } else {
+        None
     };
     let mut staged: Vec<StagedIssue> = Vec::new();
     let mut first_error: Option<JiredError> = None;
@@ -104,7 +109,7 @@ pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> 
             Ok(row) => staged.push(row),
             Err(e) if keys.len() == 1 => return Err(e),
             Err(e) => {
-                out.warn(format!("{key}: {}", e.message));
+                out.warn(format!("{key}: {e}"));
                 first_error.get_or_insert(e);
             }
         }
@@ -235,8 +240,7 @@ fn stage_one(
                     target
                         .required_fields
                         .first()
-                        .map(String::as_str)
-                        .unwrap_or("name")
+                        .map_or("name", String::as_str)
                 )),
         );
     }
@@ -246,7 +250,7 @@ fn stage_one(
     let value = to_status.clone();
     let file = edit_issue(ctx, key, |doc| {
         changed = doc.frontmatter.status != value;
-        doc.frontmatter.status = value.clone();
+        doc.frontmatter.status.clone_from(&value);
         Ok(())
     })?;
     Ok(StagedIssue {

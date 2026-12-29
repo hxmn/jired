@@ -1,9 +1,13 @@
 //! How `pull`'s report reads on a terminal.
 
 use crate::json::Out;
-use crate::sync::pull::*;
+use crate::sync::pull::PullReport;
 
 impl PullReport {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one case after another, over the same state"
+    )]
     pub fn render(&self, out: Out) {
         if let Some(f) = &self.fetched {
             out.say(format!(
@@ -37,8 +41,8 @@ impl PullReport {
             }
         }
         for r in &self.renamed {
-            let names = format!("{} → {}", r.from, r.to);
-            out.say(format!("  renamed   {}", named(&r.key, &None, Some(names))));
+            let paths = format!("{} → {}", r.from, r.to);
+            out.say(format!("  renamed   {}", named(&r.key, &None, Some(paths))));
         }
         if let Some(s) = &self.permission_scheme {
             let verb = match s.outcome {

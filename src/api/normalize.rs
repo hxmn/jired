@@ -4,7 +4,10 @@
 //! wiki strings, `accountId` vs `name`, custom-field ids that differ per
 //! instance, and Data Center's stringified sprint values.
 
-use crate::api::model::*;
+use crate::api::model::{
+    parse_timestamp, FieldMeta, FieldSchema, IssueFields, IssueLink, RemoteAttachment,
+    RemoteComment, RemoteIssue, RemoteWorklog, RichText, ScreenMeta, SubtaskRef, UserRef,
+};
 use crate::api::Markup;
 use crate::error::{JiredError, Result};
 use serde_json::Value;
@@ -143,9 +146,10 @@ impl FieldMap {
             .iter()
             .filter(|id| screen.is_none_or(|s| s.carries(id)))
             .collect();
-        let candidates = match on_screen.is_empty() {
-            true => self.story_points.iter().collect(),
-            false => on_screen,
+        let candidates = if on_screen.is_empty() {
+            self.story_points.iter().collect()
+        } else {
+            on_screen
         };
         candidates
             .iter()
@@ -278,8 +282,7 @@ pub fn issue_from_json(v: &Value, markup: Markup, map: &FieldMap) -> Result<Remo
             .sprint
             .as_ref()
             .and_then(|id| f.get(id))
-            .map(sprint_names)
-            .unwrap_or_default(),
+            .map_or_default(sprint_names),
         parent: f
             .get("parent")
             .and_then(|p| p.get("key"))
@@ -341,7 +344,7 @@ pub fn comments_from(v: Option<&Value>, markup: Markup) -> (Vec<RemoteComment>, 
     let (list, total) = match v {
         Some(Value::Object(o)) => (
             o.get("comments").and_then(Value::as_array).cloned(),
-            o.get("total").and_then(Value::as_u64).map(|n| n as usize),
+            o.get("total").and_then(crate::api::wire::count),
         ),
         Some(Value::Array(a)) => (Some(a.clone()), None),
         _ => (None, None),
@@ -377,7 +380,7 @@ pub fn worklogs_from(v: Option<&Value>, markup: Markup) -> (Vec<RemoteWorklog>, 
     let (list, total) = match v {
         Some(Value::Object(o)) => (
             o.get("worklogs").and_then(Value::as_array).cloned(),
-            o.get("total").and_then(Value::as_u64).map(|n| n as usize),
+            o.get("total").and_then(crate::api::wire::count),
         ),
         Some(Value::Array(a)) => (Some(a.clone()), None),
         _ => (None, None),
@@ -408,15 +411,16 @@ pub fn one_worklog(w: &Value, markup: Markup) -> Option<RemoteWorklog> {
             .and_then(Value::as_str)
             .and_then(parse_timestamp),
         // Older Data Center payloads omit `timeSpent`, never the seconds (SPEC-0008).
-        time_spent: str_at(w, "timeSpent")
-            .map(str::to_string)
-            .unwrap_or_else(|| {
+        time_spent: str_at(w, "timeSpent").map_or_else(
+            || {
                 render_duration(
                     w.get("timeSpentSeconds")
                         .and_then(Value::as_u64)
                         .unwrap_or(0),
                 )
-            }),
+            },
+            str::to_string,
+        ),
         comment: rich_text(w.get("comment"), markup),
     })
 }
@@ -444,30 +448,28 @@ fn render_duration(seconds: u64) -> String {
 }
 
 pub fn attachments_from(v: Option<&Value>) -> Vec<RemoteAttachment> {
-    v.and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| {
-                    Some(RemoteAttachment {
-                        id: str_at(x, "id")?.to_string(),
-                        filename: crate::project::naming::file_component(str_at(x, "filename")?),
-                        size: x.get("size").and_then(Value::as_u64).unwrap_or(0),
-                        mime: str_at(x, "mimeType").map(str::to_string),
-                        created: x
-                            .get("created")
-                            .and_then(Value::as_str)
-                            .and_then(parse_timestamp),
-                        author: x
-                            .get("author")
-                            .and_then(|a| a.get("displayName"))
-                            .and_then(Value::as_str)
-                            .map(str::to_string),
-                        content_url: str_at(x, "content").unwrap_or_default().to_string(),
-                    })
+    v.and_then(Value::as_array).map_or_default(|a| {
+        a.iter()
+            .filter_map(|x| {
+                Some(RemoteAttachment {
+                    id: str_at(x, "id")?.to_string(),
+                    filename: crate::project::naming::file_component(str_at(x, "filename")?),
+                    size: x.get("size").and_then(Value::as_u64).unwrap_or(0),
+                    mime: str_at(x, "mimeType").map(str::to_string),
+                    created: x
+                        .get("created")
+                        .and_then(Value::as_str)
+                        .and_then(parse_timestamp),
+                    author: x
+                        .get("author")
+                        .and_then(|a| a.get("displayName"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    content_url: str_at(x, "content").unwrap_or_default().to_string(),
                 })
-                .collect()
-        })
-        .unwrap_or_default()
+            })
+            .collect()
+    })
 }
 
 fn epic_key(f: &Value, map: &FieldMap) -> Option<String> {
@@ -518,27 +520,24 @@ fn sprint_name(v: &Value) -> Option<String> {
 }
 
 fn issue_links(v: Option<&Value>) -> Vec<IssueLink> {
-    let mut out: Vec<IssueLink> = v
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|l| {
-                    let t = l.get("type")?;
-                    if let Some(out_issue) = l.get("outwardIssue") {
-                        return Some(IssueLink {
-                            link_type: t.get("outward")?.as_str()?.to_string(),
-                            other_key: out_issue.get("key")?.as_str()?.to_string(),
-                        });
-                    }
-                    let in_issue = l.get("inwardIssue")?;
-                    Some(IssueLink {
-                        link_type: t.get("inward")?.as_str()?.to_string(),
-                        other_key: in_issue.get("key")?.as_str()?.to_string(),
-                    })
+    let mut out: Vec<IssueLink> = v.and_then(Value::as_array).map_or_default(|a| {
+        a.iter()
+            .filter_map(|l| {
+                let t = l.get("type")?;
+                if let Some(out_issue) = l.get("outwardIssue") {
+                    return Some(IssueLink {
+                        link_type: t.get("outward")?.as_str()?.to_string(),
+                        other_key: out_issue.get("key")?.as_str()?.to_string(),
+                    });
+                }
+                let in_issue = l.get("inwardIssue")?;
+                Some(IssueLink {
+                    link_type: t.get("inward")?.as_str()?.to_string(),
+                    other_key: in_issue.get("key")?.as_str()?.to_string(),
                 })
-                .collect()
-        })
-        .unwrap_or_default();
+            })
+            .collect()
+    });
     // Sorted, so the server's own reordering makes no diff (ADR-0036).
     out.sort_by(|a, b| (&a.link_type, &a.other_key).cmp(&(&b.link_type, &b.other_key)));
     out
@@ -555,7 +554,7 @@ pub const REMOTE_LINKS: &str = "remotelinks";
 pub fn web_links(raw: &Value) -> Vec<IssueLink> {
     raw.get(REMOTE_LINKS)
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(|l| {
                     let object = l.get("object")?;
@@ -568,7 +567,6 @@ pub fn web_links(raw: &Value) -> Vec<IssueLink> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Put `links`, as the remote-link resource served them, into `issue`: the
@@ -600,8 +598,7 @@ pub fn carry_remote_links(issue: &mut RemoteIssue, previous: &Value) {
 
 fn subtasks(v: Option<&Value>) -> Vec<SubtaskRef> {
     v.and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(subtask_ref).collect())
-        .unwrap_or_default()
+        .map_or_default(|a| a.iter().filter_map(subtask_ref).collect())
 }
 
 /// The sub-tasks a stored issue payload lists, as `## Children` renders them.
@@ -637,10 +634,7 @@ pub fn subtask_ref(s: &Value) -> Option<SubtaskRef> {
 /// read-only, since there is nothing a push could write.
 fn checklist(f: &Value, map: &FieldMap) -> Vec<crate::value::ChecklistEntry> {
     for id in [&map.checklist_text, &map.checklist].into_iter().flatten() {
-        let entries = f
-            .get(id)
-            .map(crate::api::checklist::from_field)
-            .unwrap_or_default();
+        let entries = f.get(id).map_or_default(crate::api::checklist::from_field);
         if !entries.is_empty() {
             return entries;
         }
@@ -681,13 +675,12 @@ pub fn screen_from_json(v: &Value) -> ScreenMeta {
                 operations: f
                     .get("operations")
                     .and_then(Value::as_array)
-                    .map(|ops| {
+                    .map_or_default(|ops| {
                         ops.iter()
                             .filter_map(Value::as_str)
                             .map(str::to_string)
                             .collect()
-                    })
-                    .unwrap_or_default(),
+                    }),
             },
         );
     }
@@ -717,23 +710,19 @@ fn nested_name(v: &Value, key: &str) -> Option<String> {
 }
 
 fn named_array(v: Option<&Value>) -> Vec<String> {
-    v.and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.get("name").and_then(Value::as_str).map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+    v.and_then(Value::as_array).map_or_default(|a| {
+        a.iter()
+            .filter_map(|x| x.get("name").and_then(Value::as_str).map(str::to_string))
+            .collect()
+    })
 }
 
 fn string_array(v: Option<&Value>) -> Vec<String> {
-    v.and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+    v.and_then(Value::as_array).map_or_default(|a| {
+        a.iter()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect()
+    })
 }
 
 fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -743,6 +732,7 @@ fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value::format_timestamp;
     use serde_json::json;
 
     fn field_map() -> FieldMap {
@@ -850,7 +840,7 @@ mod tests {
                      "body": {"type": "doc", "version": 1, "content": []}}
                 ]},
                 "attachment": [
-                    {"id": "5001", "filename": "trace.har", "size": 2200000,
+                    {"id": "5001", "filename": "trace.har", "size": 2_200_000,
                      "mimeType": "application/json", "created": "2026-08-15T10:00:00.000+0000",
                      "author": {"displayName": "Jane D"},
                      "content": "https://x.atlassian.net/secure/attachment/5001/trace.har"}
@@ -990,7 +980,7 @@ mod tests {
         ]);
         assert_eq!(sprint_names(&dc), ["Sprint 41", "Sprint 42"]);
 
-        assert!(sprint_names(&json!(null)).is_empty());
+        assert_eq!(sprint_names(&json!(null)), [] as [std::string::String; 0]);
     }
 
     #[test]

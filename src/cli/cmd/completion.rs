@@ -1,7 +1,6 @@
 //! `jired completion <shell>` [M5.3].
 
-use crate::error::{ExitCode, Result};
-use crate::json::Out;
+use crate::error::ExitCode;
 use clap::{Args, CommandFactory};
 use clap_complete::Shell;
 
@@ -25,11 +24,11 @@ pub struct CompletionArgs {
     pub shell: Shell,
 }
 
-pub fn run(args: &CompletionArgs, _out: Out) -> Result<ExitCode> {
+pub fn run(args: &CompletionArgs) -> ExitCode {
     let mut cmd = crate::cli::Cli::command();
     let name = cmd.get_name().to_string();
     clap_complete::generate(args.shell, &mut cmd, name, &mut std::io::stdout());
-    Ok(ExitCode::Success)
+    ExitCode::Success
 }
 
 #[cfg(test)]

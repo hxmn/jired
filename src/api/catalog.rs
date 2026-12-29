@@ -160,7 +160,7 @@ mod tests {
     fn a_page_and_a_bare_array_hold_the_same_items() {
         let one = json!([{"id": "1"}]);
         assert_eq!(items(&one), items(&json!({"values": [{"id": "1"}]})));
-        assert!(items(&json!({"total": 0})).is_empty());
+        assert_eq!(items(&json!({"total": 0})), [] as [serde_json::Value; 0]);
     }
 
     /// A team-managed type is scoped to its project; one with a `GLOBAL`

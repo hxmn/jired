@@ -74,6 +74,10 @@ pub fn run(ctx: &mut Context, args: &FetchOptions) -> Result<FetchReport> {
     run_with(ctx, &engine, client.as_ref(), args)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn run_with(
     ctx: &mut Context,
     engine: &Engine,
@@ -91,7 +95,7 @@ pub fn run_with(
     match crate::api::block_on(client.fields()) {
         Ok(fields) if !fields.is_empty() => engine.state.save_field_meta(&fields)?,
         Ok(_) => {}
-        Err(e) => tracing::warn!("cannot refresh field definitions: {}", e.message),
+        Err(e) => tracing::warn!("cannot refresh field definitions: {}", e),
     }
 
     // Only a whole-project fetch may move it, or later edits are missed (ADR-0078).
@@ -104,12 +108,12 @@ pub fn run_with(
     let mut project_screens = None;
     if let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? {
         if let Err(e) = cache_agile(engine, client, &project) {
-            tracing::debug!("agile metadata unavailable: {}", e.message);
+            tracing::debug!("agile metadata unavailable: {}", e);
         }
         // Best-effort: without a list, push checks no version name (ADR-0074).
         match crate::api::block_on(client.versions(&project)) {
             Ok(versions) => engine.state.replace_versions(&project, &versions)?,
-            Err(e) => tracing::warn!("cannot refresh the versions of {project}: {}", e.message),
+            Err(e) => tracing::warn!("cannot refresh the versions of {project}: {}", e),
         }
         if scope_is_whole_project && crate::sync::permissions::enabled(ctx)? {
             permission_scheme = Some(crate::sync::permissions::refresh(engine, client, &project)?);
@@ -126,7 +130,7 @@ pub fn run_with(
     match crate::api::block_on(client.link_types()) {
         Ok(types) if !types.is_empty() => engine.state.save_link_types(&types)?,
         Ok(_) => {}
-        Err(e) => tracing::debug!("cannot list the link types: {}", e.message),
+        Err(e) => tracing::debug!("cannot list the link types: {}", e),
     }
 
     let watermark = engine.state.last_fetch_at()?;
@@ -166,9 +170,10 @@ pub fn run_with(
     let mut changed_keys = Vec::new();
     let mut newest = resume;
     // Search lags, and Cloud hides an unknown key; `GET` does neither (SPEC-0019).
-    let mut named_page = match named {
-        true => Some(read_named(ctx, client, &args.wanted_issues()?)?),
-        false => None,
+    let mut named_page = if named {
+        Some(read_named(ctx, client, &args.wanted_issues()?)?)
+    } else {
+        None
     };
     loop {
         let page = match named_page.take() {
@@ -201,9 +206,15 @@ pub fn run_with(
             }
             Ok(())
         })?;
-        match next_page(count, fetched, page.total, page.next_page_token, &token) {
+        match next_page(
+            count,
+            fetched,
+            page.total,
+            page.next_page_token,
+            token.as_deref(),
+        ) {
             Page::Next(next) => {
-                query.page_token = next.clone();
+                query.page_token.clone_from(&next);
                 token = next;
                 query.start_at += count;
             }
@@ -308,8 +319,7 @@ fn web_links(
             Some((_, Ok(links))) => Some(links),
             Some((key, Err(e))) => {
                 ctx.out.warn(format!(
-                    "{key}: cannot read its web links: {} — the last ones seen are kept",
-                    e.message
+                    "{key}: cannot read its web links: {e} — the last ones seen are kept"
                 ));
                 None
             }

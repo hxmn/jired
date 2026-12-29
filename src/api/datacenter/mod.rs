@@ -31,7 +31,7 @@ const WADL_ACCEPT: &str = "application/vnd.sun.wadl+xml, application/xml;q=0.9";
 
 /// The REST modules a Data Center instance describes about itself.
 ///
-/// Atlassian publishes no OpenAPI document for Data Center — the request for one
+/// Atlassian publishes no `OpenAPI` document for Data Center — the request for one
 /// has been open for years — but every Jira mounts its REST modules on Jersey,
 /// which serves each one's WADL beside it. These are the three jired speaks: the
 /// platform API, the Agile API that the board and sprint commands live on, and

@@ -19,6 +19,7 @@ use crate::tui::{theme, Flow, Screen};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::{Line, Span};
 use ratatui::Frame;
+use std::fmt::Write as _;
 
 pub use crate::tui::catalog::Catalog;
 
@@ -297,7 +298,7 @@ impl CreateScreen {
 /// Prefer what the workspace uses; fall back to Jira's stock list.
 fn or_stock(known: &[String], stock: &[&str]) -> Vec<String> {
     if known.is_empty() {
-        return stock.iter().map(|s| s.to_string()).collect();
+        return stock.iter().map(ToString::to_string).collect();
     }
     known.to_vec()
 }
@@ -310,7 +311,7 @@ fn label_hint(labels: &[String]) -> String {
     let rest = labels.len().saturating_sub(shown.len());
     let mut hint = format!("in use: {}", shown.join(", "));
     if rest > 0 {
-        hint.push_str(&format!(", and {rest} more"));
+        let _ = write!(hint, ", and {rest} more");
     }
     hint
 }
@@ -434,8 +435,8 @@ mod tests {
         assert_eq!(draft.summary, "Fix the login flow");
         assert_eq!(draft.issue_type, "Story");
         assert_eq!(draft.project, "PROJ");
-        assert!(draft.description.is_empty());
-        assert!(draft.labels.is_empty());
+        assert_eq!(draft.description, "");
+        assert_eq!(draft.labels, [] as [std::string::String; 0]);
     }
 
     #[test]
@@ -481,7 +482,7 @@ mod tests {
     fn labels_accept_either_separator_and_never_repeat() {
         assert_eq!(split_labels("auth, backend"), vec!["auth", "backend"]);
         assert_eq!(split_labels("auth backend auth"), vec!["auth", "backend"]);
-        assert!(split_labels("  ,  ").is_empty());
+        assert_eq!(split_labels("  ,  "), [] as [std::string::String; 0]);
     }
 
     #[test]
@@ -577,10 +578,9 @@ mod tests {
     ///
     /// Layout is the one thing assertions are bad at judging, so this exists to
     /// be read rather than to pass:
-    /// `cargo test --lib preview -- --ignored --nocapture`.
+    /// `cargo test --lib create::tests::the_screen_prints -- --nocapture`.
     #[test]
-    #[ignore]
-    fn preview() {
+    fn the_screen_prints_for_a_reader() {
         let mut s = screen();
         typed(&mut s, "Login fails when SSO is enabled");
         s.form.focus = DESCRIPTION;

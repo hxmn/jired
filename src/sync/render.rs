@@ -51,15 +51,15 @@ impl RenderContext<'_> {
 /// A conversion that panics is an error naming the issue, not the end of the
 /// process: see [`convert::guarded`].
 pub fn render_issue(issue: &RemoteIssue, ctx: &RenderContext<'_>) -> Result<Rendered> {
-    convert::guarded(|| render_unguarded(issue, ctx)).unwrap_or_else(|panic| {
-        Err(crate::error::JiredError::generic(format!(
+    convert::guarded(|| render_unguarded(issue, ctx)).map_err(|panic| {
+        crate::error::JiredError::generic(format!(
             "{}: converting the issue failed, a bug in jired: {panic}",
             issue.key
-        )))
+        ))
     })
 }
 
-fn render_unguarded(issue: &RemoteIssue, ctx: &RenderContext<'_>) -> Result<Rendered> {
+fn render_unguarded(issue: &RemoteIssue, ctx: &RenderContext<'_>) -> Rendered {
     let attachment_folder = naming::attachment_dir(&issue.key, &issue.fields.summary);
     let to_markdown = |rich| convert::to_markdown_in(rich, Some(&attachment_folder));
     let description = to_markdown(&issue.description);
@@ -76,14 +76,12 @@ fn render_unguarded(issue: &RemoteIssue, ctx: &RenderContext<'_>) -> Result<Rend
             author: c
                 .author
                 .as_ref()
-                .map(|a| a.display_name.clone())
-                .unwrap_or_else(|| "Unknown".into()),
+                .map_or_else(|| "Unknown".into(), |a| a.display_name.clone()),
             timestamp: c
                 .updated
                 .or(c.created)
                 .as_ref()
-                .map(crate::api::model::format_timestamp)
-                .unwrap_or_default(),
+                .map_or_default(crate::api::model::format_timestamp),
             note: String::new(),
             body: converted.markdown.trim().to_string(),
         });
@@ -135,12 +133,12 @@ fn render_unguarded(issue: &RemoteIssue, ctx: &RenderContext<'_>) -> Result<Rend
         extra_sections: Vec::new(),
     };
 
-    Ok(Rendered {
+    Rendered {
         doc,
         description_raw: description.raw,
         body_raw,
         description_storage: issue.description.to_storage(),
-    })
+    }
 }
 
 /// The `## Worklogs` section for an issue, oldest first.
@@ -160,14 +158,12 @@ pub fn worklog_entries(issue: &RemoteIssue) -> Vec<WorklogEntry> {
             author: w
                 .author
                 .as_ref()
-                .map(|a| a.display_name.clone())
-                .unwrap_or_else(|| "Unknown".into()),
+                .map_or_else(|| "Unknown".into(), |a| a.display_name.clone()),
             started: w
                 .started
                 .or(w.created)
                 .as_ref()
-                .map(crate::api::model::format_timestamp)
-                .unwrap_or_default(),
+                .map_or_default(crate::api::model::format_timestamp),
             body: convert::to_markdown_in(&w.comment, Some(&attachments))
                 .markdown
                 .trim()
@@ -240,7 +236,12 @@ pub fn human_size(bytes: u64) -> String {
             if scale == 1 {
                 return format!("{bytes} B");
             }
-            return format!("{:.1} {unit}", bytes as f64 / scale as f64);
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "one decimal is shown, far coarser than the loss"
+            )]
+            let amount = bytes as f64 / scale as f64;
+            return format!("{amount:.1} {unit}");
         }
     }
     "0 B".to_string()
@@ -491,7 +492,7 @@ mod tests {
     fn a_clean_issue_is_not_marked_lossy() {
         let r = render_issue(&issue(), &ctx()).unwrap();
         assert!(!r.doc.frontmatter.jired.lossy);
-        assert!(r.description_raw.is_empty());
+        assert_eq!(r.description_raw, [] as [convert::ast::RawBlock; 0]);
     }
 
     #[test]

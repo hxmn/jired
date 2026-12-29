@@ -69,7 +69,7 @@ pub fn to_doc(
         id: Some(scheme.id.clone()),
         name: Some(scheme.name.clone()).filter(|n| !n.is_empty()),
         description: scheme.description.clone(),
-        permissions: Default::default(),
+        permissions: std::collections::BTreeMap::new(),
     };
     let mut notes = Notes {
         project: project.to_string(),
@@ -171,17 +171,17 @@ pub fn refresh(engine: &Engine, client: &dyn JiraApi, project: &str) -> Result<S
     let scheme = match crate::api::block_on(client.permission_scheme(project)) {
         Ok(scheme) => scheme,
         Err(e) => {
-            tracing::debug!("cannot read the permission scheme: {}", e.message);
+            tracing::debug!("cannot read the permission scheme: {}", e);
             return Ok(SchemeFetch {
                 status: "unavailable",
-                reason: Some(e.message.clone()),
+                reason: Some(e.to_string()),
             });
         }
     };
     match crate::api::block_on(client.permission_catalog()) {
         Ok(defs) if !defs.is_empty() => engine.state.save_permission_catalog(&defs)?,
         Ok(_) => {}
-        Err(e) => tracing::debug!("cannot list the permissions: {}", e.message),
+        Err(e) => tracing::debug!("cannot list the permissions: {}", e),
     }
     let before = engine
         .state
@@ -214,6 +214,10 @@ fn stored(engine: &Engine, project: &str, side: SchemeSide) -> Result<Option<Per
 /// names no project, or no fetch has ever read the scheme. A problem with the
 /// file itself never fails the pull — the issues are what a pull is for — so
 /// it is said in `warnings` and the file is left as it was.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn pull(
     ctx: &mut Context,
     engine: &Engine,
@@ -282,10 +286,7 @@ pub fn pull(
             write = Some(remote_doc.clone());
         }
         Some(Err(e)) => {
-            warnings.push(format!(
-                "{} — fix it, or delete it and pull again",
-                e.message
-            ));
+            warnings.push(format!("{e} — fix it, or delete it and pull again"));
             result.outcome = "unsynced";
             settle = false;
         }
@@ -425,7 +426,7 @@ pub fn validate(working: &SchemeDoc, base: &SchemeDoc, catalog: &[PermissionDef]
                     p.errors.push(format!(
                         "`{key}`: `{holder}` is not a holder jired knows — see the list at \
                          the top of the file"
-                    ))
+                    ));
                 }
                 _ => {}
             }
@@ -501,7 +502,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<SchemeStatus>>
             return Ok(Some(status(
                 "invalid",
                 Delta::default(),
-                vec![e.message.clone()],
+                vec![e.to_string()],
             )))
         }
     };
@@ -542,8 +543,8 @@ struct SchemeOp {
     grant_id: Option<String>,
 }
 
-fn refused(err: JiredError) -> Result<Option<IssueResult>> {
-    Ok(Some(IssueResult::failed(FILE_NAME, &err)))
+fn refused(err: &JiredError) -> IssueResult {
+    IssueResult::failed(FILE_NAME, err)
 }
 
 /// Turn the file's spelling of a holder into what a grant is sent with.
@@ -584,8 +585,7 @@ impl Resolver<'_> {
                     Ok(roles) => roles,
                     Err(e) => {
                         return Err(format!(
-                            "`{permission}`: cannot list the project's roles to find `{name}`: {}",
-                            e.message
+                            "`{permission}`: cannot list the project's roles to find `{name}`: {e}"
                         ))
                     }
                 };
@@ -593,16 +593,15 @@ impl Resolver<'_> {
                     .iter()
                     .find(|r| r.name.eq_ignore_ascii_case(name))
                     .or_else(|| roles.iter().find(|r| r.id == name));
-                match role {
-                    Some(role) => input.parameter = Some(role.id.clone()),
-                    None => {
-                        let mut names: Vec<&str> = roles.iter().map(|r| r.name.as_str()).collect();
-                        names.sort();
-                        return Err(format!(
-                            "`{permission}`: the project has no role `{name}` (it has: {})",
-                            names.join(", ")
-                        ));
-                    }
+                if let Some(role) = role {
+                    input.parameter = Some(role.id.clone());
+                } else {
+                    let mut names: Vec<&str> = roles.iter().map(|r| r.name.as_str()).collect();
+                    names.sort_unstable();
+                    return Err(format!(
+                        "`{permission}`: the project has no role `{name}` (it has: {})",
+                        names.join(", ")
+                    ));
                 }
             }
             "group" => match crate::api::block_on(self.client.find_group(name)) {
@@ -617,8 +616,7 @@ impl Resolver<'_> {
                     return Err(format!("`{permission}`: there is no group named `{name}`"))
                 }
                 Err(e) => warnings.push(format!(
-                    "{FILE_NAME}: cannot look up the group `{name}` ({}); it is sent as written",
-                    e.message
+                    "{FILE_NAME}: cannot look up the group `{name}` ({e}); it is sent as written"
                 )),
             },
             "user" => match crate::api::block_on(self.client.find_user(name)) {
@@ -626,8 +624,7 @@ impl Resolver<'_> {
                 Ok(Some(user)) => input.parameter = Some(user.key.unwrap_or(user.id)),
                 Ok(None) => return Err(format!("`{permission}`: there is no user `{name}`")),
                 Err(e) => warnings.push(format!(
-                    "{FILE_NAME}: cannot look up the user `{name}` ({}); it is sent as written",
-                    e.message
+                    "{FILE_NAME}: cannot look up the user `{name}` ({e}); it is sent as written"
                 )),
             },
             "userCustomField" | "groupCustomField" => {
@@ -655,6 +652,10 @@ impl Resolver<'_> {
 /// `None` when the file has nothing to send. Every refusal is a result rather
 /// than an `Err`: a scheme that cannot be pushed is no reason to lose the
 /// report of the issues that were.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn push(
     ctx: &mut Context,
     engine: &Engine,
@@ -676,7 +677,7 @@ pub fn push(
     };
     let working = match SchemeDoc::parse(&text) {
         Ok(doc) => doc,
-        Err(e) => return refused(e),
+        Err(e) => return Ok(Some(refused(&e))),
     };
     let catalog = engine.state.permission_catalog()?;
     let Some(base) = usable_base(engine, &project)? else {
@@ -685,10 +686,10 @@ pub fn push(
         if remote.is_some_and(|r| to_doc(&r, &catalog, &project).0.grants() == working.grants()) {
             return Ok(None);
         }
-        return refused(
-            JiredError::conflict(format!("{FILE_NAME} has no synced copy to compare against"))
+        return Ok(Some(refused(
+            &JiredError::conflict(format!("{FILE_NAME} has no synced copy to compare against"))
                 .with_hint("run `jired pull` first"),
-        );
+        )));
     };
     let base_doc = to_doc(&base, &catalog, &project).0;
     let problems = validate(&working, &base_doc, &catalog);
@@ -703,32 +704,34 @@ pub fn push(
         return Ok(None);
     }
     if !problems.errors.is_empty() {
-        return refused(invalid(&problems.errors));
+        return Ok(Some(refused(&invalid(&problems.errors))));
     }
 
     let live = match crate::api::block_on(client.permission_scheme(&project)) {
         Ok(live) => live,
-        Err(e) => return refused(e),
+        Err(e) => return Ok(Some(refused(&e))),
     };
     if live.id != base.id {
-        return refused(
-            JiredError::conflict(format!(
+        return Ok(Some(refused(
+            &JiredError::conflict(format!(
                 "{project} now uses the permission scheme `{}` ({}), not `{}` ({}) the file is of",
                 live.name, live.id, base.name, base.id
             ))
             .with_hint("`jired pull` writes the new one"),
-        );
+        )));
     }
     let live_doc = to_doc(&live, &catalog, &project).0;
     if live_doc.grants() != base_doc.grants() && !args.force && !args.refresh_stale {
-        return refused(
-            JiredError::conflict("the permission scheme changed on the server since the last pull")
-                .with_detail("file", FILE_NAME)
-                .with_hint(
-                    "`jired pull` merges it in — grants merge as a set and cannot conflict — \
+        return Ok(Some(refused(
+            &JiredError::conflict(
+                "the permission scheme changed on the server since the last pull",
+            )
+            .with_detail("file", FILE_NAME)
+            .with_hint(
+                "`jired pull` merges it in — grants merge as a set and cannot conflict — \
                      or `jired push --force` sends your changes on top",
-                ),
-        );
+            ),
+        )));
     }
 
     let live_catalog = match crate::api::block_on(client.permission_catalog()) {
@@ -770,7 +773,7 @@ pub fn push(
         }
     }
     if !errors.is_empty() {
-        return refused(invalid(&errors));
+        return Ok(Some(refused(&invalid(&errors))));
     }
     // After every grant, so the project always has an administrator (ADR-0081).
     for change in &delta.removed {
@@ -831,7 +834,7 @@ pub fn push(
         match sent {
             Ok(()) => reports.push(report(op, OpOutcome::Done, None)),
             Err(e) => {
-                reports.push(report(op, OpOutcome::Failed, Some(e.message.clone())));
+                reports.push(report(op, OpOutcome::Failed, Some(e.to_string())));
                 first_error = Some(e);
             }
         }
@@ -1053,7 +1056,10 @@ mod tests {
         );
         let mut working = base();
         grant(&mut working, "EDIT_ISUES", "reporter");
-        assert!(validate(&working, &base(), &[]).errors.is_empty());
+        assert_eq!(
+            validate(&working, &base(), &[]).errors,
+            [] as [std::string::String; 0]
+        );
     }
 
     #[test]
@@ -1084,7 +1090,10 @@ mod tests {
         assert!(p.errors[0].contains("`grup:qa` is not a holder"), "{p:?}");
         let mut working = base();
         grant(&mut working, "BROWSE_PROJECTS", "app:other");
-        assert!(validate(&working, &base(), &catalog()).errors.is_empty());
+        assert_eq!(
+            validate(&working, &base(), &catalog()).errors,
+            [] as [std::string::String; 0]
+        );
     }
 
     #[test]

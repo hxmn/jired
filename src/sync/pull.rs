@@ -127,11 +127,10 @@ impl FieldChange {
             }
             return parts.join(" ");
         }
-        const UNSET: &str = "—";
         format!(
             "{} → {}",
-            self.from.as_deref().unwrap_or(UNSET),
-            self.to.as_deref().unwrap_or(UNSET)
+            self.from.as_deref().unwrap_or("—"),
+            self.to.as_deref().unwrap_or("—")
         )
     }
 
@@ -210,6 +209,10 @@ pub fn run(ctx: &mut Context, args: &PullOptions) -> Result<PullReport> {
 ///
 /// `jired resolve` uses this to re-merge just the conflicted issues under a
 /// chosen strategy, rather than reimplementing the merge a second way.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn run_scoped(
     ctx: &mut Context,
     args: &PullOptions,
@@ -296,8 +299,8 @@ pub fn run_scoped(
                 key: row.key.clone(),
                 summary: summary.clone(),
                 file: existing.clone(),
-                error: e.message.clone(),
-            })
+                error: e.to_string(),
+            });
         };
         // No base: the file's own hash still says whether it was edited (ADR-0077).
         if let (None, Some(file)) = (&row.base, &existing) {
@@ -320,7 +323,7 @@ pub fn run_scoped(
                             continue;
                         };
                         let working_doc = IssueDoc::parse(&text)
-                            .map_err(|e| JiredError::generic(format!("{file}: {}", e.message)))?;
+                            .map_err(|e| JiredError::generic(format!("{file}: {e}")))?;
                         report.decided.push(Conflict {
                             key: row.key.clone(),
                             summary: summary.clone(),
@@ -410,7 +413,7 @@ pub fn run_scoped(
                 };
                 let base_doc = base.doc;
                 let working_doc = IssueDoc::parse(&working_text)
-                    .map_err(|e| JiredError::generic(format!("{file}: {}", e.message)))?;
+                    .map_err(|e| JiredError::generic(format!("{file}: {e}")))?;
 
                 let label = format!(
                     "{}@{}",
@@ -505,11 +508,11 @@ pub fn run_scoped(
             &mut report.warnings,
         ) {
             Ok(scheme) => report.permission_scheme = scheme,
-            Err(e) => report.warnings.push(format!(
-                "{}: {}",
-                crate::doc::permissions::FILE_NAME,
-                e.message
-            )),
+            Err(e) => {
+                report
+                    .warnings
+                    .push(format!("{}: {}", crate::doc::permissions::FILE_NAME, e));
+            }
         }
         let fetched = report
             .fetched
@@ -527,7 +530,7 @@ pub fn run_scoped(
             Err(e) => {
                 report
                     .warnings
-                    .push(format!("{}: {}", crate::doc::roles::FILE_NAME, e.message))
+                    .push(format!("{}: {}", crate::doc::roles::FILE_NAME, e));
             }
         }
         let fetched = report
@@ -545,7 +548,7 @@ pub fn run_scoped(
             Ok(screens) => report.project_screens = screens,
             Err(e) => report
                 .warnings
-                .push(format!("{}/: {}", crate::doc::screens::DIR, e.message)),
+                .push(format!("{}/: {}", crate::doc::screens::DIR, e)),
         }
     }
 
@@ -590,7 +593,7 @@ pub fn run_scoped(
                     key: write.key.clone(),
                     summary: write.summary.clone(),
                     file: write.previous.clone(),
-                    error: e.message.clone(),
+                    error: e.to_string(),
                 });
                 continue;
             }
@@ -645,11 +648,9 @@ pub fn run_scoped(
     for (key, file) in &attachment_folders {
         let dir = engine.projector.attachment_dir(file);
         if let Err(e) = attachments::settle(&engine.state, key, &dir) {
-            report.warnings.push(format!(
-                "{key}: cannot tidy {}: {}",
-                dir.display(),
-                e.message
-            ));
+            report
+                .warnings
+                .push(format!("{key}: cannot tidy {}: {}", dir.display(), e));
         }
     }
 
@@ -675,8 +676,8 @@ pub fn run_scoped(
                 &mut attachment_warnings,
             ) {
                 attachment_warnings.push(match &e.hint {
-                    Some(h) => format!("{key}: {} — {h}", e.message),
-                    None => format!("{key}: {}", e.message),
+                    Some(h) => format!("{key}: {e} — {h}"),
+                    None => format!("{key}: {e}"),
                 });
             }
         }
@@ -692,8 +693,7 @@ pub fn run_scoped(
                 report.groups = Some(groups);
             }
             Err(e) => report.warnings.push(format!(
-                "cannot rebuild grouping folders: {} — `jired doctor --regroup` retries it",
-                e.message
+                "cannot rebuild grouping folders: {e} — `jired doctor --regroup` retries it"
             )),
         }
     }
@@ -756,11 +756,8 @@ fn parse_snapshot(
     key: &str,
 ) -> Result<RemoteIssue> {
     crate::api::normalize::issue_from_json(raw, markup, fields).map_err(|e| {
-        JiredError::corrupt(format!(
-            "{key}: stored snapshot is unreadable: {}",
-            e.message
-        ))
-        .with_hint("delete .jired/state.db and run `jired fetch` to rebuild it")
+        JiredError::corrupt(format!("{key}: stored snapshot is unreadable: {e}"))
+            .with_hint("delete .jired/state.db and run `jired fetch` to rebuild it")
     })
 }
 
@@ -769,6 +766,10 @@ fn parse_snapshot(
 /// This is deliberately base→remote rather than "what the merge did": the
 /// question a pull answers is what arrived from Jira, and after a merge that is
 /// still the interesting half.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 fn field_changes(base: &IssueDoc, remote: &IssueDoc, names: &FieldMap) -> Vec<FieldChange> {
     let mut out = Vec::new();
 
@@ -1085,7 +1086,7 @@ fn noisy_custom_fields(updated: &[IssueChange]) -> Vec<String> {
         .into_iter()
         .filter(|(_, (n, _))| *n == updated.len())
         .map(|(id, (n, label))| {
-            let name = label.map(|l| format!(" ({l})")).unwrap_or_default();
+            let name = label.map_or_default(|l| format!(" ({l})"));
             format!(
                 "`{id}`{name} changed in all {n} updated issues; if nobody edits it, \
                  `jired config add ignored_custom_fields {id}` keeps it out of the files"
@@ -1109,7 +1110,7 @@ fn full_text(v: &serde_json::Value) -> Option<String> {
             .collect::<Vec<_>>()
             .join(", "),
         serde_json::Value::Object(map) if map.is_empty() => return None,
-        other => other.to_string(),
+        other @ serde_json::Value::Object(_) => other.to_string(),
     };
     let text = text.replace('\n', " ");
     let text = text.trim();
@@ -1198,7 +1199,7 @@ pub fn merge_docs(
     }
     // A list equal to one side keeps that side's order (ADR-0076).
     if links == working.frontmatter.link_pairs() && links != remote.frontmatter.link_pairs() {
-        out.frontmatter.links = working.frontmatter.links.clone();
+        out.frontmatter.links.clone_from(&working.frontmatter.links);
     } else if links != remote.frontmatter.link_pairs() {
         out.frontmatter.set_links(&links);
     }
@@ -1375,25 +1376,25 @@ fn take_side(field: &str, server: &IssueDoc, doc: &mut IssueDoc, theirs: bool) {
     }
     let (s, d) = (&server.frontmatter, &mut doc.frontmatter);
     match field {
-        "type" => d.issue_type = s.issue_type.clone(),
-        "status" => d.status = s.status.clone(),
-        "priority" => d.priority = s.priority.clone(),
-        "summary" => d.summary = s.summary.clone(),
-        "labels" => d.labels = s.labels.clone(),
-        "components" => d.components = s.components.clone(),
-        "assignee" => d.assignee = s.assignee.clone(),
-        "sprint" => d.sprint = s.sprint.clone(),
-        "parent" => d.parent = s.parent.clone(),
-        "epic" => d.epic = s.epic.clone(),
-        "fix_versions" => d.fix_versions = s.fix_versions.clone(),
-        "affects_versions" => d.affects_versions = s.affects_versions.clone(),
-        "links" => d.links = s.links.clone(),
+        "type" => d.issue_type.clone_from(&s.issue_type),
+        "status" => d.status.clone_from(&s.status),
+        "priority" => d.priority.clone_from(&s.priority),
+        "summary" => d.summary.clone_from(&s.summary),
+        "labels" => d.labels.clone_from(&s.labels),
+        "components" => d.components.clone_from(&s.components),
+        "assignee" => d.assignee.clone_from(&s.assignee),
+        "sprint" => d.sprint.clone_from(&s.sprint),
+        "parent" => d.parent.clone_from(&s.parent),
+        "epic" => d.epic.clone_from(&s.epic),
+        "fix_versions" => d.fix_versions.clone_from(&s.fix_versions),
+        "affects_versions" => d.affects_versions.clone_from(&s.affects_versions),
+        "links" => d.links.clone_from(&s.links),
         "story_points" => d.story_points = s.story_points,
         "custom" => d.custom = s.custom.clone(),
-        "children" => doc.children = server.children.clone(),
-        "extra_sections" => doc.extra_sections = server.extra_sections.clone(),
-        "checklist" => doc.checklist = server.checklist.clone(),
-        "preamble" => doc.preamble = server.preamble.clone(),
+        "children" => doc.children.clone_from(&server.children),
+        "extra_sections" => doc.extra_sections.clone_from(&server.extra_sections),
+        "checklist" => doc.checklist.clone_from(&server.checklist),
+        "preamble" => doc.preamble.clone_from(&server.preamble),
         _ => {}
     }
 }
@@ -1411,7 +1412,7 @@ fn merge_links(
     let (base, remote, working) = (base.link_pairs(), remote.link_pairs(), working.link_pairs());
     let mut out: Vec<(String, String)> = remote
         .iter()
-        .filter(|p| !(base.contains(p) && !working.contains(p)))
+        .filter(|p| !base.contains(p) || working.contains(p))
         .cloned()
         .collect();
     for added in working.iter().filter(|p| !base.contains(p)) {
@@ -1448,7 +1449,8 @@ fn merge_comments(
                     merged.push(format!("comment:{id}"));
                 }
                 let mut c = r.clone();
-                c.body = merge::apply(d, &r.body, &w.body, strategy).clone();
+                c.body
+                    .clone_from(merge::apply(d, &r.body, &w.body, strategy));
                 out.push(c);
             }
             _ => out.push(r.clone()),
@@ -1577,7 +1579,7 @@ mod tests {
                 key: "PROJ-1".into(),
                 id: "1".into(),
                 summary: summary.into(),
-                labels: labels.iter().map(|s| s.to_string()).collect(),
+                labels: labels.iter().map(ToString::to_string).collect(),
                 jired: SyncMeta::default(),
                 ..Default::default()
             },
@@ -1648,7 +1650,7 @@ mod tests {
         );
         let working = with_links(base.clone(), &[("relates to", "A-2")]);
         let out = merge_docs(&base, &remote, &working, Strategy::Abort, "PROJ-1");
-        assert!(out.conflicts.is_empty());
+        assert_eq!(out.conflicts, [] as [std::string::String; 0]);
         assert_eq!(
             out.doc.frontmatter.link_pairs(),
             [
@@ -1730,7 +1732,7 @@ mod tests {
         let working = remote.clone();
 
         let out = merge_docs(&base, &remote, &working, Strategy::Abort, "PROJ-1");
-        assert!(out.conflicts.is_empty());
+        assert_eq!(out.conflicts, [] as [std::string::String; 0]);
         assert_eq!(out.doc.frontmatter.summary, "Same");
     }
 
@@ -1833,7 +1835,7 @@ mod tests {
         let working = base.clone();
 
         let out = merge_docs(&base, &remote, &working, Strategy::Abort, "PROJ-1");
-        assert!(out.conflicts.is_empty());
+        assert_eq!(out.conflicts, [] as [std::string::String; 0]);
         assert_eq!(out.doc.comments.len(), 1);
     }
 
@@ -1882,7 +1884,7 @@ mod tests {
         assert_eq!(out.conflicts, vec!["worklog:w1"]);
 
         let out = merge_docs(&base, &remote, &base, Strategy::Abort, "PROJ-1");
-        assert!(out.conflicts.is_empty());
+        assert_eq!(out.conflicts, [] as [std::string::String; 0]);
         assert_eq!(out.doc.worklogs[0].time_spent, "2h");
     }
 
@@ -1893,7 +1895,7 @@ mod tests {
         remote.worklogs.push(worklog("w9", "30m", "triage"));
 
         let out = merge_docs(&base, &remote, &base, Strategy::Abort, "PROJ-1");
-        assert!(out.conflicts.is_empty());
+        assert_eq!(out.conflicts, [] as [std::string::String; 0]);
         assert_eq!(out.doc.worklogs.len(), 1);
     }
 
@@ -1912,6 +1914,6 @@ mod tests {
             Some("2026-08-17T00:00:00Z"),
             "a local edit to a read-only field must be discarded"
         );
-        assert!(out.conflicts.is_empty());
+        assert_eq!(out.conflicts, [] as [std::string::String; 0]);
     }
 }

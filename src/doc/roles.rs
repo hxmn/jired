@@ -43,7 +43,7 @@ impl RolesDoc {
             .parse()
             .map_err(|e: toml_edit::TomlError| invalid(format!("not valid TOML: {e}")))?;
         let mut roles = None;
-        for (key, item) in doc.as_table().iter() {
+        for (key, item) in doc.as_table() {
             match key {
                 "roles" => roles = Some(item),
                 other => {
@@ -156,8 +156,10 @@ Users = []
             ("Service Desk Team", &[]),
             ("Users", &[]),
         ] {
-            doc.roles
-                .insert(role.into(), members.iter().map(|m| m.to_string()).collect());
+            doc.roles.insert(
+                role.into(),
+                members.iter().map(ToString::to_string).collect(),
+            );
         }
         let notes = Notes {
             project: "DC".into(),

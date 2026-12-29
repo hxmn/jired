@@ -73,9 +73,10 @@ impl Warning {
     /// warning about no one file — a board move's — is the message alone,
     /// where it used to start with a bare `: `.
     pub fn line(&self) -> String {
-        match self.file.is_empty() {
-            true => self.message.clone(),
-            false => format!("{}: {}", self.file, self.message),
+        if self.file.is_empty() {
+            self.message.clone()
+        } else {
+            format!("{}: {}", self.file, self.message)
         }
     }
 }
@@ -182,6 +183,10 @@ pub struct StatusOptions {
     pub all: bool,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
     let engine = Engine::open(ctx)?;
     let files = engine.projector.scan()?;
@@ -267,7 +272,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         let working = match engine.projector.read(&file.relative) {
             Ok(d) => d,
             Err(e) => {
-                out_warn(ctx, &format!("{}: {}", file.relative, e.message));
+                out_warn(ctx, &format!("{}: {}", file.relative, e));
                 continue;
             }
         };
@@ -277,7 +282,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
                 file: file.relative.clone(),
                 message: format!(
                     "{}; push will refuse it",
-                    e.message.trim_start_matches(&format!("{}: ", row.key))
+                    e.to_string().trim_start_matches(&format!("{}: ", row.key))
                 ),
             });
         }

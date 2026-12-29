@@ -197,9 +197,10 @@ pub fn run(g: &GlobalArgs, args: &UsersArgs, out: Out) -> Result<ExitCode> {
     let name_width = crate::cli::cmd::list::column(found.iter().map(|p| p.display_name.len()), 28);
     let id_width = crate::cli::cmd::list::column(found.iter().map(|p| p.account_id.len()), 28);
     for p in &found {
-        let aka = match p.also_known_as.is_empty() {
-            true => String::new(),
-            false => style::out(DIM, format!("  (was {})", p.also_known_as.join(", "))),
+        let aka = if p.also_known_as.is_empty() {
+            String::new()
+        } else {
+            style::out(DIM, format!("  (was {})", p.also_known_as.join(", ")))
         };
         out.say(format!(
             "{} {} {}{aka}",

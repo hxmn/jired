@@ -112,9 +112,10 @@ pub fn unfinished_create<'a>(
         return None;
     }
     let temp_key = crate::project::naming::key_from_file_name(row.file_path.as_deref()?)?;
-    match temp_key.starts_with("NEW-") {
-        true => files.get(&temp_key),
-        false => None,
+    if temp_key.starts_with("NEW-") {
+        files.get(&temp_key)
+    } else {
+        None
     }
 }
 
@@ -129,9 +130,10 @@ pub fn check_identity(key: &str, id: &str, working: &crate::doc::Frontmatter) ->
     if working.key == key && !id_edited {
         return Ok(());
     }
-    let (field, was, now) = match working.key == key {
-        true => ("id", id, working.id.as_str()),
-        false => ("key", key, working.key.as_str()),
+    let (field, was, now) = if working.key == key {
+        ("id", id, working.id.as_str())
+    } else {
+        ("key", key, working.key.as_str())
     };
     Err(crate::error::JiredError::usage(format!(
         "{key}: the file's `{field}:` was edited to `{now}`, and it identifies the issue"

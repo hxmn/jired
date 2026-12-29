@@ -220,7 +220,7 @@ pub fn store(
         None => match keychain(entry_user, token) {
             Ok(stored) => Ok(stored),
             Err(e) => {
-                tracing::debug!("keychain unavailable: {}", e.message);
+                tracing::debug!("keychain unavailable: {}", e);
                 store(entry_user, token, allow_plaintext, Some(CredStore::LocalDb))
             }
         },
@@ -482,7 +482,7 @@ mod tests {
             CredStore::UserConfig,
         ] {
             assert_eq!(CredStore::parse(store.as_str()).unwrap(), store);
-            assert!(!store.describe().is_empty());
+            assert_ne!(store.describe(), "");
         }
         assert_eq!(
             CredStore::parse("mailbox")

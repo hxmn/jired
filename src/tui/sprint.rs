@@ -21,6 +21,7 @@ use chrono::{DateTime, Datelike, Duration, Local, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::{Line, Span};
 use ratatui::Frame;
+use std::fmt::Write as _;
 
 /// A board the sprint can be created on.
 #[derive(Debug, Clone, Default)]
@@ -338,10 +339,10 @@ impl SprintScreen {
         let count = self.on_board().len();
         let mut detail = format!("board {}", board.id);
         if !board.board_type.is_empty() {
-            detail.push_str(&format!("  ·  {}", board.board_type));
+            let _ = write!(detail, "  ·  {}", board.board_type);
         }
         if count > 0 {
-            detail.push_str(&format!("  ·  {count} sprints"));
+            let _ = write!(detail, "  ·  {count} sprints");
         }
         Some(detail)
     }
@@ -435,7 +436,7 @@ fn start_presets(now: DateTime<Utc>) -> Vec<Item> {
         out.push(preset(at_nine(now + Duration::days(days)), what));
     }
     let local = now.with_timezone(&Local);
-    let ahead = 7 - local.weekday().num_days_from_monday() as i64;
+    let ahead = 7 - i64::from(local.weekday().num_days_from_monday());
     out.push(preset(at_nine(now + Duration::days(ahead)), "next Monday"));
     out
 }
@@ -470,7 +471,6 @@ fn at_nine(when: DateTime<Utc>) -> DateTime<Utc> {
 mod tests {
     use super::*;
     use crate::tui::controller::keys::{ctrl, key, typed};
-    #[allow(unused_imports)]
     use crate::tui::controller::Overlay;
     use crate::tui::render_lines;
 
@@ -774,10 +774,9 @@ mod tests {
     }
 
     /// Print the screen, its lists and its help, for looking at:
-    /// `cargo test --lib sprint::tests::preview -- --ignored --nocapture`.
+    /// `cargo test --lib sprint::tests::the_screen_prints -- --nocapture`.
     #[test]
-    #[ignore]
-    fn preview() {
+    fn the_screen_prints_for_a_reader() {
         let mut s = screen();
         s.form.fields[START].set(Some("2026-09-01T09:00:00Z"));
         s.form.fields[END].set(Some("2026-09-15T09:00:00Z"));

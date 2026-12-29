@@ -1,7 +1,8 @@
 //! How `diff`'s report reads on a terminal.
 
 use crate::json::Out;
-use crate::sync::diff::*;
+use crate::sync::diff::{DiffMode, DiffReport};
+use std::fmt::Write as _;
 
 impl DiffReport {
     pub fn render(&self, out: Out, stat_only: bool) {
@@ -36,11 +37,12 @@ impl DiffReport {
                     .collect();
                 let mut line = format!("{:<key_width$} {}", issue.key, names.join(", "));
                 if added + removed > 0 {
-                    line.push_str(&format!(
+                    let _ = write!(
+                        line,
                         ", {} {}",
                         style::out(GREEN, format!("+{added}")),
                         style::out(RED, format!("-{removed}"))
-                    ));
+                    );
                 }
                 out.say(line);
             }

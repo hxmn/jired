@@ -24,7 +24,7 @@ pub struct Migration {
 /// silent downgrade would corrupt state the newer version depends on.
 pub fn migrate(conn: &Connection, name: &str, migrations: &[Migration]) -> Result<()> {
     let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    let latest = migrations.last().map(|m| m.version).unwrap_or(0);
+    let latest = migrations.last().map_or(0, |m| m.version);
 
     if current > latest {
         return Err(JiredError::corrupt(format!(

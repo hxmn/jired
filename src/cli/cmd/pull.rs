@@ -94,7 +94,8 @@ pub fn run(g: &GlobalArgs, args: &PullArgs, out: Out) -> Result<ExitCode> {
     ctx.lock()?;
 
     if !args.dry_run && matches!(args.effective_strategy(), Strategy::Theirs) {
-        let status = crate::sync::status::run(&mut ctx, &Default::default())?;
+        let status =
+            crate::sync::status::run(&mut ctx, &crate::sync::status::StatusOptions::default())?;
         let mut dirty: Vec<String> = status.dirty.into_iter().map(|d| d.key).collect();
         dirty.sort();
         let files: Vec<String> = status
@@ -155,6 +156,6 @@ pub fn closing_state(
         return None;
     }
     crate::sync::status::WorkspaceState::now(ctx)
-        .map_err(|e| tracing::debug!("cannot read the workspace state: {}", e.message))
+        .map_err(|e| tracing::debug!("cannot read the workspace state: {}", e))
         .ok()
 }

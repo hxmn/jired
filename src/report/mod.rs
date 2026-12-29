@@ -18,6 +18,7 @@ use crate::json::Out;
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveTime, Utc, Weekday};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use unicode_width::UnicodeWidthStr;
 
 /// Who a worklog belongs to when the file does not say and the account has no
@@ -86,12 +87,12 @@ impl Window {
         now: DateTime<Utc>,
         offset: FixedOffset,
     ) -> Option<Self> {
-        let days = (last - first).num_days() + 1;
-        if days < 1 || days > i64::from(MAX_DAYS) {
+        let days = u32::try_from((last - first).num_days() + 1).ok()?;
+        if !(1..=MAX_DAYS).contains(&days) {
             return None;
         }
         Some(Self {
-            days: days as u32,
+            days,
             since: midnight(first, offset),
             until: midnight(last + Duration::days(1), offset),
             offset,
@@ -440,6 +441,10 @@ impl TimeReport {
 
     /// [`TimeReport::build`], with the snapshots' word on who booked what and,
     /// with `rollup`, each sub-task's time filed under its top-level parent.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one case after another, over the same state"
+    )]
     pub fn build_with(
         window: &Window,
         me: &str,
@@ -484,7 +489,7 @@ impl TimeReport {
 
                 let author = match &w.id {
                     WorklogId::Existing(id) => lookup.authors.get(id),
-                    _ => None,
+                    WorklogId::New => None,
                 };
                 let who = match (w.author.trim(), me.trim(), author) {
                     ("", _, Some(a)) => a.display_name.as_str(),
@@ -506,22 +511,21 @@ impl TimeReport {
                         (None, None) => p.name == who,
                         _ => false,
                     });
-                let at = match found {
-                    Some(at) => at,
-                    None => {
-                        people.push(Person {
-                            name: who.to_string(),
-                            account_id: account_id.clone(),
-                            also_known_as: Vec::new(),
-                            seconds: 0,
-                            staged_seconds: 0,
-                            by_day: vec![0; columns],
-                            entries: 0,
-                            issues: Vec::new(),
-                        });
-                        names.push(Vec::new());
-                        people.len() - 1
-                    }
+                let at = if let Some(at) = found {
+                    at
+                } else {
+                    people.push(Person {
+                        name: who.to_string(),
+                        account_id: account_id.clone(),
+                        also_known_as: Vec::new(),
+                        seconds: 0,
+                        staged_seconds: 0,
+                        by_day: vec![0; columns],
+                        entries: 0,
+                        issues: Vec::new(),
+                    });
+                    names.push(Vec::new());
+                    people.len() - 1
                 };
                 match names[at].iter_mut().find(|(n, _)| n == who) {
                     Some((_, latest)) => *latest = (*latest).max(started),
@@ -537,23 +541,22 @@ impl TimeReport {
 
                 let own_key = &issue.frontmatter.key;
                 let key = rows.row_of(own_key);
-                let booked = match person.issues.iter().position(|i| i.key == key) {
-                    Some(at) => &mut person.issues[at],
-                    None => {
-                        let info = rows.outline(&key).cloned().unwrap_or_default();
-                        person.issues.push(IssueTime {
-                            key: key.clone(),
-                            summary: info.summary,
-                            issue_type: info.issue_type,
-                            parent: info.parent,
-                            rolled_up: Vec::new(),
-                            seconds: 0,
-                            staged_seconds: 0,
-                            by_day: vec![0; columns],
-                            entries: 0,
-                        });
-                        person.issues.last_mut().expect("just pushed")
-                    }
+                let booked = if let Some(at) = person.issues.iter().position(|i| i.key == key) {
+                    &mut person.issues[at]
+                } else {
+                    let info = rows.outline(&key).cloned().unwrap_or_default();
+                    person.issues.push(IssueTime {
+                        key: key.clone(),
+                        summary: info.summary,
+                        issue_type: info.issue_type,
+                        parent: info.parent,
+                        rolled_up: Vec::new(),
+                        seconds: 0,
+                        staged_seconds: 0,
+                        by_day: vec![0; columns],
+                        entries: 0,
+                    });
+                    person.issues.last_mut().expect("just pushed")
                 };
                 booked.seconds += seconds;
                 booked.by_day[column] += seconds;
@@ -646,6 +649,10 @@ impl TimeReport {
     /// The same grid, while it fits in a sensible line; past that the day
     /// columns are dropped rather than wrapped, since a wrapped grid is worse
     /// than no grid and the totals are what a wide window is asked for.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one case after another, over the same state"
+    )]
     pub fn render(&self, out: Out, show_issues: bool) {
         use crate::style::{self, BOLD, CYAN, DIM};
 
@@ -666,14 +673,15 @@ impl TimeReport {
             .people
             .iter()
             .map(|person| {
-                let issues = match show_issues {
-                    false => 0,
-                    true => person
+                let issues = if show_issues {
+                    person
                         .issues
                         .iter()
                         .map(|i| i.key.width() + 1 + i.summary.width() + 2)
                         .max()
-                        .unwrap_or(0),
+                        .unwrap_or(0)
+                } else {
+                    0
                 };
                 person.name.width().max(issues)
             })
@@ -686,9 +694,9 @@ impl TimeReport {
         if grid {
             let mut header = " ".repeat(name_width + 2);
             for date in &self.dates {
-                header.push_str(&format!("{:>CELL$}", column_head(date)));
+                let _ = write!(header, "{:>CELL$}", column_head(*date));
             }
-            header.push_str(&format!("{:>TOTAL$}", "total"));
+            let _ = write!(header, "{:>TOTAL$}", "total");
             out.say(style::out(DIM, header));
         }
 
@@ -696,7 +704,7 @@ impl TimeReport {
             let mut row = format!("  {}", pad(&person.name, name_width));
             if grid {
                 for seconds in &person.by_day {
-                    row.push_str(&format!("{:>CELL$}", format_cell(*seconds)));
+                    let _ = write!(row, "{:>CELL$}", format_cell(*seconds));
                 }
             }
             out.say(format!(
@@ -721,7 +729,7 @@ impl TimeReport {
                 );
                 if grid {
                     for seconds in &issue.by_day {
-                        row.push_str(&format!("{:>CELL$}", format_cell(*seconds)));
+                        let _ = write!(row, "{:>CELL$}", format_cell(*seconds));
                     }
                 }
                 out.say(format!(
@@ -735,9 +743,9 @@ impl TimeReport {
         if grid {
             let mut totals = format!("  {}", pad("all", name_width));
             for seconds in &self.by_day {
-                totals.push_str(&format!("{:>CELL$}", format_cell(*seconds)));
+                let _ = write!(totals, "{:>CELL$}", format_cell(*seconds));
             }
-            totals.push_str(&format!("{:>TOTAL$}", format_hm(self.seconds)));
+            let _ = write!(totals, "{:>TOTAL$}", format_hm(self.seconds));
             out.say(style::out(DIM, totals));
         }
 
@@ -772,23 +780,22 @@ fn issue_totals(people: &[Person], columns: usize) -> Vec<IssueTotal> {
     let mut out: Vec<IssueTotal> = Vec::new();
     for person in people {
         for i in &person.issues {
-            let at = match out.iter().position(|t| t.key == i.key) {
-                Some(at) => at,
-                None => {
-                    out.push(IssueTotal {
-                        key: i.key.clone(),
-                        summary: i.summary.clone(),
-                        issue_type: i.issue_type.clone(),
-                        parent: i.parent.clone(),
-                        rolled_up: Vec::new(),
-                        seconds: 0,
-                        staged_seconds: 0,
-                        by_day: vec![0; columns],
-                        entries: 0,
-                        people: Vec::new(),
-                    });
-                    out.len() - 1
-                }
+            let at = if let Some(at) = out.iter().position(|t| t.key == i.key) {
+                at
+            } else {
+                out.push(IssueTotal {
+                    key: i.key.clone(),
+                    summary: i.summary.clone(),
+                    issue_type: i.issue_type.clone(),
+                    parent: i.parent.clone(),
+                    rolled_up: Vec::new(),
+                    seconds: 0,
+                    staged_seconds: 0,
+                    by_day: vec![0; columns],
+                    entries: 0,
+                    people: Vec::new(),
+                });
+                out.len() - 1
             };
             let total = &mut out[at];
             total.seconds += i.seconds;
@@ -881,9 +888,12 @@ impl TableStyle {
     fn names(&self, people: &[&Person]) -> Vec<String> {
         let short: Vec<String> = people
             .iter()
-            .map(|p| match self.short_names {
-                true => short_name(&p.name),
-                false => p.name.clone(),
+            .map(|p| {
+                if self.short_names {
+                    short_name(&p.name)
+                } else {
+                    p.name.clone()
+                }
             })
             .collect();
         short
@@ -937,12 +947,22 @@ fn duration_seconds(text: &str) -> Option<u64> {
         _ => return None,
     };
     let n: f64 = text[..text.len() - unit.len_utf8()].trim().parse().ok()?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "`as` saturates, and the number is positive"
+    )]
     (n.is_finite() && n > 0.0).then(|| (n * scale).round() as u64)
 }
 
 /// Hours as a decimal with no more places than it needs: `40.5`, `8`, `0.25`.
 pub fn decimal_hours(seconds: u64) -> String {
-    let text = format!("{:.2}", seconds as f64 / 3600.0);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "two decimals of an hour, far coarser than the loss"
+    )]
+    let hours = seconds as f64 / 3600.0;
+    let text = format!("{hours:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
@@ -1014,7 +1034,7 @@ impl TimeReport {
         let people = style.order(&self.people);
         let names = style.names(&people);
         let mut head = vec!["Person".to_string()];
-        head.extend(self.dates.iter().map(|d| d.to_string()));
+        head.extend(self.dates.iter().map(ToString::to_string));
         head.push(style.total.clone());
         let mut rows: Vec<Vec<String>> = people
             .iter()
@@ -1048,9 +1068,10 @@ impl TimeReport {
             .iter()
             .map(|i| {
                 let key = style.key(&i.key);
-                let label = match i.summary.is_empty() {
-                    true => key,
-                    false => format!("{key} {}", i.summary),
+                let label = if i.summary.is_empty() {
+                    key
+                } else {
+                    format!("{key} {}", i.summary)
                 };
                 let mut row = vec![label];
                 for p in &people {
@@ -1129,7 +1150,7 @@ const TEXT_WIDTH: usize = 100;
 
 /// A day column's heading: `Su16`, `Mo17`. Two letters and the day of the
 /// month is the least that still says *which* day without a second header row.
-pub fn column_head(date: &NaiveDate) -> String {
+pub fn column_head(date: NaiveDate) -> String {
     let weekday = match date.weekday() {
         Weekday::Mon => "Mo",
         Weekday::Tue => "Tu",
@@ -1142,7 +1163,7 @@ pub fn column_head(date: &NaiveDate) -> String {
     format!("{weekday}{:02}", date.day())
 }
 
-pub fn is_weekend(date: &NaiveDate) -> bool {
+pub fn is_weekend(date: NaiveDate) -> bool {
     matches!(date.weekday(), Weekday::Sat | Weekday::Sun)
 }
 
@@ -1184,23 +1205,6 @@ pub fn heat(seconds: u64, peak: u64) -> char {
         3 => '▓',
         _ => '█',
     }
-}
-
-/// A proportion drawn in `cells` columns, the staged part of it hollow.
-///
-/// Staged time is real time — it is in the total either way — so it fills the
-/// bar; drawing it differently is what stops "on the server" and "on my disk"
-/// from looking like the same claim.
-#[cfg(test)]
-pub fn bar(share: f64, staged: f64, cells: usize) -> String {
-    let filled = ((share * cells as f64).round() as usize).min(cells);
-    let hollow = ((staged * cells as f64).round() as usize).min(filled);
-    format!(
-        "{}{}{}",
-        "█".repeat(filled - hollow),
-        "▒".repeat(hollow),
-        "·".repeat(cells - filled)
-    )
 }
 
 /// `text` in exactly `cells` columns: padded, or cut with an ellipsis.
@@ -1680,7 +1684,7 @@ mod tests {
         let flat = TimeReport::build_with(&week(), "", &issues, &lookup, false);
         let sub = flat.issues.iter().find(|i| i.key == "PROJ-143").unwrap();
         assert_eq!(sub.parent.as_deref(), Some("PROJ-142"));
-        assert!(sub.rolled_up.is_empty());
+        assert_eq!(sub.rolled_up, [] as [std::string::String; 0]);
     }
 
     /// The table a sprint review pastes: issues down the side, a column per
@@ -1749,19 +1753,9 @@ mod tests {
     #[test]
     fn a_column_heading_names_the_weekday_and_the_day() {
         let date = NaiveDate::from_ymd_opt(2026, 8, 22).unwrap();
-        assert_eq!(column_head(&date), "Sa22");
-        assert!(is_weekend(&date));
-        assert!(!is_weekend(&NaiveDate::from_ymd_opt(2026, 8, 20).unwrap()));
-    }
-
-    #[test]
-    fn a_bar_is_as_full_as_the_share_it_draws() {
-        assert_eq!(bar(0.0, 0.0, 4), "····");
-        assert_eq!(bar(0.5, 0.0, 4), "██··");
-        assert_eq!(bar(1.0, 0.0, 4), "████");
-        assert_eq!(bar(1.4, 0.0, 4), "████", "rounding cannot overflow the bar");
-        assert_eq!(bar(1.0, 0.5, 4), "██▒▒");
-        assert_eq!(bar(0.5, 1.0, 4), "▒▒··", "never more hollow than filled");
+        assert_eq!(column_head(date), "Sa22");
+        assert!(is_weekend(date));
+        assert!(!is_weekend(NaiveDate::from_ymd_opt(2026, 8, 20).unwrap()));
     }
 
     #[test]

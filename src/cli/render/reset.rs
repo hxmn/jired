@@ -1,7 +1,7 @@
 //! How `reset`'s report reads on a terminal.
 
 use crate::json::Out;
-use crate::sync::reset::*;
+use crate::sync::reset::ResetReport;
 
 impl ResetReport {
     /// The listing, shown as a preview before the question and again as the
@@ -33,7 +33,7 @@ impl ResetReport {
         for key in &self.moves_undone {
             out.say(format!(
                 "  {}  {}",
-                style::out(CYAN, format!("{:<width$}", key)),
+                style::out(CYAN, format!("{key:<width$}")),
                 style::out(DIM, "board move put back")
             ));
         }

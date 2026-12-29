@@ -82,9 +82,10 @@ pub fn run(g: &GlobalArgs, args: &SetArgs, out: Out) -> Result<ExitCode> {
     ctx.lock()?;
     let engine = crate::sync::Engine::open(&mut ctx)?;
     // Push never sends a `custom:` copy of story points (ADR-0054).
-    let field = match engine.field_map()?.story_points.contains(&field) {
-        true => "story_points".to_string(),
-        false => field,
+    let field = if engine.field_map()?.story_points.contains(&field) {
+        "story_points".to_string()
+    } else {
+        field
     };
     let value = list_if_many(
         args.value.trim(),
@@ -102,7 +103,7 @@ pub fn run(g: &GlobalArgs, args: &SetArgs, out: Out) -> Result<ExitCode> {
     };
     let outcome = stage::finish(
         &mut ctx,
-        staged,
+        &staged,
         &Wording {
             what: &shown,
             verb: "set",

@@ -193,7 +193,7 @@ fn words(name: &str) -> Vec<String> {
     out
 }
 
-fn assert_none(found: Vec<String>, rule: &str) {
+fn assert_none(found: &[String], rule: &str) {
     assert!(
         found.is_empty(),
         "docs/CONVENTIONS.md, {rule}:\n{}",
@@ -244,7 +244,7 @@ fn a_plain_comment_is_one_line_with_a_link() {
         }
     }
     assert_none(
-        found,
+        &found,
         "rule 7: a comment is one line, on its own line, naming an existing ADR or SPEC or a URL",
     );
 }
@@ -263,7 +263,7 @@ fn every_unsafe_block_says_why_it_is_sound() {
             }
         }
     }
-    assert_none(found, "rule 7.2");
+    assert_none(&found, "rule 7.2");
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn names_are_short_and_from_the_domain() {
             }
         }
     }
-    assert_none(found, "naming");
+    assert_none(&found, "naming");
 }
 
 #[test]
@@ -333,7 +333,7 @@ fn documents_are_numbered_and_in_their_directory() {
         }
         assert!(!seen.is_empty(), "docs/{dir} is empty");
     }
-    assert_none(found, "where everything else goes");
+    assert_none(&found, "where everything else goes");
 }
 
 #[test]
@@ -346,13 +346,13 @@ fn links_between_documents_lead_somewhere() {
         let text = std::fs::read_to_string(&file).unwrap();
         for target in text.split("](").skip(1).filter_map(|t| t.split(')').next()) {
             let path = target.split('#').next().unwrap();
-            let is_file = path.ends_with(".md") || path.ends_with('/');
+            let is_file = path.strip_suffix(".md").is_some() || path.ends_with('/');
             if is_file && !path.contains("://") && !file.parent().unwrap().join(path).exists() {
                 found.push(format!("{}: {target}", file.display()));
             }
         }
     }
-    assert_none(found, "a link to a document that is not there");
+    assert_none(&found, "a link to a document that is not there");
 }
 
 #[test]
@@ -388,7 +388,7 @@ fn the_makefile_has_the_required_targets() {
             found.push(format!("`{name}` is not .PHONY"));
         }
     }
-    assert_none(found, "Makefile");
+    assert_none(&found, "Makefile");
 }
 
 #[test]

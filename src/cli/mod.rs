@@ -72,13 +72,17 @@ pub struct Cli {
 /// options are what the reader sees first.
 #[derive(Args, Debug, Clone, Default)]
 #[command(next_help_heading = "Global options", next_display_order = 900)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of the command"
+)]
 pub struct GlobalArgs {
     /// Emit machine-readable JSON on stdout; human text goes to stderr
     #[arg(long, global = true)]
     pub json: bool,
 
     /// Never prompt; fail with exit code 7 if a required value is missing
-    /// [env: JIRED_NO_INPUT] [config: ui.no_input]
+    /// [env: `JIRED_NO_INPUT`] [config: `ui.no_input`]
     #[arg(long, global = true)]
     pub no_input: bool,
 
@@ -135,17 +139,17 @@ pub struct GlobalArgs {
     #[arg(long, global = true, value_name = "PATH", value_hint = clap::ValueHint::FilePath)]
     pub config: Option<PathBuf>,
 
-    /// Project key [env: JIRED_PROJECT] [config: workspace.project]
+    /// Project key [env: `JIRED_PROJECT`] [config: workspace.project]
     #[arg(long, global = true, value_name = "KEY")]
     pub project: Option<String>,
 
     /// Extra CA bundle (PEM) for self-signed instances
-    /// [env: JIRED_CA_CERT] [config: tls.ca_cert]
+    /// [env: `JIRED_CA_CERT`] [config: `tls.ca_cert`]
     #[arg(long, global = true, value_name = "PATH", value_hint = clap::ValueHint::FilePath)]
     pub ca_cert: Option<PathBuf>,
 
     /// Skip TLS certificate verification (dangerous)
-    /// [env: JIRED_INSECURE] [config: tls.insecure]
+    /// [env: `JIRED_INSECURE`] [config: tls.insecure]
     #[arg(long, global = true)]
     pub insecure: bool,
 }
@@ -173,23 +177,23 @@ impl GlobalArgs {
 #[derive(Args, Clone, Default)]
 #[command(next_help_heading = "Connection")]
 pub struct ConnectionArgs {
-    /// Jira base URL [env: JIRED_URL] [config: server.url]
+    /// Jira base URL [env: `JIRED_URL`] [config: server.url]
     #[arg(long, value_name = "URL")]
     pub url: Option<String>,
 
-    /// API token or personal access token [env: JIRED_TOKEN]
+    /// API token or personal access token [env: `JIRED_TOKEN`]
     #[arg(long, value_name = "TOKEN", hide_env_values = true)]
     pub token: Option<String>,
 
-    /// Account email for Jira Cloud [env: JIRED_EMAIL] [config: auth.email]
+    /// Account email for Jira Cloud [env: `JIRED_EMAIL`] [config: auth.email]
     #[arg(long, value_name = "EMAIL")]
     pub email: Option<String>,
 
-    /// Authentication method [env: JIRED_AUTH] [config: auth.kind]
+    /// Authentication method [env: `JIRED_AUTH`] [config: auth.kind]
     #[arg(long, value_name = "KIND")]
     pub auth: Option<crate::api::AuthKind>,
 
-    /// Deployment kind [env: JIRED_DEPLOYMENT] [config: server.deployment]
+    /// Deployment kind [env: `JIRED_DEPLOYMENT`] [config: server.deployment]
     #[arg(long, value_name = "KIND")]
     pub deployment: Option<crate::api::Deployment>,
 
@@ -376,12 +380,12 @@ pub fn main() -> std::process::ExitCode {
                 .with_detail("clap", format!("{:?}", e.kind()))
                 .with_hint("`jired help` lists the commands, `jired <command> --help` their flags");
             eprintln!("{}", err.to_json());
-            return std::process::ExitCode::from(err.exit_code().as_i32() as u8);
+            return err.exit_code().into();
         }
         Err(e) => e.exit(),
     };
-    let code = run(cli);
-    std::process::ExitCode::from(code.as_i32() as u8)
+    let code = run(&cli);
+    code.into()
 }
 
 /// `--json` among the arguments, for an error clap raises before there is a
@@ -390,12 +394,13 @@ fn wants_json() -> bool {
     std::env::args_os().skip(1).any(|a| a == "--json")
 }
 
-pub fn run(cli: Cli) -> ExitCode {
+pub fn run(cli: &Cli) -> ExitCode {
     // A reading command's output is its answer, not narration (ADR-0062).
     let quiet = cli.global.quiet && !prints_its_answer(&cli.command);
-    let out = match cli.global.silent {
-        true => Out::silent(cli.global.json),
-        false => Out::new(cli.global.json, quiet),
+    let out = if cli.global.silent {
+        Out::silent(cli.global.json)
+    } else {
+        Out::new(cli.global.json, quiet)
     };
     crate::style::init(cli.global.color_choice());
     crate::json::set_shape(crate::json::Shape {
@@ -415,7 +420,7 @@ pub fn run(cli: Cli) -> ExitCode {
     }
 
     // A closed pipe must not turn a later failure into success (ADR-0062).
-    let result = dispatch(&cli, out);
+    let result = dispatch(cli, out);
 
     match result {
         Ok(code) => code,
@@ -493,7 +498,7 @@ fn dispatch(cli: &Cli, out: Out) -> crate::error::Result<ExitCode> {
         Command::Boards(a) => cmd::list::run_boards(g, a, out),
         Command::Clean(a) => cmd::clean::run(g, a, out),
         Command::Comment(a) => cmd::comment::run(g, a, out),
-        Command::Completion(a) => cmd::completion::run(a, out),
+        Command::Completion(a) => Ok(cmd::completion::run(a)),
         Command::Config(a) => cmd::config::run(g, a, out),
         Command::Create(a) => cmd::create::run(g, a, out),
         Command::Diff(a) => cmd::diff::run(g, a, out),
@@ -607,12 +612,11 @@ fn json_panic_hook() {
         previous(info);
         let place = info
             .location()
-            .map(|l| format!(" at {}:{}", l.file(), l.line()))
-            .unwrap_or_default();
+            .map_or_default(|l| format!(" at {}:{}", l.file(), l.line()));
         let what = info
             .payload()
             .downcast_ref::<&str>()
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "a panic with no message".into());
         let err = JiredError::generic(format!("jired crashed: {what}{place}"))
@@ -675,6 +679,24 @@ mod tests {
         Cli::command().debug_assert();
     }
 
+    /// Collects the global flags each command below `cmd` does not take.
+    fn collect_missing(
+        cmd: &clap::Command,
+        path: &str,
+        globals: &[&str],
+        missing: &mut Vec<String>,
+    ) {
+        for sub in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
+            let path = format!("{path} {}", sub.get_name());
+            for long in globals {
+                if !sub.get_arguments().any(|a| a.get_long() == Some(long)) {
+                    missing.push(format!("{path} --{long}"));
+                }
+            }
+            collect_missing(sub, &path, globals, missing);
+        }
+    }
+
     /// clap names an argument after its struct field, and a command's own
     /// argument sharing an id with a global one replaces it there: a
     /// `--field` stored in `fields` was how `transition --fields` came to be
@@ -690,19 +712,8 @@ mod tests {
             .collect();
         assert!(globals.contains(&"fields"), "{globals:?}");
 
-        fn walk(cmd: &clap::Command, path: &str, globals: &[&str], missing: &mut Vec<String>) {
-            for sub in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
-                let path = format!("{path} {}", sub.get_name());
-                for long in globals {
-                    if !sub.get_arguments().any(|a| a.get_long() == Some(long)) {
-                        missing.push(format!("{path} --{long}"));
-                    }
-                }
-                walk(sub, &path, globals, missing);
-            }
-        }
         let mut missing = Vec::new();
-        walk(&root, "jired", &globals, &mut missing);
+        collect_missing(&root, "jired", &globals, &mut missing);
         assert!(missing.is_empty(), "global flags refused: {missing:?}");
     }
 
@@ -769,7 +780,10 @@ mod tests {
             path(&["jired", "--json", "role", "create", "QA", "-v"]),
             ["role", "create"]
         );
-        assert!(path(&["jired", "--no-such-flag"]).is_empty());
+        assert_eq!(
+            path(&["jired", "--no-such-flag"]),
+            [] as [std::string::String; 0]
+        );
     }
 
     /// What names one project or one server cannot go to every workspace.

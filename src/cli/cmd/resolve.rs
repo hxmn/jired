@@ -17,6 +17,10 @@ use crate::sync::{merge, Engine};
 use clap::Args;
 
 #[derive(Args, Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of the command"
+)]
 pub struct ResolveArgs {
     /// Issues to resolve: keys or file paths (default: all conflicted)
     #[arg(value_delimiter = ',')]
@@ -38,6 +42,10 @@ pub struct ResolveArgs {
     pub list: bool,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn run(g: &GlobalArgs, args: &ResolveArgs, out: Out) -> Result<ExitCode> {
     if args.field.is_some() && (args.ours || args.theirs || args.done) {
         return Err(crate::cli::not_yet(
@@ -139,20 +147,19 @@ pub fn run(g: &GlobalArgs, args: &ResolveArgs, out: Out) -> Result<ExitCode> {
             }
         }
     }
-    let report = match behind.is_empty() {
-        true => None,
-        false => {
-            let pull_args = crate::sync::pull::PullOptions {
-                no_fetch: true,
-                strategy,
-                ..Default::default()
-            };
-            Some(crate::sync::pull::run_scoped(
-                &mut ctx,
-                &pull_args,
-                Some(&behind),
-            )?)
-        }
+    let report = if behind.is_empty() {
+        None
+    } else {
+        let pull_args = crate::sync::pull::PullOptions {
+            no_fetch: true,
+            strategy,
+            ..Default::default()
+        };
+        Some(crate::sync::pull::run_scoped(
+            &mut ctx,
+            &pull_args,
+            Some(&behind),
+        )?)
     };
     // The pull clears only the issues it wrote; every key here is decided (ADR-0055).
     for key in &keys {

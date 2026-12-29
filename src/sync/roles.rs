@@ -126,10 +126,10 @@ pub fn refresh(engine: &Engine, client: &dyn JiraApi, project: &str) -> Result<S
     let roles = match read_all(client, project) {
         Ok(roles) => roles,
         Err(e) => {
-            tracing::debug!("cannot read the project roles: {}", e.message);
+            tracing::debug!("cannot read the project roles: {}", e);
             return Ok(SchemeFetch {
                 status: "unavailable",
-                reason: Some(e.message.clone()),
+                reason: Some(e.to_string()),
             });
         }
     };
@@ -167,6 +167,10 @@ pub(crate) fn stored(
 /// names no project, or no fetch has read them. A problem with the file never
 /// fails the pull — the issues are what a pull is for — so it is said in
 /// `warnings` and the file is left as it was.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn pull(
     ctx: &mut Context,
     engine: &Engine,
@@ -230,10 +234,7 @@ pub fn pull(
             write = Some(remote_doc.clone());
         }
         Some(Err(e)) => {
-            warnings.push(format!(
-                "{} — fix it, or delete it and pull again",
-                e.message
-            ));
+            warnings.push(format!("{e} — fix it, or delete it and pull again"));
             result.outcome = "unsynced";
             settle = false;
         }
@@ -386,7 +387,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<RolesStatus>> 
             return Ok(Some(status(
                 "invalid",
                 (Vec::new(), Vec::new()),
-                vec![e.message.clone()],
+                vec![e.to_string()],
             )))
         }
     };
@@ -426,8 +427,8 @@ struct MemberOp {
     pair: (String, String),
 }
 
-fn refused(err: JiredError) -> Result<Option<IssueResult>> {
-    Ok(Some(IssueResult::failed(FILE_NAME, &err)))
+fn refused(err: &JiredError) -> IssueResult {
+    IssueResult::failed(FILE_NAME, err)
 }
 
 fn invalid(problems: &[String]) -> JiredError {
@@ -456,8 +457,7 @@ fn resolve_member(
             Ok(Some(_)) => {}
             Ok(None) => return Err(format!("`{role}`: there is no user `{name}`")),
             Err(e) => warnings.push(format!(
-                "{FILE_NAME}: cannot look up the user `{name}` ({}); it is sent as written",
-                e.message
+                "{FILE_NAME}: cannot look up the user `{name}` ({e}); it is sent as written"
             )),
         },
         _ => match crate::api::block_on(client.find_group(&name)) {
@@ -472,8 +472,7 @@ fn resolve_member(
             }
             Ok(None) => return Err(format!("`{role}`: there is no group named `{name}`")),
             Err(e) => warnings.push(format!(
-                "{FILE_NAME}: cannot look up the group `{name}` ({}); it is sent as written",
-                e.message
+                "{FILE_NAME}: cannot look up the group `{name}` ({e}); it is sent as written"
             )),
         },
     }
@@ -494,6 +493,10 @@ fn resolve_member(
 /// `None` when the file has nothing to send. Every refusal is a result rather
 /// than an `Err`: roles that cannot be pushed are no reason to lose the report
 /// of the issues that were.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn push(
     ctx: &mut Context,
     engine: &Engine,
@@ -515,7 +518,7 @@ pub fn push(
     };
     let working = match RolesDoc::parse(&text) {
         Ok(doc) => doc,
-        Err(e) => return refused(e),
+        Err(e) => return Ok(Some(refused(&e))),
     };
     let Some(base) = stored(engine, &project, SchemeSide::Base)? else {
         // A rebuilt `state.db` has no base; an equal file has nothing to send (ADR-0081).
@@ -523,10 +526,10 @@ pub fn push(
         if remote.is_some_and(|r| to_doc(&r, &project).0.memberships() == working.memberships()) {
             return Ok(None);
         }
-        return refused(
-            JiredError::conflict(format!("{FILE_NAME} has no synced copy to compare against"))
+        return Ok(Some(refused(
+            &JiredError::conflict(format!("{FILE_NAME} has no synced copy to compare against"))
                 .with_hint("run `jired pull` first"),
-        );
+        )));
     };
     let base_doc = to_doc(&base, &project).0;
     let problems = validate(&working, &base_doc);
@@ -541,17 +544,17 @@ pub fn push(
         return Ok(None);
     }
     if !problems.errors.is_empty() {
-        return refused(invalid(&problems.errors));
+        return Ok(Some(refused(&invalid(&problems.errors))));
     }
 
     let live = match read_all(client, &project) {
         Ok(live) => live,
-        Err(e) => return refused(e),
+        Err(e) => return Ok(Some(refused(&e))),
     };
     let live_doc = to_doc(&live, &project).0;
     if live_doc.memberships() != base_doc.memberships() && !args.force && !args.refresh_stale {
-        return refused(
-            JiredError::conflict(
+        return Ok(Some(refused(
+            &JiredError::conflict(
                 "the project's role members changed on the server since the last pull",
             )
             .with_detail("file", FILE_NAME)
@@ -559,7 +562,7 @@ pub fn push(
                 "`jired pull` merges them in — members merge as a set and cannot \
                      conflict — or `jired push --force` sends your changes on top",
             ),
-        );
+        )));
     }
 
     let deployment = engine.account.deployment;
@@ -596,7 +599,7 @@ pub fn push(
         }
     }
     if !errors.is_empty() {
-        return refused(invalid(&errors));
+        return Ok(Some(refused(&invalid(&errors))));
     }
     // After every addition, so a role handed over is never empty (ADR-0081).
     for c in &removed {
@@ -653,7 +656,7 @@ pub fn push(
         match sent {
             Ok(()) => reports.push(report(op, OpOutcome::Done, None)),
             Err(e) => {
-                reports.push(report(op, OpOutcome::Failed, Some(e.message.clone())));
+                reports.push(report(op, OpOutcome::Failed, Some(e.to_string())));
                 first_error = Some(e);
             }
         }
@@ -735,7 +738,7 @@ mod tests {
         RolesDoc {
             roles: roles
                 .iter()
-                .map(|(r, ms)| (r.to_string(), ms.iter().map(|m| m.to_string()).collect()))
+                .map(|(r, ms)| (r.to_string(), ms.iter().map(ToString::to_string).collect()))
                 .collect(),
         }
     }
@@ -747,8 +750,8 @@ mod tests {
         ])
     }
 
-    fn only_problem(working: RolesDoc) -> Problems {
-        validate(&working, &base())
+    fn only_problem(working: &RolesDoc) -> Problems {
+        validate(working, &base())
     }
 
     #[test]
@@ -758,7 +761,7 @@ mod tests {
 
     #[test]
     fn a_role_the_project_does_not_have_is_an_error_naming_role_create() {
-        let p = only_problem(doc(&[
+        let p = only_problem(&doc(&[
             ("Developers", &["group:dc-ops", "user:jane"]),
             ("Users", &[]),
             ("QA", &["user:jane"]),
@@ -769,19 +772,18 @@ mod tests {
 
     #[test]
     fn a_deleted_role_line_is_an_error_not_remove_everyone() {
-        let p = only_problem(doc(&[("Users", &[])]));
+        let p = only_problem(&doc(&[("Users", &[])]));
         assert_eq!(p.errors.len(), 1, "{p:?}");
         assert!(p.errors[0].contains("`Developers = []`"), "{p:?}");
-        assert!(
-            only_problem(doc(&[("Developers", &["group:dc-ops", "user:jane"])]))
-                .errors
-                .is_empty()
+        assert_eq!(
+            only_problem(&doc(&[("Developers", &["group:dc-ops", "user:jane"])])).errors,
+            [] as [std::string::String; 0]
         );
     }
 
     #[test]
     fn a_member_of_another_kind_or_without_a_name_is_an_error() {
-        let p = only_problem(doc(&[
+        let p = only_problem(&doc(&[
             (
                 "Developers",
                 &["group:dc-ops", "user:jane", "projectRole:Users"],
@@ -800,7 +802,7 @@ mod tests {
 
     #[test]
     fn emptying_a_role_is_a_warning() {
-        let p = only_problem(doc(&[("Developers", &[]), ("Users", &[])]));
+        let p = only_problem(&doc(&[("Developers", &[]), ("Users", &[])]));
         assert!(p.errors.is_empty(), "{p:?}");
         assert_eq!(p.warnings.len(), 1, "{p:?}");
     }

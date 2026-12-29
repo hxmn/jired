@@ -60,7 +60,7 @@ impl Projector {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            if !name.ends_with(".md") || name.starts_with('.') {
+            if !naming::is_markdown(name) || name.starts_with('.') {
                 continue;
             }
             let Some(key) = naming::key_from_file_name(name) else {
@@ -102,7 +102,7 @@ impl Projector {
         let path = self.path_of(relative);
         let text = std::fs::read_to_string(&path).map_err(crate::error::io_ctx("read", &path))?;
         IssueDoc::parse(&text).map_err(|e| {
-            JiredError::new(e.kind, format!("{}: {}", relative, e.message))
+            JiredError::new(e.kind, format!("{relative}: {e}"))
                 .with_details(e.details.clone())
                 .with_detail("file", relative)
                 .with_hint(
@@ -133,9 +133,7 @@ impl Projector {
             .filter(|prev| self.path_of(prev).exists())
             .unwrap_or(&target);
         let path = self.path_of(written);
-        let unchanged = std::fs::read_to_string(&path)
-            .map(|existing| existing == text)
-            .unwrap_or(false);
+        let unchanged = std::fs::read_to_string(&path).is_ok_and(|existing| existing == text);
         if !unchanged {
             std::fs::create_dir_all(&self.root)
                 .map_err(crate::error::io_ctx("create", &self.root))?;

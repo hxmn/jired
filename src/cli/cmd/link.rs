@@ -135,7 +135,7 @@ pub fn run_link(g: &GlobalArgs, args: &LinkArgs, out: Out) -> Result<ExitCode> {
     })?;
     finish(
         &mut ctx,
-        staged,
+        &staged,
         "link",
         &targets,
         stage::Sending {
@@ -160,7 +160,7 @@ pub fn run_unlink(g: &GlobalArgs, args: &UnlinkArgs, out: Out) -> Result<ExitCod
     })?;
     finish(
         &mut ctx,
-        staged,
+        &staged,
         "unlink",
         &targets,
         stage::Sending {
@@ -174,7 +174,7 @@ pub fn run_unlink(g: &GlobalArgs, args: &UnlinkArgs, out: Out) -> Result<ExitCod
 
 fn finish(
     ctx: &mut Context,
-    staged: Vec<stage::Staged>,
+    staged: &[stage::Staged],
     operation: &str,
     targets: &[Target],
     sending: stage::Sending,
@@ -270,22 +270,21 @@ fn canonical(target: Target, types: &[crate::api::IssueLinkType]) -> Result<Targ
         .iter()
         .flat_map(|t| [&t.outward, &t.inward])
         .find(|d| d.eq_ignore_ascii_case(&direction));
-    match found {
-        Some(spelled) => Ok(Target::Issue(spelled.clone(), key)),
-        None => {
-            let mut known: Vec<String> = types
-                .iter()
-                .flat_map(|t| [t.outward.clone(), t.inward.clone()])
-                .collect();
-            known.sort();
-            known.dedup();
-            Err(JiredError::usage(format!(
-                "`{direction}` is not a link direction this Jira knows"
-            ))
-            .with_detail("direction", direction)
-            .with_detail("known", serde_json::json!(known))
-            .with_hint(format!("one of: {}", known.join(", "))))
-        }
+    if let Some(spelled) = found {
+        Ok(Target::Issue(spelled.clone(), key))
+    } else {
+        let mut known: Vec<String> = types
+            .iter()
+            .flat_map(|t| [t.outward.clone(), t.inward.clone()])
+            .collect();
+        known.sort();
+        known.dedup();
+        Err(JiredError::usage(format!(
+            "`{direction}` is not a link direction this Jira knows"
+        ))
+        .with_detail("direction", direction)
+        .with_detail("known", serde_json::json!(known))
+        .with_hint(format!("one of: {}", known.join(", "))))
     }
 }
 
@@ -313,13 +312,13 @@ fn add(fm: &mut Frontmatter, targets: &[Target]) -> bool {
                 .retain(|m| !m.iter().any(|(d, v)| d == WEB && parse_web(v).0 == *url));
         }
         let line = BTreeMap::from([(kind.clone(), value)]);
-        let at = match kind == WEB {
-            true => fm.links.len(),
-            false => fm
-                .links
+        let at = if kind == WEB {
+            fm.links.len()
+        } else {
+            fm.links
                 .iter()
                 .position(|m| m.contains_key(WEB))
-                .unwrap_or(fm.links.len()),
+                .unwrap_or(fm.links.len())
         };
         fm.links.insert(at, line);
         changed = true;
@@ -424,6 +423,9 @@ mod tests {
             &mut fm,
             &[Target::Web("https://wiki.example/x".into(), String::new())]
         ));
-        assert!(fm.links.is_empty());
+        assert_eq!(
+            fm.links,
+            [] as [std::collections::BTreeMap<std::string::String, std::string::String>; 0]
+        );
     }
 }

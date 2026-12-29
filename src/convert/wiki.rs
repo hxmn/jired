@@ -28,6 +28,7 @@
 use crate::convert::ast::{
     inline_text, normalize_inlines, Block, Document, Inline, ListItem, RawRef, RawStore, Table,
 };
+use std::fmt::Write as _;
 
 /// Parse Jira wiki markup into the internal AST, capturing macros and other
 /// unrepresentable constructs into `store`.
@@ -322,7 +323,7 @@ fn split_row(line: &str, header: bool) -> Vec<&str> {
             b'\\' => i += 1 + inner[i + 1..].chars().next().map_or(0, char::len_utf8),
             b'[' => i = bracket_end(inner, i).map_or(i + 1, |close| close + 1),
             b'{' if inner[i..].starts_with("{{") => {
-                i = code_span(inner, i).map_or(i + 2, |(_, _, end)| end)
+                i = code_span(inner, i).map_or(i + 2, |(_, _, end)| end);
             }
             _ if inner[i..].starts_with(sep) => {
                 cells.push(&inner[cell_start..i]);
@@ -403,7 +404,7 @@ fn separators(line: &str) -> (usize, usize) {
             b'\\' => i += 1 + inner[i + 1..].chars().next().map_or(0, char::len_utf8),
             b'[' => i = bracket_end(inner, i).map_or(i + 1, |close| close + 1),
             b'{' if inner[i..].starts_with("{{") => {
-                i = code_span(inner, i).map_or(i + 2, |(_, _, end)| end)
+                i = code_span(inner, i).map_or(i + 2, |(_, _, end)| end);
             }
             b'|' if inner[i..].starts_with("||") => {
                 doubles += 1;
@@ -462,8 +463,7 @@ fn trim_block_body(body: &str) -> &str {
         .or_else(|| body.strip_prefix('\n'))
         .unwrap_or(body);
     body.strip_suffix('\n')
-        .map(|b| b.strip_suffix('\r').unwrap_or(b))
-        .unwrap_or(body)
+        .map_or(body, |b| b.strip_suffix('\r').unwrap_or(b))
 }
 
 struct MacroSpan {
@@ -610,6 +610,10 @@ fn parse_inlines(text: &str, store: &mut RawStore) -> Vec<Inline> {
 /// not open inside one of its own kind: `-a #-b--` is one strikethrough with
 /// hyphens in it, not one inside another, which Markdown has no way to write
 /// and would flatten, changing the text an untouched push sends.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 fn parse_inlines_in(text: &str, store: &mut RawStore, within: Option<u8>) -> Vec<Inline> {
     let b = text.as_bytes();
     let mut out: Vec<Inline> = Vec::new();
@@ -636,17 +640,16 @@ fn parse_inlines_in(text: &str, store: &mut RawStore, within: Option<u8>) -> Vec
                 out.push(Inline::LineBreak);
                 i += 1;
             }
-            b'{' if text[i..].starts_with("{{") => match code_span(text, i) {
-                Some((from, to, end)) => {
+            b'{' if text[i..].starts_with("{{") => {
+                if let Some((from, to, end)) = code_span(text, i) {
                     flush(&mut buf, &mut out);
                     out.push(Inline::Code(text[from..to].to_string()));
                     i = end;
-                }
-                None => {
+                } else {
                     buf.push('{');
                     i += 1;
                 }
-            },
+            }
             b'{' => {
                 if let Some((delim, from, to, end)) = braced_mark(text, i) {
                     flush(&mut buf, &mut out);
@@ -683,17 +686,16 @@ fn parse_inlines_in(text: &str, store: &mut RawStore, within: Option<u8>) -> Vec
                     }
                 }
             }
-            b'!' => match image_end(text, i) {
-                Some(close) => {
+            b'!' => {
+                if let Some(close) = image_end(text, i) {
                     flush(&mut buf, &mut out);
                     out.push(parse_image(&text[i..=close], store));
                     i = close + 1;
-                }
-                None => {
+                } else {
                     buf.push('!');
                     i += 1;
                 }
-            },
+            }
             b'[' => match bracket_end(text, i) {
                 Some(close) if close > i + 1 => {
                     flush(&mut buf, &mut out);
@@ -706,21 +708,19 @@ fn parse_inlines_in(text: &str, store: &mut RawStore, within: Option<u8>) -> Vec
                 }
             },
             d @ (b'*' | b'_' | b'-') => {
-                match mark_close(text, i, &text[i..i + 1]).filter(|_| within != Some(d)) {
-                    Some(close) => {
-                        flush(&mut buf, &mut out);
-                        let inner = parse_inlines_in(&text[i + 1..close], store, Some(d));
-                        out.push(match d {
-                            b'*' => Inline::Strong(inner),
-                            b'_' => Inline::Emphasis(inner),
-                            _ => Inline::Strike(inner),
-                        });
-                        i = close + 1;
-                    }
-                    None => {
-                        buf.push(d as char);
-                        i += 1;
-                    }
+                if let Some(close) = mark_close(text, i, &text[i..=i]).filter(|_| within != Some(d))
+                {
+                    flush(&mut buf, &mut out);
+                    let inner = parse_inlines_in(&text[i + 1..close], store, Some(d));
+                    out.push(match d {
+                        b'*' => Inline::Strong(inner),
+                        b'_' => Inline::Emphasis(inner),
+                        _ => Inline::Strike(inner),
+                    });
+                    i = close + 1;
+                } else {
+                    buf.push(d as char);
+                    i += 1;
                 }
             }
             // Read as text, these went back escaped and stopped being marks (ADR-0039).
@@ -732,37 +732,33 @@ fn parse_inlines_in(text: &str, store: &mut RawStore, within: Option<u8>) -> Vec
                     i += 1;
                     continue;
                 } else {
-                    &text[i..i + 1]
+                    &text[i..=i]
                 };
-                match mark_close(text, i, delim) {
-                    Some(close) => {
-                        flush(&mut buf, &mut out);
-                        let end = close + delim.len();
-                        out.push(Inline::Raw(phrase_region(
-                            &text[i..end],
-                            &text[i + delim.len()..close],
-                            delim,
-                            store,
-                        )));
-                        i = end;
-                    }
-                    None => {
-                        buf.push(b[i] as char);
-                        i += 1;
-                    }
+                if let Some(close) = mark_close(text, i, delim) {
+                    flush(&mut buf, &mut out);
+                    let end = close + delim.len();
+                    out.push(Inline::Raw(phrase_region(
+                        &text[i..end],
+                        &text[i + delim.len()..close],
+                        delim,
+                        store,
+                    )));
+                    i = end;
+                } else {
+                    buf.push(b[i] as char);
+                    i += 1;
                 }
             }
-            c if c.is_ascii_uppercase() => match issue_key_end(text, i) {
-                Some(end) => {
+            c if c.is_ascii_uppercase() => {
+                if let Some(end) = issue_key_end(text, i) {
                     flush(&mut buf, &mut out);
                     out.push(Inline::IssueKey(text[i..end].to_string()));
                     i = end;
-                }
-                None => {
+                } else {
                     buf.push(c as char);
                     i += 1;
                 }
-            },
+            }
             _ => {
                 let ch = text[i..].chars().next().unwrap_or('\u{fffd}');
                 buf.push(ch);
@@ -916,26 +912,22 @@ fn parse_bracket(content: &str, store: &mut RawStore) -> Inline {
             display: user,
         };
     }
-    match split_unescaped(content) {
-        Some((label, rest)) => Inline::Link {
+    if let Some((label, rest)) = split_unescaped(content) {
+        return Inline::Link {
             text: parse_inlines(label, store),
             // A third field is a link tip, which Markdown has no place for (SPEC-0010).
             href: unescape(rest.split('|').next().unwrap_or(rest).trim()),
-        },
-        // A bare `[href]` shows its target; an empty text would show nothing (SPEC-0010).
-        None => {
-            let href = unescape(content.trim());
-            let shown = href.strip_prefix('^').unwrap_or(&href).to_string();
-            Inline::Link {
-                text: if shown.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![Inline::Text(shown)]
-                },
-                href,
-            }
-        }
+        };
     }
+    // A bare `[href]` shows its target; an empty text would show nothing (SPEC-0010).
+    let href = unescape(content.trim());
+    let shown = href.strip_prefix('^').unwrap_or(&href).to_string();
+    let text = if shown.is_empty() {
+        Vec::new()
+    } else {
+        vec![Inline::Text(shown)]
+    };
+    Inline::Link { text, href }
 }
 
 /// Find the closing delimiter of a `*bold*`-style span on the same line.
@@ -949,7 +941,7 @@ fn mark_close(text: &str, open: usize, delim: &str) -> Option<usize> {
     if let Some(prev) = text[..open].chars().next_back() {
         // An escaped character is no run: `\**b*` is a star, then bold (SPEC-0009).
         let escaped = text[..open - prev.len_utf8()].ends_with('\\');
-        if !opens_after(prev, d) && !(escaped && !prev.is_alphanumeric()) {
+        if !(opens_after(prev, d) || escaped && !prev.is_alphanumeric()) {
             return None;
         }
     }
@@ -958,10 +950,7 @@ fn mark_close(text: &str, open: usize, delim: &str) -> Option<usize> {
     if next == d || next.is_whitespace() {
         return None;
     }
-    let limit = text[body..]
-        .find('\n')
-        .map(|rel| body + rel)
-        .unwrap_or(text.len());
+    let limit = text[body..].find('\n').map_or(text.len(), |rel| body + rel);
 
     let mut prev = next;
     let mut prev_escaped = false;
@@ -1172,7 +1161,7 @@ fn render_list(
                 }
                 Block::BulletList(sub) => lines.push(render_list(sub, '*', &bullet, store, ctx)),
                 Block::OrderedList { items: sub, .. } => {
-                    lines.push(render_list(sub, '#', &bullet, store, ctx))
+                    lines.push(render_list(sub, '#', &bullet, store, ctx));
                 }
                 other => {
                     if let Some(s) = render_block(other, store, ctx) {
@@ -1334,9 +1323,9 @@ struct Line<'a> {
 }
 
 impl Line<'_> {
-    /// The character at `i`, `None` past either end of the line.
-    fn at(&self, i: isize) -> Option<char> {
-        let i = usize::try_from(i).ok()?;
+    /// The character at `i`, `None` before the text or past either end of the line.
+    fn at(&self, i: Option<usize>) -> Option<char> {
+        let i = i?;
         (self.start..self.end).contains(&i).then(|| self.chars[i])
     }
 
@@ -1352,9 +1341,9 @@ impl Line<'_> {
                 i += 1;
                 continue;
             }
-            let prev = self.at(i as isize - 1);
+            let prev = self.at(i.checked_sub(1));
             // The reader meets the escape's backslash here, not the character (ADR-0041).
-            let next = match self.at((i + n) as isize) {
+            let next = match self.at(Some(i + n)) {
                 Some(_) if escape[i + n] => Some('\\'),
                 other => other,
             };
@@ -1397,7 +1386,7 @@ impl Line<'_> {
             if self.chars[i] != '!' || in_url[i] {
                 continue;
             }
-            let opens = match self.at(i as isize + 1) {
+            let opens = match self.at(Some(i + 1)) {
                 Some(c) => !c.is_whitespace(),
                 None => self.open_after,
             };
@@ -1433,7 +1422,7 @@ fn push_mark(
         return;
     }
     if touches_word(out, delimiter, next) {
-        out.push_str(&format!("{{{delimiter}}}{inner}{{{delimiter}}}"));
+        let _ = write!(out, "{{{delimiter}}}{inner}{{{delimiter}}}");
     } else {
         out.push(delimiter);
         out.push_str(&inner);
@@ -1465,6 +1454,10 @@ fn escape_in_brackets(label: &str) -> String {
     out
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
     let mut out = String::new();
     for (k, i) in inlines.iter().enumerate() {
@@ -1539,9 +1532,9 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
                     || label == *href
                     || href.strip_prefix('^') == Some(label.as_str())
                 {
-                    out.push_str(&format!("[{href}]"));
+                    let _ = write!(out, "[{href}]");
                 } else {
-                    out.push_str(&format!("[{label}|{href}]"));
+                    let _ = write!(out, "[{label}|{href}]");
                 }
             }
             Inline::Mention { id, display } => {
@@ -1552,7 +1545,7 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
                     continue;
                 }
                 let user = &escape_in_brackets(user);
-                out.push_str(&format!("[~{user}]"));
+                let _ = write!(out, "[~{user}]");
             }
             Inline::IssueKey(k) => out.push_str(k),
             Inline::Image { src } => {
@@ -1565,7 +1558,7 @@ fn render_inlines(inlines: &[Inline], store: &RawStore, ctx: Ctx) -> String {
                     out.push_str(src);
                     out.push('!');
                 } else {
-                    out.push_str(&format!("[{}]", escape_in_brackets(src)));
+                    let _ = write!(out, "[{}]", escape_in_brackets(src));
                 }
             }
             Inline::LineBreak => out.push('\n'),

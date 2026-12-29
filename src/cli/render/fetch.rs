@@ -1,7 +1,7 @@
 //! How `fetch`'s report reads on a terminal.
 
 use crate::json::Out;
-use crate::sync::fetch::*;
+use crate::sync::fetch::FetchReport;
 
 impl FetchReport {
     pub fn render(&self, out: Out) {

@@ -37,8 +37,7 @@ pub fn scheme_from_json(v: &Value) -> Option<PermissionScheme> {
     let grants = v
         .get("permissions")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(grant_from_json).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.iter().filter_map(grant_from_json).collect());
     Some(PermissionScheme {
         id: id_of(v.get("id")?)?,
         name: text(v.get("name")).unwrap_or_default(),
@@ -79,7 +78,7 @@ pub fn scheme_list_from_json(v: &Value) -> Vec<SchemeSummary> {
     let mut list: Vec<SchemeSummary> = v
         .get("permissionSchemes")
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(|s| {
                     Some(SchemeSummary {
@@ -89,8 +88,7 @@ pub fn scheme_list_from_json(v: &Value) -> Vec<SchemeSummary> {
                     })
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     list.sort_by(|a, b| {
         a.name
             .to_lowercase()
@@ -176,7 +174,7 @@ pub fn roles_from_json(v: &Value) -> Vec<ProjectRole> {
 pub fn groups_from_json(v: &Value) -> Vec<GroupRef> {
     v.get("groups")
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(|g| {
                     Some(GroupRef {
@@ -186,7 +184,6 @@ pub fn groups_from_json(v: &Value) -> Vec<GroupRef> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// One user, from either deployment's `user` lookup.
@@ -255,13 +252,12 @@ pub fn create_scheme(
                 let holder: Map<String, Value> = g
                     .get("holder")
                     .and_then(Value::as_object)
-                    .map(|h| {
+                    .map_or_default(|h| {
                         h.iter()
                             .filter(|(k, _)| HOLDER_MEMBERS.contains(&k.as_str()))
                             .map(|(k, v)| (k.clone(), v.clone()))
                             .collect()
-                    })
-                    .unwrap_or_default();
+                    });
                 serde_json::json!({ "holder": holder, "permission": g.get("permission") })
             })
             .collect();
@@ -565,7 +561,7 @@ mod tests {
         assert_eq!(list[0].id, "0");
         assert_eq!(list[0].description.as_deref(), Some("The first"));
         assert_eq!(list[2].description, None);
-        assert!(scheme_list_from_json(&json!({})).is_empty());
+        assert_eq!(scheme_list_from_json(&json!({})), vec![]);
     }
 
     #[test]

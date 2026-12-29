@@ -1,7 +1,15 @@
 //! The `JiraApi` trait and its parts — the seam every deployment difference
 //! stops at.
 
-use crate::api::model::*;
+use crate::api::model::{
+    Board, BoardColumn, ChangelogEntry, DirectoryUser, FieldMeta, Filter, FilterInput,
+    FilterListing, FilterUpdate, GlobalPermissions, GrantInput, GroupPage, GroupRef, HolderUser,
+    IssueLinkType, IssueType, Myself, NewUser, PermissionDef, PermissionScheme, Priority, Project,
+    ProjectRole, RemoteAttachment, RemoteComment, RemoteIssue, RemoteWorklog, Resolution, RichText,
+    RoleMember, RoleMembers, SchemeSummary, ScreenField, ScreenMeta, ScreenTab, ScreenWiring,
+    ServerInfo, ShareInput, Sprint, SprintInput, SprintUpdate, StatusListing, Transition, UserRef,
+    UserUpdate, Version, VersionInput, VersionUpdate, WebAccess, WorklogInput,
+};
 use crate::api::Deployment;
 use crate::error::Result;
 use async_trait::async_trait;
@@ -116,7 +124,7 @@ pub trait Server: Send + Sync {
     /// The REST modules this server describes about itself.
     ///
     /// Empty when it describes none, which is the whole answer for Cloud: an
-    /// Atlassian-hosted site serves no WADL, and the OpenAPI document that
+    /// Atlassian-hosted site serves no WADL, and the `OpenAPI` document that
     /// covers it is published by Atlassian rather than by the site.
     fn spec_modules(&self) -> Vec<SpecModule>;
 
@@ -619,7 +627,13 @@ pub async fn search_all(
         on_page(&page);
         let count = page.issues.len();
         all.extend(page.issues);
-        match next_page(count, all.len(), page.total, page.next_page_token, &token) {
+        match next_page(
+            count,
+            all.len(),
+            page.total,
+            page.next_page_token,
+            token.as_deref(),
+        ) {
             Page::Next(next) => {
                 query.page_token = next.clone();
                 token = next;
@@ -654,11 +668,11 @@ pub(crate) fn next_page(
     seen: usize,
     total: usize,
     next_token: Option<String>,
-    last_token: &Option<String>,
+    last_token: Option<&str>,
 ) -> Page {
     match next_token {
         // A token given before means the walk is not advancing (SPEC-0004).
-        Some(next) if Some(&next) == last_token.as_ref() => Page::Short,
+        Some(next) if Some(next.as_str()) == last_token => Page::Short,
         Some(_) if count == 0 => Page::Short,
         Some(next) => Page::Next(Some(next)),
         None if seen >= total => Page::Done,
@@ -675,22 +689,22 @@ mod tests {
     /// total is reached; each one is a reason to ask again, not to stop.
     #[test]
     fn a_short_page_is_not_the_last_one() {
-        assert_eq!(next_page(50, 50, 120, None, &None), Page::Next(None));
-        assert_eq!(next_page(20, 120, 120, None, &None), Page::Done);
-        assert_eq!(next_page(0, 0, 0, None, &None), Page::Done);
+        assert_eq!(next_page(50, 50, 120, None, None), Page::Next(None));
+        assert_eq!(next_page(20, 120, 120, None, None), Page::Done);
+        assert_eq!(next_page(0, 0, 0, None, None), Page::Done);
     }
 
     /// Running out before the total, or a token that does not move, is a
     /// walk that did not cover the search.
     #[test]
     fn a_walk_that_runs_out_early_is_short() {
-        assert_eq!(next_page(0, 50, 120, None, &None), Page::Short);
+        assert_eq!(next_page(0, 50, 120, None, None), Page::Short);
         let t = Some("t1".to_string());
+        assert_eq!(next_page(10, 10, 0, t.clone(), None), Page::Next(t.clone()));
+        assert_eq!(next_page(10, 20, 0, t.clone(), t.as_deref()), Page::Short);
         assert_eq!(
-            next_page(10, 10, 0, t.clone(), &None),
-            Page::Next(t.clone())
+            next_page(0, 20, 0, Some("t2".into()), t.as_deref()),
+            Page::Short
         );
-        assert_eq!(next_page(10, 20, 0, t.clone(), &t), Page::Short);
-        assert_eq!(next_page(0, 20, 0, Some("t2".into()), &t), Page::Short);
     }
 }

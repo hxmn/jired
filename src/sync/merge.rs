@@ -171,7 +171,7 @@ fn slice_lines(lines: &[&str], start: usize, len: usize) -> Vec<String> {
         .iter()
         .skip(start)
         .take(len)
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect()
 }
 
@@ -223,7 +223,7 @@ pub fn merge_text(base: &str, ours: &str, theirs: &str) -> TextMerge {
         pending.extend(
             base_lines[cursor..first.start]
                 .iter()
-                .map(|l| l.to_string()),
+                .map(std::string::ToString::to_string),
         );
 
         // Grown until neither side reaches in, or deleted lines come back (ADR-0076).
@@ -258,7 +258,11 @@ pub fn merge_text(base: &str, ours: &str, theirs: &str) -> TextMerge {
         }
         cursor = region.end;
     }
-    pending.extend(base_lines[cursor..].iter().map(|l| l.to_string()));
+    pending.extend(
+        base_lines[cursor..]
+            .iter()
+            .map(std::string::ToString::to_string),
+    );
     flush(&mut hunks, &mut pending);
     TextMerge { hunks }
 }
@@ -292,11 +296,19 @@ impl Region {
         let mut out = Vec::new();
         let mut at = self.start;
         for c in side {
-            out.extend(base[at..c.start].iter().map(|l| l.to_string()));
+            out.extend(
+                base[at..c.start]
+                    .iter()
+                    .map(std::string::ToString::to_string),
+            );
             out.extend(c.lines.iter().cloned());
             at = c.end;
         }
-        out.extend(base[at..self.end].iter().map(|l| l.to_string()));
+        out.extend(
+            base[at..self.end]
+                .iter()
+                .map(std::string::ToString::to_string),
+        );
         out
     }
 }

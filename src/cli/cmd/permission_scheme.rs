@@ -208,15 +208,12 @@ pub fn run_list(g: &GlobalArgs, _args: &PermissionSchemesArgs, out: Out) -> Resu
 fn show(g: &GlobalArgs, args: &ShowArgs, out: Out) -> Result<ExitCode> {
     let mut s = connect_instance(g, out)?;
     let client = s.client.as_ref();
-    let scheme = match &args.scheme {
-        Some(arg) => {
-            let found = resolve(&all(client)?, arg)?;
-            crate::api::block_on(client.permission_scheme_by_id(&found.id))?
-        }
-        None => {
-            let project = s.ctx.resolver.require("workspace.project")?;
-            crate::api::block_on(client.permission_scheme(&project))?
-        }
+    let scheme = if let Some(arg) = &args.scheme {
+        let found = resolve(&all(client)?, arg)?;
+        crate::api::block_on(client.permission_scheme_by_id(&found.id))?
+    } else {
+        let project = s.ctx.resolver.require("workspace.project")?;
+        crate::api::block_on(client.permission_scheme(&project))?
     };
     out.say(format!("{} (id {})", scheme.name, scheme.id));
     if let Some(d) = &scheme.description {
@@ -471,6 +468,10 @@ const FILE_WRITTEN: &str = "written";
 const FILE_LEFT: &str = "left";
 const FILE_NONE: &str = "none";
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn assign(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
     let mut s = connect(g, out)?;
     let client = s.client.as_ref();
@@ -526,8 +527,7 @@ fn assign(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
         target.name,
         target.id,
         from.as_ref()
-            .map(|f| format!(" instead of \"{}\"", f.name))
-            .unwrap_or_default()
+            .map_or_default(|f| format!(" instead of \"{}\"", f.name))
     );
     if !confirm(&question, s.ctx.yes, s.ctx.resolver.interactive())? {
         out.say("cancelled — nothing was changed");
@@ -569,8 +569,7 @@ fn assign(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
                 file = FILE_WRITTEN;
             }
             Err(e) => out.warn(format!(
-                "cannot list the permissions ({}): run `jired pull` to write the new scheme's file",
-                e.message
+                "cannot list the permissions ({e}): run `jired pull` to write the new scheme's file"
             )),
         }
     }
@@ -717,7 +716,7 @@ mod tests {
             missing,
             [("CREATE_ISSUES".to_string(), "group:qa".to_string())]
         );
-        assert!(extra.is_empty());
+        assert_eq!(extra, [] as [(std::string::String, std::string::String); 0]);
         let wiped = scheme(&[]);
         assert_eq!(grants_differ(&a, &wiped).0.len(), 2);
     }

@@ -38,6 +38,22 @@ use ratatui::{Frame, Terminal};
 use std::io::Stderr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// `count` rows or columns, as the terminal measures them.
+fn cells(count: usize) -> u16 {
+    u16::try_from(count).unwrap_or(u16::MAX)
+}
+
+/// Where a list of `len` rows puts its cursor after a move by `delta`. A single
+/// step wraps round the ends; a longer one, such as a page, stops at them.
+fn moved(selected: usize, delta: isize, len: usize) -> usize {
+    let last = len.saturating_sub(1);
+    match delta {
+        1 if selected >= last => 0,
+        -1 if selected == 0 => last,
+        _ => selected.saturating_add_signed(delta).min(last),
+    }
+}
+
 /// What a key press did to a screen.
 pub enum Flow<T> {
     /// Keep running.
@@ -84,12 +100,17 @@ pub trait Screen {
 /// caller that cannot render escape sequences is better served by prompts.
 pub fn available() -> bool {
     use std::io::IsTerminal;
-    if std::env::var_os("JIRED_NO_TUI").is_some_and(|v| !v.is_empty()) {
+    if is_opted_out(std::env::var_os("JIRED_NO_TUI").as_deref()) {
         return false;
     }
     std::io::stdin().is_terminal()
         && std::io::stderr().is_terminal()
         && std::env::var("TERM").as_deref() != Ok("dumb")
+}
+
+/// Whether the value of `JIRED_NO_TUI` asks for prompts instead of screens.
+fn is_opted_out(no_tui: Option<&std::ffi::OsStr>) -> bool {
+    no_tui.is_some_and(|v| !v.is_empty())
 }
 
 /// Run a screen to completion, returning `None` when the user cancelled.
@@ -204,21 +225,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn availability_can_be_switched_off_from_the_environment() {
-        temp_env_var("JIRED_NO_TUI", "1", || assert!(!available()));
-    }
-
-    fn temp_env_var(key: &str, value: &str, f: impl FnOnce()) {
-        #[allow(unsafe_code)]
-        // SAFETY: no other test reads or writes this variable.
-        unsafe {
-            std::env::set_var(key, value)
-        };
-        f();
-        #[allow(unsafe_code)]
-        // SAFETY: as above.
-        unsafe {
-            std::env::remove_var(key)
-        };
+    fn screens_can_be_switched_off_from_the_environment() {
+        assert!(is_opted_out(Some("1".as_ref())));
+        assert!(
+            !is_opted_out(Some("".as_ref())),
+            "set to nothing is not set"
+        );
+        assert!(!is_opted_out(None));
     }
 }

@@ -80,21 +80,20 @@ pub fn run(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
         )
         .with_sprints(&engine.state.sprints()?);
         let mut screen = EditScreen::new(&key, &catalog, &before);
-        match crate::tui::run(&mut screen)? {
-            Some(edits) => (write_back(&engine, doc, &file, &edits)?, edits),
-            None => {
-                out.say("no changes");
-                out.emit(
-                    "edit",
-                    &EditReport {
-                        key,
-                        file,
-                        changed: Vec::new(),
-                        pushed: None,
-                    },
-                );
-                return Ok(ExitCode::Success);
-            }
+        if let Some(edits) = crate::tui::run(&mut screen)? {
+            (write_back(&engine, doc, &file, &edits)?, edits)
+        } else {
+            out.say("no changes");
+            out.emit(
+                "edit",
+                &EditReport {
+                    key,
+                    file,
+                    changed: Vec::new(),
+                    pushed: None,
+                },
+            );
+            return Ok(ExitCode::Success);
         }
     } else if ctx.resolver.interactive() {
         external_editor(&engine, &file, out)?;
@@ -328,9 +327,9 @@ pub fn report_push(report: &PushReport, out: Out) {
 }
 
 /// Where a body comes from: the flag, a pipe, or the user's editor.
-pub fn message_or_stdin(message: &Option<String>, what: &str) -> Result<String> {
+pub fn message_or_stdin(message: Option<&str>, what: &str) -> Result<String> {
     if let Some(m) = message {
-        return Ok(m.clone());
+        return Ok(m.to_string());
     }
     if !crate::cli::context::is_interactive() {
         let mut buf = String::new();
@@ -371,7 +370,7 @@ pub fn edit_in_editor(what: &str, initial: &str) -> Result<String> {
 
     let status = std::process::Command::new("sh")
         .arg("-c")
-        .arg(format!("{editor} \"$1\"",))
+        .arg(format!("{editor} \"$1\""))
         .arg("sh")
         .arg(&path)
         .status()

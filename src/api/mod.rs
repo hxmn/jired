@@ -223,7 +223,7 @@ pub fn probe(
         token: token.clone(),
         tls: tls.clone(),
     };
-    let client = open_client(conn)?;
+    let client = open_client(&conn)?;
     block_on(async move {
         let info = client.server_info().await?;
         if let Some(deployment) = info.deployment {
@@ -279,7 +279,7 @@ fn fixture_dir() -> Option<std::path::PathBuf> {
 }
 
 /// Build a client for a connection, honouring fixture mode.
-pub fn open_client(conn: Connection) -> Result<Box<dyn JiraApi>> {
+pub fn open_client(conn: &Connection) -> Result<Box<dyn JiraApi>> {
     #[cfg(feature = "fixtures")]
     if let Some(dir) = fixture_dir() {
         return Ok(Box::new(fixture::FixtureClient::open(
@@ -290,7 +290,7 @@ pub fn open_client(conn: Connection) -> Result<Box<dyn JiraApi>> {
     make_client(conn)
 }
 
-pub fn make_client(conn: Connection) -> Result<Box<dyn JiraApi>> {
+pub fn make_client(conn: &Connection) -> Result<Box<dyn JiraApi>> {
     let deployment = conn.deployment;
     let http = http::HttpClient::new(conn)?;
     Ok(match deployment {
@@ -332,11 +332,7 @@ pub fn worklogs_are_paged(issue: &model::RemoteIssue) -> bool {
 /// the struct knew about was dropped before it could reach one. This is why
 /// the worklog completion, which has worked this way since it was written,
 /// had never actually put a missing worklog in a file.
-pub fn set_comments(
-    issue: &mut model::RemoteIssue,
-    values: Vec<serde_json::Value>,
-    markup: Markup,
-) {
+pub fn set_comments(issue: &mut model::RemoteIssue, values: &[serde_json::Value], markup: Markup) {
     issue.raw["fields"]["comment"] = serde_json::json!({
         "comments": values,
         "total": values.len(),
@@ -347,11 +343,7 @@ pub fn set_comments(
 }
 
 /// The same for worklogs. See [`set_comments`].
-pub fn set_worklogs(
-    issue: &mut model::RemoteIssue,
-    values: Vec<serde_json::Value>,
-    markup: Markup,
-) {
+pub fn set_worklogs(issue: &mut model::RemoteIssue, values: &[serde_json::Value], markup: Markup) {
     issue.raw["fields"]["worklog"] = serde_json::json!({
         "worklogs": values,
         "total": values.len(),

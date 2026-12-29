@@ -17,6 +17,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
+/// A JSON number that counts things, `None` when it is not one.
+pub fn count(v: &Value) -> Option<usize> {
+    usize::try_from(v.as_u64()?).ok()
+}
+
 /// Read every entry of a page, reporting the ones that do not fit.
 ///
 /// `what` names the listing in the warning, so a reader can tell which call

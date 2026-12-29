@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
-        sql: r#"
+        sql: r"
 CREATE TABLE workspace (key TEXT PRIMARY KEY, value TEXT);
 
 CREATE TABLE issue (
@@ -105,11 +105,11 @@ CREATE TABLE transition_cache (
   issue_key TEXT NOT NULL, tid TEXT NOT NULL, name TEXT, to_status TEXT,
   required_fields TEXT, fetched_at TEXT, PRIMARY KEY (issue_key, tid)
 );
-"#,
+",
     },
     Migration {
         version: 2,
-        sql: r#"
+        sql: r"
 CREATE TABLE changelog (
   issue_key  TEXT NOT NULL,
   entry_id   TEXT NOT NULL,
@@ -119,7 +119,7 @@ CREATE TABLE changelog (
   PRIMARY KEY (issue_key, entry_id)
 );
 CREATE INDEX changelog_issue ON changelog(issue_key, created);
-"#,
+",
     },
     // A fetch cannot rebuild this, but losing it costs only a sort order (ADR-0017).
     Migration {
@@ -128,7 +128,7 @@ CREATE INDEX changelog_issue ON changelog(issue_key, created);
     },
     Migration {
         version: 4,
-        sql: r#"
+        sql: r"
 CREATE TABLE version (
   id      TEXT PRIMARY KEY,
   project TEXT NOT NULL,
@@ -136,7 +136,7 @@ CREATE TABLE version (
   raw     TEXT NOT NULL
 );
 CREATE INDEX version_project ON version(project, name);
-"#,
+",
     },
     // Marks jired's own copy, so the next push does not send it back (ADR-0079).
     Migration {
@@ -397,13 +397,12 @@ impl StateStore {
     }
 
     pub fn set_fetch_resume_at(&self, at: Option<&DateTime<Utc>>) -> Result<()> {
-        match at {
-            Some(at) => self.set_meta("fetch_resume_at", &crate::api::model::format_timestamp(at)),
-            None => {
-                self.conn
-                    .execute("DELETE FROM workspace WHERE key = 'fetch_resume_at'", [])?;
-                Ok(())
-            }
+        if let Some(at) = at {
+            self.set_meta("fetch_resume_at", &crate::api::model::format_timestamp(at))
+        } else {
+            self.conn
+                .execute("DELETE FROM workspace WHERE key = 'fetch_resume_at'", [])?;
+            Ok(())
         }
     }
 
@@ -883,7 +882,7 @@ impl StateStore {
                     a.id,
                     issue.key,
                     a.filename,
-                    a.size as i64,
+                    stored(a.size),
                     a.mime,
                     a.author,
                     a.created.as_ref().map(crate::api::model::format_timestamp),
@@ -905,7 +904,7 @@ impl StateStore {
             Ok(crate::api::RemoteAttachment {
                 id: r.get(0)?,
                 filename: r.get(1)?,
-                size: r.get::<_, i64>(2)? as u64,
+                size: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
                 mime: r.get(3)?,
                 created: r
                     .get::<_, Option<String>>(4)?
@@ -976,7 +975,7 @@ impl StateStore {
              VALUES (?1, ?2, ?3, ?4, ?5, 1)
              ON CONFLICT(issue_key, id) DO UPDATE SET
                sha256 = excluded.sha256, downloaded = 1, deleted_remote = 0",
-            params![id, issue_key, filename, size as i64, sha256],
+            params![id, issue_key, filename, stored(size), sha256],
         )?;
         Ok(())
     }
@@ -1301,7 +1300,7 @@ impl StateStore {
             tx.execute(
                 "INSERT INTO raw_block (id, issue_key, container, ordinal, node_json, approx_md, label)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![b.id, issue_key, container, b.ordinal as i64, b.node_json, b.approx_md, b.label],
+                params![b.id, issue_key, container, i64::try_from(b.ordinal).unwrap_or(i64::MAX), b.node_json, b.approx_md, b.label],
             )?;
         }
         tx.commit()?;
@@ -1316,7 +1315,7 @@ impl StateStore {
         let rows = stmt.query_map(params![issue_key, container], |r| {
             Ok(RawBlock {
                 id: r.get(0)?,
-                ordinal: r.get::<_, i64>(1)? as usize,
+                ordinal: usize::try_from(r.get::<_, i64>(1)?).unwrap_or(0),
                 node_json: r.get(2)?,
                 approx_md: r.get(3)?,
                 label: r.get(4)?,
@@ -1381,10 +1380,10 @@ impl StateStore {
             )
             .optional()?;
         Ok(at.map(|t| {
-            DateTime::parse_from_rfc3339(&t)
-                .map(|t| t.with_timezone(&Utc))
-                // An unreadable stamp still means a create went out; look a day back (ADR-0073).
-                .unwrap_or_else(|_| Utc::now() - chrono::Duration::days(1))
+            DateTime::parse_from_rfc3339(&t).map_or_else(
+                |_| Utc::now() - chrono::Duration::days(1),
+                |t| t.with_timezone(&Utc),
+            )
         }))
     }
 
@@ -1592,6 +1591,11 @@ fn issue_row_from(r: &rusqlite::Row<'_>) -> Result<IssueRow> {
             .as_deref()
             .and_then(parse_timestamp),
     })
+}
+
+/// A size as SQLite holds it, whose integers are signed.
+fn stored(size: u64) -> i64 {
+    i64::try_from(size).unwrap_or(i64::MAX)
 }
 
 /// Content hash used for change detection (ADR-0018).
@@ -1933,11 +1937,11 @@ mod tests {
         s.upsert_remote(&with(&["1"], "2026-08-16T14:00:00Z"))
             .unwrap();
         assert_eq!(s.attachments("PROJ-1").unwrap().len(), 1);
-        assert!(s.attachment_tombstones("PROJ-1").unwrap().is_empty());
+        assert_eq!(s.attachment_tombstones("PROJ-1").unwrap(), vec![]);
 
         s.upsert_remote(&with(&[], "2026-08-16T15:00:00Z")).unwrap();
         s.forget_attachment("PROJ-1", "1").unwrap();
-        assert!(s.attachment_tombstones("PROJ-1").unwrap().is_empty());
+        assert_eq!(s.attachment_tombstones("PROJ-1").unwrap(), vec![]);
     }
 
     /// An upload is recorded with the hash of what was sent, and the re-read
@@ -2035,7 +2039,7 @@ mod tests {
             .map(|v| v.name)
             .collect();
         assert_eq!(names, ["0.3.0", "0.4.1"]);
-        assert!(s.versions("OPS").unwrap().is_empty());
+        assert_eq!(s.versions("OPS").unwrap(), vec![]);
     }
 
     #[test]
@@ -2066,7 +2070,7 @@ mod tests {
             .unwrap();
         assert_eq!(s.permission_scheme("DC", SchemeSide::Remote).unwrap(), None);
 
-        assert!(s.permission_catalog().unwrap().is_empty());
+        assert_eq!(s.permission_catalog().unwrap(), vec![]);
         let def = crate::api::PermissionDef {
             key: "BROWSE_PROJECTS".into(),
             name: "Browse Projects".into(),
@@ -2151,7 +2155,7 @@ mod tests {
             .unwrap();
         s.upsert_remote(&family("P-2", "2", Some("P-1"), false, json!([])))
             .unwrap();
-        assert!(s.reconcile_subtasks().unwrap().is_empty());
+        assert_eq!(s.reconcile_subtasks().unwrap(), Vec::<String>::new());
     }
 
     #[test]
@@ -2176,7 +2180,7 @@ mod tests {
 
         fetched_at(&s, "P-3", "2026-08-03T00:00:00Z");
         assert_eq!(s.reconcile_subtasks().unwrap(), ["P-1"]);
-        assert!(listed(&s, "P-1").is_empty());
+        assert_eq!(listed(&s, "P-1"), Vec::<String>::new());
         assert_eq!(listed(&s, "P-2"), ["P-3"]);
     }
 

@@ -142,8 +142,7 @@ fn wrap(scalar: &Value, element: Element, deployment: Deployment) -> Value {
                 .parse::<f64>()
                 .ok()
                 .and_then(serde_json::Number::from_f64)
-                .map(Value::Number)
-                .unwrap_or_else(|| scalar.clone()),
+                .map_or_else(|| scalar.clone(), Value::Number),
             other => other.clone(),
         },
         Element::Plain => scalar.clone(),

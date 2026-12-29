@@ -12,7 +12,17 @@ use crate::api::client::{
     Agile, ApiSpec, Catalog, Directory, Filters, Issues, Permissions, Projects, Roles, Screens,
     SearchPage, SearchQuery, Server, SpecModule, UserScope, Users,
 };
-use crate::api::model::*;
+use crate::api::model::{
+    format_day, format_worklog_started, parse_timestamp, AdminPage, Board, BoardColumn,
+    ChangelogEntry, DirectoryUser, FieldMeta, Filter, FilterInput, FilterListing, FilterUpdate,
+    GlobalPermissions, GrantInput, GroupPage, GroupRef, HolderUser, IssueLinkType, IssueType,
+    Myself, NewUser, PermissionDef, PermissionScheme, Priority, Project, ProjectRole,
+    RemoteAttachment, RemoteComment, RemoteIssue, RemoteWorklog, Resolution, RichText, RoleMember,
+    RoleMemberKind, RoleMembers, SchemeSummary, Screen, ScreenField, ScreenMeta, ScreenTab,
+    ScreenWiring, ServerInfo, ShareInput, Sprint, SprintInput, SprintState, SprintUpdate,
+    StatusListing, Transition, UserRef, UserUpdate, Version, VersionInput, VersionUpdate,
+    WebAccess, WorklogInput,
+};
 use crate::api::normalize::{self, FieldMap};
 use crate::api::{Deployment, Markup};
 use crate::error::{JiredError, Result};
@@ -166,8 +176,7 @@ impl FixtureClient {
             )));
         }
         let fields: Vec<FieldMeta> = read_json(dir, "fields.json")
-            .map(|v| serde_json::from_value(v).unwrap_or_default())
-            .unwrap_or_default();
+            .map_or_default(|v| serde_json::from_value(v).unwrap_or_default());
 
         let mut issues = BTreeMap::new();
         for value in read_json(dir, "issues.json")
@@ -239,8 +248,7 @@ impl FixtureClient {
             next_id: Mutex::new(first_id),
             answered: Mutex::new(BTreeMap::new()),
             page_size: read_json(dir, "search-page.json")
-                .and_then(|v| v.get("max").and_then(Value::as_u64))
-                .map(|n| n as usize),
+                .and_then(|v| v.get("max").and_then(crate::api::wire::count)),
             zone: read_json(dir, "profile-zone.json")
                 .and_then(|v| v.get("offset").and_then(Value::as_str).map(str::to_string))
                 .and_then(|o| o.parse().ok())
@@ -262,12 +270,11 @@ impl FixtureClient {
                     .last()
                     .expect("just pushed"),
             )?;
-            use std::io::Write;
             let mut f = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(journal)?;
-            writeln!(f, "{line}")?;
+            std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes())?;
         }
         self.check_fault(method, path)
     }
@@ -329,10 +336,10 @@ impl FixtureClient {
     fn complete(&self, issue: &mut RemoteIssue) {
         let markup = self.markup();
         if crate::api::comments_are_paged(issue) {
-            crate::api::set_comments(issue, self.comment_values(&issue.key), markup);
+            crate::api::set_comments(issue, &self.comment_values(&issue.key), markup);
         }
         if crate::api::worklogs_are_paged(issue) {
-            crate::api::set_worklogs(issue, self.worklog_values(&issue.key), markup);
+            crate::api::set_worklogs(issue, &self.worklog_values(&issue.key), markup);
         }
     }
 
@@ -341,15 +348,12 @@ impl FixtureClient {
         if let Some(v) = read_json(&self.dir, &format!("comments-{key}.json")) {
             return values_of(&v, "comments");
         }
-        self.issue_value(key)
-            .ok()
-            .map(|i| {
-                values_of(
-                    i.pointer("/fields/comment").unwrap_or(&Value::Null),
-                    "comments",
-                )
-            })
-            .unwrap_or_default()
+        self.issue_value(key).ok().map_or_default(|i| {
+            values_of(
+                i.pointer("/fields/comment").unwrap_or(&Value::Null),
+                "comments",
+            )
+        })
     }
 
     /// The recorded worklog listing for an issue, or the issue's own.
@@ -357,15 +361,12 @@ impl FixtureClient {
         if let Some(v) = read_json(&self.dir, &format!("worklogs-{key}.json")) {
             return values_of(&v, "worklogs");
         }
-        self.issue_value(key)
-            .ok()
-            .map(|i| {
-                values_of(
-                    i.pointer("/fields/worklog").unwrap_or(&Value::Null),
-                    "worklogs",
-                )
-            })
-            .unwrap_or_default()
+        self.issue_value(key).ok().map_or_default(|i| {
+            values_of(
+                i.pointer("/fields/worklog").unwrap_or(&Value::Null),
+                "worklogs",
+            )
+        })
     }
 
     fn issue_value(&self, key: &str) -> Result<Value> {
@@ -646,7 +647,7 @@ impl FixtureClient {
 }
 
 fn filter_id(v: &Value) -> String {
-    v.get("id").map(id_text).unwrap_or_default()
+    v.get("id").map_or_default(id_text)
 }
 
 fn id_text(v: &Value) -> String {
@@ -679,7 +680,6 @@ fn jql_error(jql: &str) -> Option<&'static str> {
     for c in jql.chars() {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
-            (Some(_), _) => {}
             (None, '"' | '\'') => quote = Some(c),
             (None, '(') => depth += 1,
             (None, ')') => depth -= 1,
@@ -705,8 +705,8 @@ pub fn version_to_json(v: &Version) -> Value {
         "description": v.description,
         "released": v.released,
         "archived": v.archived,
-        "startDate": v.start_date.as_ref().map(format_day),
-        "releaseDate": v.release_date.as_ref().map(format_day),
+        "startDate": v.start_date.map(format_day),
+        "releaseDate": v.release_date.map(format_day),
     })
 }
 
@@ -757,7 +757,7 @@ impl Server for FixtureClient {
         self.deployment
     }
 
-    fn base_url(&self) -> &str {
+    fn base_url(&self) -> &'static str {
         "https://fixture.invalid"
     }
 
@@ -816,8 +816,7 @@ impl Users for FixtureClient {
     /// recorded, which is what most accounts hold.
     async fn my_global_permissions(&self) -> Result<GlobalPermissions> {
         Ok(read_json(&self.dir, "mypermissions.json")
-            .map(|v| crate::api::permissions::global_permissions_from_json(&v))
-            .unwrap_or_default())
+            .map_or_default(|v| crate::api::permissions::global_permissions_from_json(&v)))
     }
 
     /// What `mypermissions-{project}.json` says, or `mypermissions.json`;
@@ -985,9 +984,10 @@ impl Issues for FixtureClient {
 
     async fn update_fields(&self, key: &str, fields: Value, notify: bool) -> Result<()> {
         // The query is recorded too: it tells a quiet edit from a loud one (ADR-0035).
-        let path = match notify {
-            true => format!("/issue/{key}"),
-            false => format!("/issue/{key}?notifyUsers=false"),
+        let path = if notify {
+            format!("/issue/{key}")
+        } else {
+            format!("/issue/{key}?notifyUsers=false")
         };
         self.record("PUT", &path, json!({ "fields": fields }))?;
         if !self.applies("PUT", &path) {
@@ -1192,7 +1192,7 @@ impl Issues for FixtureClient {
                             // Kept on the issue, so a later process sees it land (ADR-0035).
                             Some(reads) => {
                                 issue[LATE] =
-                                    json!({"reads": reads, "field": field, "value": stored})
+                                    json!({"reads": reads, "field": field, "value": stored});
                             }
                             None => issue["fields"][field] = stored,
                         }
@@ -1222,8 +1222,7 @@ impl Issues for FixtureClient {
                         let display = users
                             .iter()
                             .find(|u| u.id == id)
-                            .map(|u| u.display_name.clone())
-                            .unwrap_or_else(|| id.to_string());
+                            .map_or_else(|| id.to_string(), |u| u.display_name.clone());
                         let field = match self.deployment {
                             Deployment::Cloud => "accountId",
                             Deployment::DataCenter => "name",
@@ -1333,7 +1332,7 @@ impl Issues for FixtureClient {
         let entry = json!({
             "id": id,
             "author": {"accountId": "fixture-user", "displayName": "Fixture User"},
-            "started": worklog.started.as_ref().map(format_worklog_started).unwrap_or_else(|| now.clone()),
+            "started": worklog.started.as_ref().map_or_else(|| now.clone(), format_worklog_started),
             "created": now, "updated": now,
             "timeSpent": worklog.time_spent,
             "timeSpentSeconds": crate::value::parse_duration(&worklog.time_spent).unwrap_or(0),
@@ -1350,7 +1349,7 @@ impl Issues for FixtureClient {
                     }
                     None => {
                         issue["fields"]["worklog"] = json!({"startAt": 0, "maxResults": 20, "total": 1,
-                                   "worklogs": [entry.clone()]})
+                                   "worklogs": [entry.clone()]});
                     }
                 }
             }
@@ -1655,7 +1654,7 @@ impl Agile for FixtureClient {
             return Ok(found.clone());
         }
         if let Some(name) = &update.name {
-            found.name = name.clone();
+            found.name.clone_from(name);
         }
         if let Some(goal) = &update.goal {
             found.goal = Some(goal.clone()).filter(|g| !g.is_empty());
@@ -1795,7 +1794,7 @@ impl Projects for FixtureClient {
             return Ok(found.clone());
         }
         if let Some(name) = &update.name {
-            found.name = name.clone();
+            found.name.clone_from(name);
         }
         if let Some(text) = &update.description {
             found.description = Some(text.clone()).filter(|t| !t.is_empty());
@@ -1968,8 +1967,7 @@ impl FixtureClient {
             }
             "projectRole" => {
                 let roles = read_json(&self.dir, "roles.json")
-                    .map(|v| crate::api::permissions::roles_from_json(&v))
-                    .unwrap_or_default();
+                    .map_or_default(|v| crate::api::permissions::roles_from_json(&v));
                 let Some(role) = roles.iter().find(|r| r.id == parameter) else {
                     return Err(bad_request(&format!(
                         "Project role {parameter} does not exist."
@@ -2493,8 +2491,7 @@ impl Roles for FixtureClient {
             .first()
             .and_then(|r| r["self"].as_str())
             .and_then(|s| s.rsplit_once('/'))
-            .map(|(head, _)| head.to_string())
-            .unwrap_or_default();
+            .map_or_default(|(head, _)| head.to_string());
         roles.push(json!({
             "self": format!("{base}/{id}"),
             "name": name,
@@ -2847,14 +2844,14 @@ impl Screens for FixtureClient {
     ) -> Result<()> {
         let call =
             crate::api::screens::move_field(self.deployment, screen_id, tab_id, field_id, place);
-        let Some((mut v, i)) = self.screen_write(&call, screen_id)? else {
+        let Some((mut v, screen)) = self.screen_write(&call, screen_id)? else {
             return Ok(());
         };
-        let t = Self::tab_index(&v["screens"][i], tab_id)?;
-        let fields = v["screens"][i]["tabs"][t]["fields"]
+        let tab = Self::tab_index(&v["screens"][screen], tab_id)?;
+        let fields = v["screens"][screen]["tabs"][tab]["fields"]
             .as_array_mut()
             .expect("a tab has fields");
-        let Some(k) = fields
+        let Some(from) = fields
             .iter()
             .position(|f| f["id"].as_str() == Some(field_id))
         else {
@@ -2862,7 +2859,7 @@ impl Screens for FixtureClient {
                 "Field '{field_id}' is not on the tab."
             )));
         };
-        let field = fields.remove(k);
+        let field = fields.remove(from);
         let at = match place {
             crate::api::screens::FieldPlace::First => 0,
             crate::api::screens::FieldPlace::After(other) => {

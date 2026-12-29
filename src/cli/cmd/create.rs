@@ -24,6 +24,10 @@ use clap::Args;
 const DEFAULT_TYPE: &str = "Task";
 
 #[derive(Args, Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of the command"
+)]
 pub struct CreateArgs {
     /// Issue type (Story, Bug, Task, …) [default: Task]
     #[arg(long)]
@@ -113,13 +117,13 @@ pub fn run(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
         return Err(JiredError::generic("cancelled — no issue was created"));
     };
 
-    doc.frontmatter.key = key.clone();
-    doc.frontmatter.summary = draft.summary.clone();
-    doc.frontmatter.issue_type = draft.issue_type.clone();
-    doc.frontmatter.parent = draft.parent.clone();
-    doc.frontmatter.priority = draft.priority.clone();
-    doc.frontmatter.labels = draft.labels.clone();
-    doc.description = draft.description.clone();
+    doc.frontmatter.key.clone_from(&key);
+    doc.frontmatter.summary.clone_from(&draft.summary);
+    doc.frontmatter.issue_type.clone_from(&draft.issue_type);
+    doc.frontmatter.parent.clone_from(&draft.parent);
+    doc.frontmatter.priority.clone_from(&draft.priority);
+    doc.frontmatter.labels.clone_from(&draft.labels);
+    doc.description.clone_from(&draft.description);
     apply_flags(&mut doc.frontmatter, args, sprint.as_deref())?;
 
     let outcome = engine.projector.write(&doc, None)?;
@@ -264,12 +268,11 @@ fn ask(ui: &Ui, catalog: &Catalog, seed: Seed) -> Result<Draft> {
     } else {
         catalog.types.clone()
     };
-    let issue_type = match seed.issue_type {
-        Some(t) => t,
-        None => {
-            let chosen = ui.choose("Type", &types, 0)?;
-            types[chosen].clone()
-        }
+    let issue_type = if let Some(t) = seed.issue_type {
+        t
+    } else {
+        let chosen = ui.choose("Type", &types, 0)?;
+        types[chosen].clone()
     };
 
     let project = match seed.project {
@@ -329,11 +332,11 @@ fn new_key(engine: &Engine) -> Result<String> {
 /// copying that by hand — read the model, read off six fields, type them back —
 /// is the whole of what "create a task like TSK-259" used to mean.
 fn copy_from(fm: &mut Frontmatter, model: &Frontmatter) {
-    fm.issue_type = model.issue_type.clone();
-    fm.priority = model.priority.clone();
-    fm.labels = model.labels.clone();
-    fm.assignee = model.assignee.clone();
-    fm.components = model.components.clone();
+    fm.issue_type.clone_from(&model.issue_type);
+    fm.priority.clone_from(&model.priority);
+    fm.labels.clone_from(&model.labels);
+    fm.assignee.clone_from(&model.assignee);
+    fm.components.clone_from(&model.components);
     fm.custom = model.custom.clone();
 }
 
@@ -381,7 +384,7 @@ fn template(ctx: &Context, args: &CreateArgs) -> Result<IssueDoc> {
             .with_hint("templates live in .jired/templates/<name>.md, or name a path")
     })?;
     IssueDoc::parse(&with_identity(&text))
-        .map_err(|e| JiredError::usage(format!("template {name}: {}", e.message)))
+        .map_err(|e| JiredError::usage(format!("template {name}: {e}")))
 }
 
 /// A template with the fields the parser insists on, added if they are absent.
@@ -396,9 +399,8 @@ fn with_identity(text: &str) -> String {
     let Some(rest) = text.strip_prefix("---\n") else {
         return format!("---\n{placeholder}---\n\n{text}");
     };
-    let (header, body) = match rest.split_once("\n---") {
-        Some((h, b)) => (h, b),
-        None => return text.to_string(),
+    let Some((header, body)) = rest.split_once("\n---") else {
+        return text.to_string();
     };
     let mut missing = String::new();
     for (field, line) in [

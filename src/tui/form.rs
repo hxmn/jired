@@ -10,6 +10,7 @@
 //! which field has focus, so a screen cannot drift out of sync with its own
 //! rendering.
 
+use crate::tui::cells;
 use crate::tui::field::{Field, Value};
 use crate::tui::picker::Picker;
 use crate::tui::theme;
@@ -102,7 +103,7 @@ pub fn render(
 /// label, the footer and the border.
 fn needed_height(fields: &[Field], card: &Card<'_>) -> u16 {
     let rows: u16 = fields.iter().map(|f| f.height).sum();
-    rows + card.gaps.len() as u16 + u16::from(card.body.is_some()) + FOOTER + BORDER
+    rows + cells(card.gaps.len()) + u16::from(card.body.is_some()) + FOOTER + BORDER
 }
 
 /// Where each field sits, in rows from the top of the field area.
@@ -259,13 +260,13 @@ fn render_field(
             };
             frame.render_widget(Paragraph::new(Line::from(span)), value_area);
             if focused {
-                frame.set_cursor_position((value_x + col as u16, area.y));
+                frame.set_cursor_position((value_x + cells(col), area.y));
             }
         }
     }
 
     if let Some(detail) = detail {
-        let text = fields[index].text().chars().count() as u16;
+        let text = cells(fields[index].text().chars().count());
         // Two columns of gap, plus the `‹ ` and ` ›` around a choice (ADR-0067).
         let used = match &fields[index].value {
             Value::Choice(_) => text + 6,
@@ -320,7 +321,7 @@ fn render_body(
         frame.render_widget(
             Paragraph::new(Span::styled(&value[row.start..row.end], theme::value())),
             Rect {
-                y: area.y + offset as u16,
+                y: area.y + cells(offset),
                 height: 1,
                 ..area
             },
@@ -328,8 +329,8 @@ fn render_body(
     }
     if focused {
         frame.set_cursor_position((
-            area.x + cursor_col as u16,
-            area.y + (cursor_row - *body_scroll) as u16,
+            area.x + cells(cursor_col),
+            area.y + cells(cursor_row - *body_scroll),
         ));
     }
 }
@@ -392,6 +393,7 @@ fn card_area(area: Rect, wanted_height: u16) -> Rect {
 }
 
 /// Draw a list over the card.
+#[expect(clippy::too_many_lines, reason = "draws one screen from top to bottom")]
 pub fn render_picker(frame: &mut Frame, card: Rect, picker: &mut Picker) {
     // Leave the footer visible: its hints say how to close the list (ADR-0067).
     let over = Rect {
@@ -442,7 +444,7 @@ pub fn render_picker(frame: &mut Frame, card: Rect, picker: &mut Picker) {
         ])),
         Rect { height: 1, ..inner },
     );
-    frame.set_cursor_position((inner.x + 2 + col as u16, inner.y));
+    frame.set_cursor_position((inner.x + 2 + cells(col), inner.y));
 
     let list = Rect {
         y: inner.y + 1,
@@ -465,7 +467,7 @@ pub fn render_picker(frame: &mut Frame, card: Rect, picker: &mut Picker) {
 
     for (offset, (item, selected)) in picker.visible(list.height as usize).iter().enumerate() {
         let row = Rect {
-            y: list.y + offset as u16,
+            y: list.y + cells(offset),
             height: 1,
             ..list
         };
@@ -507,7 +509,7 @@ pub fn render_picker(frame: &mut Frame, card: Rect, picker: &mut Picker) {
 pub fn render_help(frame: &mut Frame, card: Rect, rows: &[(&str, &str)]) {
     let area = card.centered(
         Constraint::Length(card.width.saturating_sub(8).max(24)),
-        Constraint::Length(rows.len() as u16 + 2),
+        Constraint::Length(cells(rows.len()) + 2),
     );
     let block = Block::bordered()
         .border_type(theme::BORDER)
@@ -521,7 +523,7 @@ pub fn render_help(frame: &mut Frame, card: Rect, rows: &[(&str, &str)]) {
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     for (i, (key, what)) in rows.iter().enumerate() {
-        if i as u16 >= inner.height {
+        if cells(i) >= inner.height {
             break;
         }
         frame.render_widget(
@@ -530,7 +532,7 @@ pub fn render_help(frame: &mut Frame, card: Rect, rows: &[(&str, &str)]) {
                 Span::styled(*what, theme::dim()),
             ])),
             Rect {
-                y: inner.y + i as u16,
+                y: inner.y + cells(i),
                 height: 1,
                 ..inner
             },
@@ -569,7 +571,7 @@ mod tests {
             .collect()
     }
 
-    fn card<'a>(gaps: &'a [usize], body: Option<usize>) -> Card<'a> {
+    fn card(gaps: &[usize], body: Option<usize>) -> Card<'_> {
         Card {
             title: "Form",
             subtitle: String::new(),

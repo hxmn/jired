@@ -22,6 +22,10 @@ pub enum Against {
 }
 
 #[derive(Args, Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of the command"
+)]
 pub struct DiffArgs {
     /// Restrict the diff to these issues: keys or file paths
     #[arg(value_delimiter = ',')]

@@ -106,7 +106,7 @@ pub fn run(g: &GlobalArgs, cmd: &LabelCmd, out: Out) -> Result<ExitCode> {
     };
     let outcome = stage::finish(
         &mut ctx,
-        staged,
+        &staged,
         &Wording {
             what: &what,
             verb: "labelled",
@@ -154,7 +154,7 @@ mod tests {
     use super::*;
 
     fn list(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
+        items.iter().map(ToString::to_string).collect()
     }
 
     #[test]
@@ -181,6 +181,6 @@ mod tests {
         assert_eq!(labels, ["b", "a"]);
         assert!(!apply(&mut labels, Verb::Set, &list(&["b", "a"])));
         assert!(apply(&mut labels, Verb::Set, &[]));
-        assert!(labels.is_empty());
+        assert_eq!(labels, [] as [std::string::String; 0]);
     }
 }

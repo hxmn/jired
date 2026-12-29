@@ -10,6 +10,7 @@ use crate::sync::Engine;
 use serde::Serialize;
 use similar::TextDiff;
 use std::borrow::Cow;
+use std::fmt::Write as _;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiffReport {
@@ -90,6 +91,10 @@ pub struct DiffOptions {
     pub mode: DiffMode,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 pub fn run(ctx: &mut Context, args: &DiffOptions) -> Result<DiffReport> {
     let engine = Engine::open(ctx)?;
     let markup = engine.markup();
@@ -256,7 +261,7 @@ fn compare(
         (None, None) => return None,
         (l, r) => {
             let empty = IssueDoc {
-                frontmatter: Default::default(),
+                frontmatter: crate::doc::Frontmatter::default(),
                 heading: String::new(),
                 preamble: String::new(),
                 description: String::new(),
@@ -303,13 +308,13 @@ fn compare(
                 let crate::doc::CommentId::Existing(id) = &c.id else {
                     sections.push(SectionDiff {
                         section: "Comments/[new]".into(),
-                        unified: c.body.lines().map(|l| format!("+{l}\n")).collect(),
+                        unified: c.body.lines().flat_map(|l| ["+", l, "\n"]).collect(),
                         added: c.body.lines().count(),
                         removed: 0,
                     });
                     continue;
                 };
-                let before = a.comment(id).map(|x| x.body.clone()).unwrap_or_default();
+                let before = a.comment(id).map_or_default(|x| x.body.clone());
                 if let Some(d) = unified(&format!("Comments/c-{id}"), &before, &c.body) {
                     sections.push(d);
                 }
@@ -346,10 +351,7 @@ fn checklist_text(doc: &IssueDoc) -> String {
                 lines.push(format!(
                     "- [{}] {}{}",
                     if i.checked { 'x' } else { ' ' },
-                    i.status
-                        .as_deref()
-                        .map(|s| format!("`{s}` "))
-                        .unwrap_or_default(),
+                    i.status.as_deref().map_or_default(|s| format!("`{s}` ")),
                     i.title
                 ));
                 for note in i.description.iter().flat_map(|d| d.lines()) {
@@ -368,10 +370,7 @@ fn children_text(doc: &IssueDoc) -> String {
             format!(
                 "- [{}] {}{}",
                 if i.checked { 'x' } else { ' ' },
-                i.key
-                    .as_deref()
-                    .map(|k| format!("{k} "))
-                    .unwrap_or_default(),
+                i.key.as_deref().map_or_default(|k| format!("{k} ")),
                 i.title
             )
         })
@@ -389,7 +388,7 @@ fn worklog_text(doc: &IssueDoc) -> String {
             };
             let mut line = format!("[{id}] {} {} {}", w.time_spent, w.author, w.started);
             for note in w.body.lines() {
-                line.push_str(&format!("\n  {note}"));
+                let _ = write!(line, "\n  {note}");
             }
             line
         })

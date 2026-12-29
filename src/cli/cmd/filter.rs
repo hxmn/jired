@@ -25,7 +25,7 @@ use crate::cli::cmd::session::{connect, connect_instance, say_calls, Session};
 use crate::cli::GlobalArgs;
 use crate::error::{ExitCode, JiredError, Result};
 use crate::json::Out;
-use crate::rules::filter::*;
+use crate::rules::filter::{check_jql, checked_jql, find, resolve, Spec};
 use crate::style::{self, CYAN, DIM};
 use clap::{ArgGroup, Args, Subcommand};
 use serde_json::{json, Value};
@@ -336,6 +336,10 @@ fn run_filter(g: &GlobalArgs, args: &RunArgs, out: Out) -> Result<ExitCode> {
     answer(s.client.as_ref(), &f.jql, &args.view, out)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
     let name = args.name.trim().to_string();
     if name.is_empty() {
@@ -417,9 +421,10 @@ fn create(g: &GlobalArgs, args: &CreateArgs, out: Out) -> Result<ExitCode> {
             e.with_detail("filter_id", made.id.clone()).with_hint(hint)
         })?;
     }
-    let saved = match shares.is_empty() {
-        true => made,
-        false => crate::api::block_on(client.filter(&made.id))?,
+    let saved = if shares.is_empty() {
+        made
+    } else {
+        crate::api::block_on(client.filter(&made.id))?
     };
 
     // Data Center applies the account's default sharing to a new filter (SPEC-0015).
@@ -486,9 +491,10 @@ fn edit(g: &GlobalArgs, args: &EditArgs, out: Out) -> Result<ExitCode> {
     let client = s.client.as_ref();
     let f = find(client, &args.filter)?;
     if update.favourite == Some(f.favourite) {
-        out.say(match f.favourite {
-            true => format!("{} is already a favourite", f.name),
-            false => format!("{} is already not a favourite", f.name),
+        out.say(if f.favourite {
+            format!("{} is already a favourite", f.name)
+        } else {
+            format!("{} is already not a favourite", f.name)
         });
         update.favourite = None;
     }
@@ -578,9 +584,10 @@ fn share(g: &GlobalArgs, args: &ShareArgs, out: Out) -> Result<ExitCode> {
             ))
             .with_detail("filter_id", f.id.clone())
             .with_detail("known", json!(known))
-            .with_hint(match known.is_empty() {
-                true => "it is shared with no one".to_string(),
-                false => format!("it is shared with: {}", known.join(", ")),
+            .with_hint(if known.is_empty() {
+                "it is shared with no one".to_string()
+            } else {
+                format!("it is shared with: {}", known.join(", "))
             }));
         };
         let Some(pid) = &hit.id else {
@@ -641,11 +648,7 @@ fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
         _ => true,
     };
     if !mine {
-        let by = f
-            .owner
-            .as_ref()
-            .map(|o| o.display_name.clone())
-            .unwrap_or_default();
+        let by = f.owner.as_ref().map_or_default(|o| o.display_name.clone());
         return Err(JiredError::auth(format!(
             "filter {} `{}` belongs to {by}; only its owner can delete it",
             f.id, f.name
@@ -683,6 +686,7 @@ fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::filter::is_id;
 
     #[test]
     fn a_share_spec_is_read_the_way_filter_show_prints_it() {

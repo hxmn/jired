@@ -146,6 +146,10 @@ pub struct ResetOptions {
 }
 
 /// Work out what a reset would drop, without dropping any of it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
     let engine = Engine::open(ctx)?;
     let wanted: Vec<String> = args
@@ -245,15 +249,14 @@ pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
         )?;
 
         // A file that does not parse is what reset is for, so go on (ADR-0074).
-        let dropped = match engine.projector.read(&file.relative) {
-            Ok(working) => dropped_fields(&rendered.doc, &working),
-            Err(_) => {
-                report.warnings.push(format!(
-                    "{}: the file no longer parses; it is being rewritten from the last sync",
-                    file.relative
-                ));
-                Vec::new()
-            }
+        let dropped = if let Ok(working) = engine.projector.read(&file.relative) {
+            dropped_fields(&rendered.doc, &working)
+        } else {
+            report.warnings.push(format!(
+                "{}: the file no longer parses; it is being rewritten from the last sync",
+                file.relative
+            ));
+            Vec::new()
         };
 
         keys.push(row.key.clone());
@@ -303,8 +306,8 @@ pub fn plan(ctx: &mut Context, args: &ResetOptions) -> Result<Plan> {
     }
 
     for key in &wanted {
-        let touched = keys.contains(key) || report.kept.iter().any(|k| &k.key == key);
-        if !touched {
+        let is_affected = keys.contains(key) || report.kept.iter().any(|k| &k.key == key);
+        if !is_affected {
             report.clean.push(key.clone());
         }
     }
@@ -353,8 +356,7 @@ pub fn apply(ctx: &mut Context, plan: Plan) -> Result<ResetReport> {
                 report.groups = Some(groups);
             }
             Err(e) => report.warnings.push(format!(
-                "cannot rebuild grouping folders: {} — `jired doctor --regroup` retries it",
-                e.message
+                "cannot rebuild grouping folders: {e} — `jired doctor --regroup` retries it"
             )),
         }
     }
@@ -377,11 +379,8 @@ fn render_base(
     raw: &serde_json::Value,
 ) -> Result<crate::sync::render::Rendered> {
     let issue = crate::api::normalize::issue_from_json(raw, markup, field_map).map_err(|e| {
-        JiredError::corrupt(format!(
-            "{key}: stored snapshot is unreadable: {}",
-            e.message
-        ))
-        .with_hint("delete .jired/state.db and run `jired fetch` to rebuild it")
+        JiredError::corrupt(format!("{key}: stored snapshot is unreadable: {e}"))
+            .with_hint("delete .jired/state.db and run `jired fetch` to rebuild it")
     })?;
     render_issue(&issue, render_ctx)
 }
@@ -509,7 +508,10 @@ mod tests {
     #[test]
     fn an_untouched_file_drops_nothing() {
         let base = doc("Fix login flow", "body");
-        assert!(dropped_fields(&base, &base.clone()).is_empty());
+        assert_eq!(
+            dropped_fields(&base, &base.clone()),
+            [] as [std::string::String; 0]
+        );
     }
 
     #[test]
@@ -556,7 +558,10 @@ mod tests {
         working.comments[0].author = "Jane Doe".into();
         working.comments[0].note = "edited".into();
 
-        assert!(dropped_fields(&base, &working).is_empty());
+        assert_eq!(
+            dropped_fields(&base, &working),
+            [] as [std::string::String; 0]
+        );
     }
 
     /// Read-only fields are the server's to set, so a stale `updated` in the
@@ -566,6 +571,9 @@ mod tests {
         let base = doc("s", "b");
         let mut working = base.clone();
         working.frontmatter.updated = Some("1999-01-01T00:00:00Z".into());
-        assert!(dropped_fields(&base, &working).is_empty());
+        assert_eq!(
+            dropped_fields(&base, &working),
+            [] as [std::string::String; 0]
+        );
     }
 }

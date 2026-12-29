@@ -124,21 +124,22 @@ fn lender(root: &Path, named: bool) -> Result<Account> {
         match SessionStore::open(&ws).and_then(|s| s.account()) {
             Ok(Some(account)) => found.push((member.name, account)),
             Ok(None) => {}
-            Err(e) => tracing::warn!("{}: {}", member.dir.display(), e.message),
+            Err(e) => tracing::warn!("{}: {}", member.dir.display(), e),
         }
     }
 
     if found.is_empty() {
-        let message = match named {
-            true => format!(
+        let message = if named {
+            format!(
                 "no jired workspace in {}, nor in the directories it holds",
                 root.display()
-            ),
-            false => format!(
+            )
+        } else {
+            format!(
                 "no jired workspace found in {} or any parent directory, nor in the \
-                 directories it holds",
+             directories it holds",
                 root.display()
-            ),
+            )
         };
         return Err(JiredError::usage(message)
             .with_detail("dir", root.display().to_string())
@@ -152,7 +153,7 @@ fn lender(root: &Path, named: bool) -> Result<Account> {
     for (name, account) in &found {
         let url = account.base_url.trim_end_matches('/').to_string();
         match servers.iter_mut().find(|(u, _)| *u == url) {
-            Some((_, names)) => names.push(name.clone()),
+            Some((_, users)) => users.push(name.clone()),
             None => servers.push((url, vec![name.clone()])),
         }
     }
@@ -177,24 +178,21 @@ fn lender(root: &Path, named: bool) -> Result<Account> {
     let (kept, lendable): (Vec<_>, Vec<_>) = found
         .into_iter()
         .partition(|(_, a)| a.secret_location() == CredStore::LocalDb);
-    match lendable.into_iter().next() {
-        Some((name, account)) => {
-            tracing::info!("using the account of {name} for {}", account.base_url);
-            Ok(account)
-        }
-        None => {
-            let names: Vec<String> = kept.into_iter().map(|(n, _)| n).collect();
-            Err(JiredError::auth(format!(
-                "the workspaces here keep their credential in their own .jired/session.db, \
-                 which no other directory may use: {}",
-                names.join(", ")
-            ))
-            .with_detail("workspaces", names)
-            .with_hint(
-                "run it from inside one, or move one's credential to the shared store: \
-                 `jired config set creds.storage user_config` there, then `jired doctor`",
-            ))
-        }
+    if let Some((name, account)) = lendable.into_iter().next() {
+        tracing::info!("using the account of {name} for {}", account.base_url);
+        Ok(account)
+    } else {
+        let holders: Vec<String> = kept.into_iter().map(|(n, _)| n).collect();
+        Err(JiredError::auth(format!(
+            "the workspaces here keep their credential in their own .jired/session.db, \
+             which no other directory may use: {}",
+            holders.join(", ")
+        ))
+        .with_detail("workspaces", holders)
+        .with_hint(
+            "run it from inside one, or move one's credential to the shared store: \
+             `jired config set creds.storage user_config` there, then `jired doctor`",
+        ))
     }
 }
 

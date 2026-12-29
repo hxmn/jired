@@ -37,6 +37,7 @@ use crate::sync::Engine;
 use chrono::{DateTime, Datelike, Duration, Local, Utc};
 use clap::Args;
 use similar::TextDiff;
+use std::fmt::Write as _;
 
 #[derive(Args, Debug, Clone)]
 pub struct LogArgs {
@@ -210,8 +211,7 @@ impl Known {
     fn summary(&self) -> &str {
         self.snapshot
             .as_ref()
-            .map(|i| i.fields.summary.as_str())
-            .unwrap_or("")
+            .map_or("", |i| i.fields.summary.as_str())
     }
 }
 
@@ -346,7 +346,7 @@ pub fn run(g: &GlobalArgs, args: &LogArgs, out: Out) -> Result<ExitCode> {
     }
 
     if !args.field.is_empty() {
-        return field_history(&known, one.as_deref(), args, out);
+        return Ok(field_history(&known, one.as_deref(), args, out));
     }
 
     let partial = partial_snapshots(&known);
@@ -443,7 +443,7 @@ fn field_changes(known: &[Known], wanted: &[String]) -> Vec<FieldChange> {
 }
 
 /// `jired log --field`: the history of named fields, one row per change.
-fn field_history(known: &[Known], one: Option<&str>, args: &LogArgs, out: Out) -> Result<ExitCode> {
+fn field_history(known: &[Known], one: Option<&str>, args: &LogArgs, out: Out) -> ExitCode {
     let mut rows = field_changes(known, &args.field);
     let total = rows.len();
     // Limit before reversing: it means the most recent N (ADR-0056).
@@ -475,13 +475,14 @@ fn field_history(known: &[Known], one: Option<&str>, args: &LogArgs, out: Out) -
         .max()
         .unwrap_or(0);
     for r in &rows {
-        let when =
-            r.at.map(|at| {
+        let when = r.at.map_or_else(
+            || " ".repeat(16),
+            |at| {
                 at.with_timezone(&Local)
                     .format("%Y-%m-%d %H:%M")
                     .to_string()
-            })
-            .unwrap_or_else(|| " ".repeat(16));
+            },
+        );
         let value = |v: &Option<String>| match v {
             Some(v) => one_line(v),
             None => "(none)".to_string(),
@@ -514,7 +515,7 @@ fn field_history(known: &[Known], one: Option<&str>, args: &LogArgs, out: Out) -
             "changes": rows,
         }),
     );
-    Ok(ExitCode::Success)
+    ExitCode::Success
 }
 
 /// A value on one line of a row: newlines flattened, a long one cut. The JSON
@@ -653,8 +654,7 @@ fn fetch_into(
             Err(e) => {
                 progress.finish();
                 out.warn(format!(
-                    "stopped at {key}: {} — showing the history already cached",
-                    e.message
+                    "stopped at {key}: {e} — showing the history already cached"
                 ));
                 return Ok(());
             }
@@ -812,7 +812,7 @@ fn block_when(block: &[Event], now: DateTime<Utc>) -> String {
     let newest = block.first().and_then(|e| e.at);
     let oldest = block.last().and_then(|e| e.at);
     let (Some(newest), Some(oldest)) = (newest, oldest) else {
-        return newest.map(|at| format_when(at, now)).unwrap_or_default();
+        return newest.map_or_default(|at| format_when(at, now));
     };
     let (from, to) = (format_when(oldest, now), format_when(newest, now));
     if from == to {
@@ -850,7 +850,14 @@ fn pad(text: &str, width: usize) -> String {
     format!("{text}{}", " ".repeat(width.saturating_sub(len)))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the caller's state, which no type of its own would make clearer"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case after another, over the same state"
+)]
 fn render(
     events: &[Event],
     total: usize,
@@ -872,7 +879,7 @@ fn render(
             _ => {
                 match limit {
                     Limit::Span(span) => {
-                        out.say(format!("nothing happened in the last {}", describe(span)))
+                        out.say(format!("nothing happened in the last {}", describe(span)));
                     }
                     Limit::Count(_) => out.say("nothing to show at this limit"),
                 }
@@ -918,20 +925,17 @@ fn render(
             style::out(&format!("{BOLD}{CYAN}"), key)
         );
         if summary_width > 0 {
-            row.push_str(&format!("  {}", pad(e.summary, summary_width)));
+            let _ = write!(row, "  {}", pad(e.summary, summary_width));
         }
         if let Some(author) = e.author {
-            row.push_str(&format!("  {}", style::out(DIM, format!("({author})"))));
+            let _ = write!(row, "  {}", style::out(DIM, format!("({author})")));
         }
         if args.links && !clickable {
-            row.push_str(&format!(
-                "  {}",
-                style::out(DIM, browse_url(base_url, e.key))
-            ));
+            let _ = write!(row, "  {}", style::out(DIM, browse_url(base_url, e.key)));
         }
         out.say(row.trim_end());
 
-        for e in block.iter() {
+        for e in *block {
             match e.what {
                 What::Change(items) => render_change(items, out),
                 What::Comment(c) => render_body(
@@ -1225,8 +1229,14 @@ mod tests {
     /// capped rather than allowed to bury the week.
     #[test]
     fn a_wholesale_rewrite_is_capped_and_says_so() {
-        let from: String = (0..80).map(|i| format!("old line {i}\n")).collect();
-        let to: String = (0..80).map(|i| format!("new line {i}\n")).collect();
+        let from: String = (0..80)
+            .map(|i| format!("old line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let to: String = (0..80)
+            .map(|i| format!("new line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let prose = prose_diff(&from, &to).expect("prose");
         assert_eq!((prose.added, prose.removed), (80, 80));
         assert_eq!(prose.lines.len(), MAX_DIFF_LINES);

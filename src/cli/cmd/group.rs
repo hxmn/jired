@@ -287,8 +287,7 @@ fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
         grp.name,
         if count == 1 { "" } else { "s" },
         swap.as_ref()
-            .map(|w| format!(", handing its place to {}", w.name))
-            .unwrap_or_default()
+            .map_or_default(|w| format!(", handing its place to {}", w.name))
     );
     if !confirm(&question, s.ctx.yes, s.ctx.resolver.interactive())? {
         out.say("cancelled — nothing was changed");
@@ -307,6 +306,10 @@ fn delete(g: &GlobalArgs, args: &DeleteArgs, out: Out) -> Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sequence of steps, each needing what the ones before it found"
+)]
 fn members(g: &GlobalArgs, args: &MembersArgs, add: bool, out: Out) -> Result<ExitCode> {
     let s = connect(g, out)?;
     let client = s.client.as_ref();
@@ -340,9 +343,12 @@ fn members(g: &GlobalArgs, args: &MembersArgs, add: bool, out: Out) -> Result<Ex
     }
     let calls: Vec<Call> = planned
         .iter()
-        .map(|u| match add {
-            true => plan::add_member(d, &grp, &u.id),
-            false => plan::remove_member(d, &grp, &u.id),
+        .map(|u| {
+            if add {
+                plan::add_member(d, &grp, &u.id)
+            } else {
+                plan::remove_member(d, &grp, &u.id)
+            }
         })
         .collect();
     let action = if add { "add" } else { "remove" };
@@ -375,9 +381,10 @@ fn members(g: &GlobalArgs, args: &MembersArgs, add: bool, out: Out) -> Result<Ex
     }
 
     for (i, u) in planned.iter().enumerate() {
-        let sent = match add {
-            true => crate::api::block_on(client.add_group_member(&grp, &u.id)),
-            false => crate::api::block_on(client.remove_group_member(&grp, &u.id)),
+        let sent = if add {
+            crate::api::block_on(client.add_group_member(&grp, &u.id))
+        } else {
+            crate::api::block_on(client.remove_group_member(&grp, &u.id))
         };
         sent.map_err(|e| {
             e.with_detail("sent", i).with_hint(format!(
@@ -406,9 +413,10 @@ fn members(g: &GlobalArgs, args: &MembersArgs, add: bool, out: Out) -> Result<Ex
         }
     }
     let names: Vec<&str> = planned.iter().map(|u| u.id.as_str()).collect();
-    out.say(match add {
-        true => format!("added to {}: {}", grp.name, names.join(", ")),
-        false => format!("taken out of {}: {}", grp.name, names.join(", ")),
+    out.say(if add {
+        format!("added to {}: {}", grp.name, names.join(", "))
+    } else {
+        format!("taken out of {}: {}", grp.name, names.join(", "))
     });
     out.emit("group-update", &doc(true, &calls));
     Ok(ExitCode::Success)
