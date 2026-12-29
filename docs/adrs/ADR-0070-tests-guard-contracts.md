@@ -27,10 +27,10 @@ Each promise has a test. Fixtures are scrubbed raw server payloads, so that test
 - `src/convert/tests.rs` checks serialized text as well as the AST. Byte stability is what makes an unchanged issue push as a no-op.
   It repeats preserved regions ten times, so a drifting id shows, and counts a deleted region as edited, since pushing would drop content.
   Generated headings include the issue file's own section names, which Jira templates often use.
-- `tests/scale.rs` allows 4 seconds per thousand files where the plan claims one, as headroom for slow machines. A pull with nothing
+- SCENARIO-0038 allows 4 seconds per thousand files where the plan claims one, as headroom for slow machines. A pull with nothing
   to do must not rewrite files or cost much more than a status.
-- `tests/scale.rs` lets an attachless pull take up to twice as long with attachments. That is for a noisy machine, not for a request per
+- SCENARIO-0038 lets an attachless pull take up to twice as long with attachments. That is for a noisy machine, not for a request per
   issue. It looks for download warnings only, because a project without versions causes another.
-- `tests/scale.rs` finds a file by the number in its key. A literal `BIG-1.` stopped matching when names became zero-padded.
-- `tests/schema_contract.rs` rebuilds grouping folders through `doctor`, which owns every other repair. `clean --regroup` used to
+- SCENARIO-0038 finds a file by the number in its key. A literal `BIG-1.` stopped matching when names became zero-padded.
+- SCENARIO-0037 rebuilds grouping folders through `doctor`, which owns every other repair. `clean --regroup` used to
   shadow the purpose of `clean`.

@@ -27,5 +27,5 @@ unless logs were asked for by name. The exit code is always the command's own re
   Help and the version still print as clap prints them.
 - The insecure TLS warning is given in two places. `cli::run` covers the flag, even when the command fails before
   a context exists. `cli::context` covers `tls.insecure` set long ago in a config file or the environment.
-- `tests/schema_contract.rs` runs `status --insecure`: `status` lists warnings as objects, and a parked string
+- SCENARIO-0037 runs `status --insecure`: `status` lists warnings as objects, and a parked string
   among them broke its schema.

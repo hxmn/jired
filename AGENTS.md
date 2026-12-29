@@ -46,8 +46,9 @@ A change is not done when it compiles. The same tree holds the code, the
 contract and the prose that describes both, and they are tested against each
 other:
 
-- **Tests.** Unit tests beside the code, end-to-end tests in `tests/e2e.rs`
-  against the recorded fixture client (`JIRED_FIXTURES`). A bug fix gets a test
+- **Tests.** Unit tests beside the code, end-to-end tests in `tests/e2e/`
+  against the recorded fixture client (`JIRED_FIXTURES`): one module per
+  document in `docs/scenarios/`, with the same number. A bug fix gets a test
   that fails without it — check that it does.
 - **Schemas.** Every `out.emit("name", …)` needs `schemas/name.json` registered
   in `cmd::schema::SCHEMAS`; `tests/schema_contract.rs` fails otherwise.

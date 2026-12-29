@@ -5,10 +5,10 @@
 //! usually wrong, so this measures them instead of asserting them by assumption.
 //!
 //! Ignored by default because it takes tens of seconds and writes thousands of
-//! files. Run it with `cargo test --test scale -- --ignored --nocapture`.
+//! files. Run it with
+//! `cargo test --test e2e large_workspace -- --ignored --nocapture`.
 
-mod sandbox;
-
+use crate::sandbox;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

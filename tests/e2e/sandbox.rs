@@ -8,8 +8,6 @@
 //! and every variable a config or data directory is found by points into a
 //! directory of the test's own.
 
-#![allow(dead_code, reason = "each test crate uses its own part")]
-
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};
 

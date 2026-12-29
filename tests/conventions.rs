@@ -164,6 +164,13 @@ fn declared(line: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
+/// `set_up_workspace` out of the module `scenario_0003_set_up_workspace`.
+fn scenario_slug(module: &str) -> Option<&str> {
+    let rest = module.strip_prefix("scenario_")?;
+    let (number, slug) = rest.split_once('_')?;
+    (number.len() == 4 && number.chars().all(|c| c.is_ascii_digit())).then_some(slug)
+}
+
 fn words(name: &str) -> Vec<String> {
     const FREE: &[&str] = &[
         "is_", "has_", "as_", "to_", "into_", "from_", "with_", "on_",
@@ -280,7 +287,7 @@ fn names_are_short_and_from_the_domain() {
             is_test |= line.contains("#[cfg(test)]");
             for (kind, name) in declared(line) {
                 let at = format!("{}:{}: {kind} {name}", source.name, n + 1);
-                let words = words(name);
+                let words = words(scenario_slug(name).unwrap_or(name));
                 let is_vague = words.iter().any(|w| VAGUE.contains(&w.as_str()));
                 if name.starts_with("test_") {
                     found.push(format!("{at} (rule 5: no test_ prefix)"));
@@ -334,6 +341,41 @@ fn documents_are_numbered_and_in_their_directory() {
         assert!(!seen.is_empty(), "docs/{dir} is empty");
     }
     assert_none(&found, "where everything else goes");
+}
+
+#[test]
+fn every_scenario_has_its_module_and_every_module_its_scenario() {
+    /// Runbooks for a live server, run by hand.
+    const BY_HAND: &[&str] = &["SCENARIO-0001", "SCENARIO-0002"];
+    let main = read("tests/e2e/main.rs");
+    let modules: BTreeSet<String> = std::fs::read_dir(repo().join("tests/e2e"))
+        .unwrap()
+        .flatten()
+        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".rs")?.to_string()))
+        .filter(|name| name != "main")
+        .collect();
+    let mut found = Vec::new();
+    let mut expected = BTreeSet::new();
+    for module in &modules {
+        if !main.lines().any(|l| l == format!("mod {module};")) {
+            found.push(format!("tests/e2e/main.rs does not declare {module}"));
+        }
+        if let Some(slug) = scenario_slug(module) {
+            let number = &module["scenario_".len()..][..4];
+            expected.insert(format!("SCENARIO-{number}-{}.md", slug.replace('_', "-")));
+        }
+    }
+    assert!(!expected.is_empty(), "the scenario modules moved");
+    let documents: BTreeSet<String> = std::fs::read_dir(repo().join("docs/scenarios"))
+        .unwrap()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| document_id(name).is_some_and(|id| !BY_HAND.contains(&id.as_str())))
+        .collect();
+    for name in expected.symmetric_difference(&documents) {
+        found.push(format!("{name}: only one of the document and its module"));
+    }
+    assert_none(&found, "end-to-end tests");
 }
 
 #[test]

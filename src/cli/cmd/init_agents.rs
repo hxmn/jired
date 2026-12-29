@@ -2021,7 +2021,7 @@ mod tests {
         );
     }
 
-    /// A board-column move is a staged transition (`tests/e2e.rs`:
+    /// A board-column move is a staged transition (SCENARIO-0024:
     /// `dragging_a_card_between_columns_stages_a_transition`), so telling an
     /// agent the folders are never editable would hide a supported workflow.
     #[test]

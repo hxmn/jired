@@ -729,7 +729,7 @@ Feeds M7.11.
 | O-02 | `JIRED_TOKEN="$JIRED_CLOUD_TOKEN" /usr/bin/time -v "$J" -v init --dir "$(ws load)" --project $L --no-input --json > steps/O-02.out 2> steps/O-02.err` | Record the wall time, peak RSS, request count (`grep -cE ' (GET\|POST\|PUT\|DELETE) /rest' steps/O-02.err`), peak requests per second (bucket the log's timestamps by second) and `.jired/state.db` size |
 | O-03 | No-op `pull` | `touched` empty; record the requests and time |
 | O-04 | 20 oob edits, then `pull` | `changed: 20` exactly; record the requests and time |
-| O-05 | `cargo test --release --test scale -- --ignored --nocapture` in the repo | Compare its numbers with O-02…O-04. A gap of more than 2× gets an explanation, or a finding |
+| O-05 | `cargo test --release --test e2e large_workspace -- --ignored --nocapture` in the repo | Compare its numbers with O-02…O-04. A gap of more than 2× gets an explanation, or a finding |
 
 ## Phase P — Recorder dry run
 

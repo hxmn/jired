@@ -1,5 +1,5 @@
 # SPEC-0013: Jira behaviour the end-to-end tests reproduce
-Scope: how Jira Cloud and Jira Data Center behave where `tests/e2e.rs` scripts the fixture client or asserts an unusual request.
+Scope: how Jira Cloud and Jira Data Center behave where the end-to-end suite scripts the fixture client or asserts an unusual request.
 ## Fields and users
 - A Cloud site can have two story-point fields: `Story Points` for company-managed boards and `Story point estimate` for team-managed ones. `/field` can list either first. A live run bound the first and lost the board's estimate. jired follows the field the issue and its screen use, and the test lists the team-managed field first to keep that order covered (`story_points_follow_the_field_the_issue_and_its_screen_use`). A field named by its id on a create comes back as `story_points`, and `--verify` looks for it there.
 - The assignee has a route of its own. It clears with a null on the id, such as `{"accountId": null}`. A bare `null` is what a `fields` payload clears with, and is not used here. The assignee never travels in `fields`, which fails on an instance whose edit screen lacks it (`assign_none_clears_the_field_and_pushes_a_null`, `an_assignee_edit_is_its_own_call_on_the_assignee_route`).

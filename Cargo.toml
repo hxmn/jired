@@ -97,7 +97,7 @@ jsonschema = { version = "0.65", default-features = false }
 roxmltree = "0.21"
 
 # Drives the interactive screens and prompts through a pseudo-terminal in
-# `tests/interactive.rs`; there is no pty on Windows to drive.
+# SCENARIO-0035; there is no pty on Windows to drive.
 [target.'cfg(unix)'.dev-dependencies]
 rexpect = "0.7"
 # The pty's terminal settings, to see that echo is back on; the version

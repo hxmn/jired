@@ -106,7 +106,7 @@ Tokens are held in `secrecy::SecretString`, which has no `Debug` and no
 The `Authorization` header is marked sensitive, so even a debug-formatted header
 prints `Sensitive` rather than its value.
 
-Tests enforce this rather than leaving it to review (`tests/no_secrets.rs`): a
+Tests enforce this rather than leaving it to review (SCENARIO-0036 and `tests/no_secrets.rs`): a
 full workflow is run at `trace` verbosity with a known token and its output,
 config and logs are searched for it; the committed fixtures and vendored specs
 are scanned for credentials, real hostnames and signed URLs, and their hosts

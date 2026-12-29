@@ -5,10 +5,8 @@
 //! came back — and the prompts were reached by no test, the token prompt with
 //! its raw mode least of all. Here jired runs on a pty, as it does for a
 //! person, and the tests type at it.
-#![cfg(unix)]
 
-mod sandbox;
-
+use crate::sandbox;
 use rexpect::session::{spawn_command, PtySession};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};

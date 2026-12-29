@@ -8,7 +8,7 @@ Scope: platform and crate behaviour that `tui`, `workspace` and the interactive 
 - With bracketed paste a terminal sends a paste as one event, not as keys with Enter among them. `tui::enter` turns it on. A terminal
   that does not know the sequence ignores it.
 - A resize invalidates the whole buffer. `tui::event_loop` clears it and redraws.
-- A new pty is 0x0, and nothing is drawn on it. `tests/interactive.rs` sets the size in the child before it runs. Setting it from the
+- A new pty is 0x0, and nothing is drawn on it. SCENARIO-0035 sets the size in the child before it runs. Setting it from the
   parent after the spawn raced the child's first look at its size, and macOS runners lost that race.
 
 ## Locks and files
@@ -18,11 +18,11 @@ Scope: platform and crate behaviour that `tui`, `workspace` and the interactive 
 - Windows does not let another handle read a file locked this way, so the holder's pid cannot be reported there.
 - A rename is durable only once the directory entry is. `workspace::write_replacing` syncs the directory. Windows cannot open a
   directory for this, so there is nothing to sync.
-- Windows with a cleared environment has no user config directory. `tests/schema_contract.rs` does not run `config path --global`.
+- Windows with a cleared environment has no user config directory. SCENARIO-0037 does not run `config path --global`.
 
 ## Crates
 
-- `rexpect` turns echo off in the child just before the program runs. `tests/interactive.rs` turns it on again after that, so jired starts on an
+- `rexpect` turns echo off in the child just before the program runs. SCENARIO-0035 turns it on again after that, so jired starts on an
   echoing terminal, as a person's does, and has that state to restore.
 - `rexpect` keeps the pty to itself. A second handle on it reads the same terminal's settings.
 - The token prompt reads in raw mode shortly after it appears. The tests wait before they type or inspect the terminal.

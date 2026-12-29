@@ -24,5 +24,5 @@ are private to their owner, and jired repairs them when they are not.
 - `auth::user_store::save` restricts the directory even if other tools keep files there. It replaces an
   older, looser file instead of reusing it.
 - `auth::user_store::load` repairs a file that other users can read, and warns: that is a finding, not a detail.
-  `tests/no_secrets.rs` checks the same repair for the session database.
+  SCENARIO-0036 checks the same repair for the session database.
 - `config::Resolver::describe` reports a secret as present or absent and never prints it.

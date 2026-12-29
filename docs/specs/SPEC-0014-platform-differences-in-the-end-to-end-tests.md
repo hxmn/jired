@@ -1,5 +1,5 @@
 # SPEC-0014: Platform differences in the end-to-end tests
-Scope: Windows, macOS and Unix behaviour that decides how `tests/e2e.rs` sets up or gates a test.
+Scope: Windows, macOS and Unix behaviour that decides how the end-to-end suite sets up or gates a test.
 ## Windows
 - The time zone comes from the system, not from the `TZ` variable. Tests that set `TZ` are not built on Windows (`printed_times_follow_the_readers_timezone_and_json_does_not`, `a_worklog_start_time_is_read_in_the_readers_timezone`).
 - The user config directory comes from the shell, not from the environment, so a test cannot give it one of its own. Tests that need their own user config are not built on Windows (`doctor_moves_the_credential_when_creds_storage_changes`, `a_second_workspace_reuses_a_credential_from_the_user_config_store`, `config_works_before_a_workspace_exists`).

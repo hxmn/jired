@@ -1280,7 +1280,7 @@ mod tests {
     ///
     /// The shape is asserted rather than the digits: the clock a reader sees is
     /// their own, so the exact numbers belong to the machine running the test.
-    /// Which zone that is, `tests/e2e.rs` pins with `TZ` on a subprocess — the
+    /// Which zone that is, SCENARIO-0015 pins with `TZ` on a subprocess — the
     /// process env is not a thing to move under the other tests in here.
     #[test]
     fn a_timestamp_says_only_what_the_reader_does_not_already_know() {

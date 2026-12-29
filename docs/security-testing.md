@@ -39,8 +39,8 @@
 | Unit | Config resolver precedence matrix; filename sanitizer; frontmatter parse/serialize; lock handling; exit-code mapping |
 | Property-based (`proptest`) | Random `JiredAst` → MD → parse → AST-equal. Random ADF from node-type grammar → AST → back → byte-equal JSON (raw-block escape hatch for unknown nodes). Same for wiki markup. **Core investment.** |
 | Recorded fixtures | `JiraApi` trait mocked by a fixture player; fixtures written by hand, and the Data Center ones replay the vendored 10.7.4 description (ADR-0027); `jired-record` can record from a live Cloud site but writes only part of what the fixture client reads (M7.4). Cover: pagination, 429/Retry-After, stale-update, partial push failure, ADF vs wiki payloads |
-| E2E CLI | `assert_cmd` over stdout/stderr/exit codes for init→pull→edit→diff→push --dry-run→push against the fixture client (`tests/e2e.rs`); JSON validated against shipped schemas (`jsonschema`, `tests/schema_contract.rs`) |
-| Interactive | `rexpect` drives the forms and prompts through a pseudo-terminal (`tests/interactive.rs`, Unix only) |
+| E2E CLI | `assert_cmd` over stdout/stderr/exit codes for init→pull→edit→diff→push --dry-run→push against the fixture client (`tests/e2e/`, one module per [scenario](scenarios/README.md)); JSON validated against shipped schemas (`jsonschema`, SCENARIO-0037) |
+| Interactive | `rexpect` drives the forms and prompts through a pseudo-terminal (SCENARIO-0035, Unix only) |
 | Contract | Every Data Center route checked against the vendored WADL (`src/api/datacenter/routes/tests.rs`); exit codes, error schema, README and the specification kept in step (`src/error.rs`) |
 
 ## The gate: `make ci`
@@ -61,7 +61,7 @@ What the matrix was to hold as well, and now needs somewhere to run:
 
 ## Measured behaviour
 
-`cargo test --test scale -- --ignored --nocapture`, 2000 synthetic issues, debug
+`cargo test --test e2e large_workspace -- --ignored --nocapture`, 2000 synthetic issues, debug
 build on one core:
 
 | Operation | Time | Per issue |

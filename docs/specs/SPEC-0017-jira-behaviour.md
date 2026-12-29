@@ -4,7 +4,7 @@ Scope: Jira Cloud and Data Center behaviour that `rules`, `value`, `tui` and the
 
 ## Sprints and boards
 
-- A board has one running sprint at a time. `tests/schema_contract.rs` closes one before it starts the next.
+- A board has one running sprint at a time. SCENARIO-0037 closes one before it starts the next.
 - Boards over one backlog commonly share a sprint pool. `rules::sprint::check_one_running` counts only a running sprint that is
   the board's own.
 - Jira takes both sprint dates or neither. It silently drops an end date sent alone, so `tui::sprint` asks for the start.

@@ -6,8 +6,9 @@ CARGO ?= cargo
 # keyring off and a passphrase that protects nothing.
 TEST_ENV := JIRED_NO_KEYRING=1 JIRED_SECRET_KEY=dev-test-passphrase
 # Tests in tests/ that only read the repository.
-TREE_TESTS := --test conventions --test layering --test release_rule
-E2E_TESTS := --test e2e --test interactive --test no_secrets --test schema_contract
+TREE_TESTS := --test conventions --test layering --test no_secrets --test release_rule \
+	--test schema_contract
+E2E_TESTS := --test e2e
 
 .DEFAULT_GOAL := help
 
@@ -99,7 +100,7 @@ e2e: ## Run the fast end-to-end tests (budget: 3 minutes)
 
 .PHONY: e2e-all
 e2e-all: ## Run all end-to-end tests, the slow ones included
-	$(TEST_ENV) $(CARGO) test --locked $(E2E_TESTS) --test scale -- --include-ignored
+	$(TEST_ENV) $(CARGO) test --locked $(E2E_TESTS) -- --include-ignored
 
 .PHONY: check
 check: format-check lint test ## Run what the pre-commit hook runs
