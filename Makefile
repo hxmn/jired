@@ -1,5 +1,5 @@
 # Common tasks of jired. Targets call cargo or a script in scripts/.
-# No hosted CI runs the tests: `make ci` before a push is the gate (ADR-0086).
+# Nothing is checked on GitHub: `make ci` before a push is the gate (ADR-0086).
 
 CARGO ?= cargo
 # Tests must never touch a developer's real keychain, so they run with the

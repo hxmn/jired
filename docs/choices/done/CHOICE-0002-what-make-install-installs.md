@@ -1,6 +1,6 @@
 # CHOICE-0002: What `make install` installs
 
-**Status:** pending
+**Status:** accepted
 
 **Question:** The repository has two binaries, and the conventions say `make install` installs all of them.
 Does that include `jired-record`?

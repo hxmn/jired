@@ -46,8 +46,8 @@
 ## The gate: `make ci`
 
 `make ci` — `format-check lint audit test-all e2e-all` — is what a push must pass
-([ADR-0086](adrs/ADR-0086-hosted-ci-audits-and-does-not-test.md)). Hosted CI runs only
-`make audit`, once a day. A GitHub Actions workflow ran {ubuntu, macos, windows} ×
+([ADR-0086](adrs/ADR-0086-no-hosted-checks.md)).
+A GitHub Actions workflow ran {ubuntu, macos, windows} ×
 stable Rust — tests, fmt, clippy -D warnings, the API docs, a check on the minimum
 Rust version and `cargo deny` — until it was removed in 0.39.22. `make ci` runs on one
 machine, so the docs build and the other two systems are checked by nothing. The

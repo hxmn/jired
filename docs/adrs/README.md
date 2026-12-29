@@ -90,6 +90,6 @@ decision it depends on by its ID.
 | [ADR-0083](ADR-0083-the-library-is-private.md) | The library is private |
 | [ADR-0084](ADR-0084-unsafe-only-in-the-pty-tests.md) | Unsafe code only in the pseudo-terminal tests |
 | [ADR-0085](ADR-0085-small-decisions.md) | Small decisions, collected: dependencies, duplicate versions |
-| [ADR-0086](ADR-0086-hosted-ci-audits-and-does-not-test.md) | Hosted CI audits the dependencies and does not test |
+| [ADR-0086](ADR-0086-no-hosted-checks.md) | No hosted checks |
 | [ADR-0087](ADR-0087-one-error-type-with-an-exit-code.md) | One error type with an exit code |
 | [ADR-0088](ADR-0088-offsets-may-index-the-text-they-came-from.md) | Offsets may index the text they came from |

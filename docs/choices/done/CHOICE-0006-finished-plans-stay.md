@@ -1,6 +1,6 @@
 # CHOICE-0006: Finished plans stay where they are
 
-**Status:** pending
+**Status:** accepted
 
 **Question:** Rule 33 moves plans with misleading or obsolete information to `docs/plans/obsolete/`. Finished plans
 name files and counts that have changed since. Do they move?

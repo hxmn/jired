@@ -1,6 +1,6 @@
 # CHOICE-0005: `unwrap` in the helpers of `tests/`
 
-**Status:** pending
+**Status:** accepted
 
 **Question:** Rule 45 says the helpers in `tests/` return a `Result`. Are the existing ones, which `unwrap` and
 `assert!`, rewritten?
