@@ -89,3 +89,4 @@ decision it depends on by its ID.
 | [ADR-0082](ADR-0082-grouping-folders-are-views-over-base.md) | Grouping folders are disposable views over base |
 | [ADR-0083](ADR-0083-the-library-is-private.md) | The library is private |
 | [ADR-0084](ADR-0084-unsafe-only-in-the-pty-tests.md) | Unsafe code only in the pseudo-terminal tests |
+| [ADR-0085](ADR-0085-small-decisions.md) | Small decisions, collected: dependencies, duplicate versions |

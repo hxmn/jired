@@ -31,7 +31,7 @@ fixtures = []
 zeroize = "1"
 async-trait = "0.1"
 # `buffer_unordered`: the per-issue requests of a fetch, a few at a time.
-futures = "0.3"
+futures = { version = "0.3", default-features = false, features = ["std"] }
 clap = { version = "4.6", features = ["derive", "env", "wrap_help"] }
 clap_complete = "4.6"
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "time", "sync"] }
@@ -45,7 +45,7 @@ reqwest = { version = "0.13", default-features = false, features = [
     "cookies",
 ] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-rusqlite = { version = "0.44", features = ["bundled", "chrono"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "chrono"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
@@ -53,26 +53,25 @@ toml_edit = { version = "0.25", features = ["serde"] }
 # Default features drag in comrak's own CLI and the syntect/onig syntax
 # highlighter, neither of which jired uses.
 comrak = { version = "1.2", default-features = false }
-keyring = { version = "4.1", features = [
-    "apple-native-keyring-store",
-    "windows-native-keyring-store",
-    "zbus-secret-service-keyring-store",
-] }
+keyring = "4.1"
 similar = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 secrecy = "0.10"
 thiserror = "2"
-chrono = { version = "0.4", features = ["serde"] }
-sha2 = "0.11"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+sha2 = { version = "0.11", default-features = false }
 hex = "0.4"
-chacha20poly1305 = "0.11"
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 scrypt = "0.12"
-mime_guess = "2"
+mime_guess = { version = "2", default-features = false }
 open = "5"
-indicatif = "0.18"
+indicatif = { version = "0.18", default-features = false, features = ["unicode-width"] }
 crossterm = "0.29"
-ratatui = "0.30"
+# Its other defaults are the calendar widget and the layout macros.
+ratatui = { version = "0.30", default-features = false, features = [
+    "crossterm", "layout-cache", "underline-color",
+] }
 rand = "0.10"
 urlencoding = "2"
 dirs = "7"
@@ -84,7 +83,7 @@ x509-parser = "0.18"
 
 [dev-dependencies]
 jired = { path = ".", features = ["fixtures"] }
-proptest = "1"
+proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }
 assert_cmd = "2"
 tempfile = "3"
 # Without its default features: they resolve `$ref`s over HTTP through a
