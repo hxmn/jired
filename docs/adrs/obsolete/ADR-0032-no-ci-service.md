@@ -1,6 +1,6 @@
 # ADR-0032: No CI service
 
-**Status:** accepted
+**Status:** obsolete, replaced by [ADR-0086](../ADR-0086-hosted-ci-audits-and-does-not-test.md)
 
 ## Decision
 
@@ -8,4 +8,4 @@
 
 ## Where it applies
 
-- [security-testing.md](../security-testing.md)
+- [security-testing.md](../../security-testing.md)

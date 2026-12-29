@@ -362,6 +362,7 @@ fn the_makefile_has_the_required_targets() {
     for name in [
         "setup",
         "build",
+        "format",
         "lint",
         "test",
         "test-all",

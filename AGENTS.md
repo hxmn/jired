@@ -55,4 +55,4 @@ other:
   `AGENTS.md` for a workspace from the CLI's own definitions. A claim written
   there is a promise the code has to keep.
 - **`README.md`** for people, **`docs/specs/SPEC-0001-commands.md`** for the specification.
-- `cargo fmt` and `cargo clippy --all-targets` are clean before a push.
+- `make format` and `make lint` are clean before a push.

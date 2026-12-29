@@ -36,7 +36,7 @@ decision it depends on by its ID.
 | [ADR-0029](ADR-0029-tls-without-a-c-toolchain.md) | TLS without a C toolchain |
 | [ADR-0030](ADR-0030-the-fixture-client-is-not-shipped.md) | The fixture client is not shipped |
 | [ADR-0031](ADR-0031-administration-files-sync-as-sets.md) | Administration files sync as sets |
-| [ADR-0032](ADR-0032-no-ci-service.md) | No CI service |
+| [ADR-0032](obsolete/ADR-0032-no-ci-service.md) | No CI service (obsolete, see ADR-0086) |
 | [ADR-0033](ADR-0033-credential-stays-on-the-server.md) | The credential goes only to the configured server |
 | [ADR-0034](ADR-0034-http-failures-are-told-apart.md) | The HTTP client tells failures apart and repeats only what is safe |
 | [ADR-0035](ADR-0035-fixture-client-behaves-like-a-server.md) | The fixture client behaves like a real server |
@@ -90,3 +90,4 @@ decision it depends on by its ID.
 | [ADR-0083](ADR-0083-the-library-is-private.md) | The library is private |
 | [ADR-0084](ADR-0084-unsafe-only-in-the-pty-tests.md) | Unsafe code only in the pseudo-terminal tests |
 | [ADR-0085](ADR-0085-small-decisions.md) | Small decisions, collected: dependencies, duplicate versions |
+| [ADR-0086](ADR-0086-hosted-ci-audits-and-does-not-test.md) | Hosted CI audits the dependencies and does not test |
