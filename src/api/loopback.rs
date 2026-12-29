@@ -53,6 +53,9 @@ pub type Seen = Arc<Mutex<Vec<Request>>>;
 pub const TOKEN: &str = "loopback-secret-7f3a";
 
 /// Start a server answering with `answer`; its URL, and the requests seen.
+///
+/// Only jired's own: some desktop tools send a `GET /` to every port that
+/// starts listening, and counted as jired's it failed the retry tests.
 pub fn serve(answer: impl Fn(&Request) -> Reply + Send + Sync + 'static) -> (String, Seen) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -70,7 +73,7 @@ pub fn serve(answer: impl Fn(&Request) -> Reply + Send + Sync + 'static) -> (Str
 }
 
 fn answer_one(mut stream: std::net::TcpStream, answer: &dyn Fn(&Request) -> Reply, log: &Seen) {
-    let Some(request) = read_request(&stream) else {
+    let Some(request) = read_request(&stream).filter(is_ours) else {
         return;
     };
     let reply = answer(&request);
@@ -84,6 +87,12 @@ fn answer_one(mut stream: std::net::TcpStream, answer: &dyn Fn(&Request) -> Repl
         Reply::Raw(text) => text,
     };
     let _ = stream.write_all(bytes.as_bytes());
+}
+
+fn is_ours(request: &Request) -> bool {
+    request
+        .header("user-agent")
+        .is_some_and(|agent| agent.starts_with("jired/"))
 }
 
 fn head(status: u16, headers: &[String], body: &str) -> String {
@@ -147,4 +156,30 @@ pub fn client(url: &str, deployment: Deployment) -> HttpClient {
         tls: TlsOptions::default(),
     })
     .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_request_from_another_program_is_not_counted() {
+        let (url, seen) = serve(|_| Reply::Json(200, serde_json::json!({})));
+        let mut probe = std::net::TcpStream::connect(url.trim_start_matches("http://")).unwrap();
+        probe
+            .write_all(b"GET / HTTP/1.1\r\nUser-Agent: probe\r\n\r\n")
+            .unwrap();
+        assert_eq!(probe.read(&mut [0; 1]).unwrap(), 0);
+        client(&url, Deployment::Cloud)
+            .get_json("/ours")
+            .await
+            .unwrap();
+        let paths: Vec<String> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| r.path.clone())
+            .collect();
+        assert_eq!(paths, ["/ours"]);
+    }
 }

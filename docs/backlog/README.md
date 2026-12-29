@@ -73,8 +73,9 @@ one were built without waiting (0.44.0, 0.45.0).
 ## Ready to pick up
 
 What finished plans and the 2026-12-01 Cloud campaign left undone, and nothing
-blocks. When one is done, delete its file in the same commit; when one is
-dropped, say why in the commit message. Numbers are never reused.
+blocks. When one is done, say in its file what settled it and move it to `done/`
+in the same commit; when one is dropped, say why and move it to `rejected/`.
+Numbers are never reused.
 
 | Item | What |
 |---|---|
@@ -88,4 +89,3 @@ dropped, say why in the commit message. Numbers are never reused.
 | [BACKLOG-0017-cloud-campaign-findings.md](BACKLOG-0017-cloud-campaign-findings.md) | The Cloud campaign's minor findings |
 | [BACKLOG-0018-mentions-with-underscore.md](BACKLOG-0018-mentions-with-underscore.md) | A mention with `_` or `-` makes its paragraph read-only |
 | [BACKLOG-0019-dry-run-restore-on-error.md](BACKLOG-0019-dry-run-restore-on-error.md) | A failed `--dry-run` leaves its edit behind |
-| [BACKLOG-0020-flaky-bad-gateway-test.md](BACKLOG-0020-flaky-bad-gateway-test.md) | A retry test fails about once in 60 runs |
