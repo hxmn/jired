@@ -26,7 +26,8 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 
 Milestone Mn is PLAN-000n; its tasks are Mn.1, Mn.2 and so on. A finished plan is
 kept for the reasoning behind what was built and is not kept up to date: a file
-name, flag or count in it describes the tree when the work was done. PLAN-0015 to
+name, flag or count in it describes the tree when the work was done. A plan whose
+reasoning no longer holds moves to `obsolete/`. PLAN-0015 to
 PLAN-0017 are taken by the planned milestones M15 to M17.
 
 | ID | File | Scope | Status |

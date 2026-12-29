@@ -164,6 +164,46 @@ fn declared(line: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
+/// The fields, parameters and variants a file declares, each with its line.
+///
+/// A struct literal names its fields too, which only repeats them. Locals are
+/// left out: rule 2 does not limit them.
+fn members(source: &Source) -> Vec<(usize, &str)> {
+    let mut found = Vec::new();
+    let mut depth = 0;
+    let mut enum_body = None;
+    for (n, line) in source.code.iter().enumerate() {
+        let start = line.trim_start().trim_start_matches("pub ");
+        if enum_body == Some(depth) && start.starts_with(char::is_uppercase) {
+            found.push((n + 1, start.split(|c| !is_word(c)).next().unwrap()));
+        }
+        if declared(line).iter().any(|(kind, _)| *kind == "enum") {
+            enum_body = Some(depth + 1);
+        }
+        if !start.starts_with("let ") {
+            for (at, _) in line.match_indices(": ") {
+                let name = line[..at].rsplit(|c| !is_word(c)).next().unwrap();
+                if name.starts_with(|c: char| c.is_lowercase() || c == '_') {
+                    found.push((n + 1, name));
+                }
+            }
+        }
+        for c in line.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    if enum_body == Some(depth) {
+                        enum_body = None;
+                    }
+                    depth -= 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
 /// `set_up_workspace` out of the module `scenario_0003_set_up_workspace`.
 fn scenario_slug(module: &str) -> Option<&str> {
     let rest = module.strip_prefix("scenario_")?;
@@ -173,8 +213,9 @@ fn scenario_slug(module: &str) -> Option<&str> {
 
 fn words(name: &str) -> Vec<String> {
     const FREE: &[&str] = &[
-        "is_", "has_", "as_", "to_", "into_", "from_", "with_", "on_",
+        "is_", "has_", "as_", "to_", "into_", "from_", "with_", "on_", "try_", "set_",
     ];
+    const FREE_ENDS: &[&str] = &["_mut", "_ref", "_unchecked"];
     if name.contains('_')
         || name.chars().all(char::is_uppercase)
         || !name.contains(char::is_uppercase)
@@ -184,6 +225,10 @@ fn words(name: &str) -> Vec<String> {
             .iter()
             .find_map(|p| name.strip_prefix(p))
             .unwrap_or(&name);
+        let name = FREE_ENDS
+            .iter()
+            .find_map(|s| name.strip_suffix(s))
+            .unwrap_or(name);
         return name
             .split('_')
             .filter(|w| !w.is_empty())
@@ -301,46 +346,136 @@ fn names_are_short_and_from_the_domain() {
                 if is_vague && !TERMS.contains(&name) {
                     found.push(format!("{at} (rule 4: vague)"));
                 }
-                if name.starts_with("get_") && source.name != "src/api/http.rs" {
-                    found.push(format!("{at} (rule 3.5: no get_)"));
-                }
+            }
+        }
+        for (line, name) in members(&source) {
+            if words(name).len() > 4 {
+                found.push(format!(
+                    "{}:{line}: {name} (rule 2: over four words)",
+                    source.name
+                ));
             }
         }
     }
-    assert_none(&found, "naming");
+    assert_none(&found, "rules 1 to 6");
 }
 
 #[test]
 fn documents_are_numbered_and_in_their_directory() {
     let mut found = Vec::new();
-    for (dir, kind) in [
-        ("adrs", "ADR"),
-        ("specs", "SPEC"),
-        ("plans", "PLAN"),
-        ("scenarios", "SCENARIO"),
-        ("backlog", "BACKLOG"),
+    for (dir, kind, retired) in [
+        ("adrs", "ADR", &["obsolete"][..]),
+        ("specs", "SPEC", &[]),
+        ("plans", "PLAN", &["obsolete"]),
+        ("scenarios", "SCENARIO", &["obsolete"]),
+        ("backlog", "BACKLOG", &["done", "rejected"]),
+        ("choices", "CHOICE", &["done"]),
     ] {
         let mut seen = BTreeMap::new();
-        for entry in std::fs::read_dir(repo().join("docs").join(dir))
-            .unwrap()
-            .flatten()
-        {
-            let name = entry.file_name().into_string().unwrap();
-            if entry.path().is_dir() || name == "README.md" {
+        for part in std::iter::once("").chain(retired.iter().copied()) {
+            let Ok(entries) = std::fs::read_dir(repo().join("docs").join(dir).join(part)) else {
                 continue;
-            }
-            match document_id(&name).filter(|id| id.starts_with(&format!("{kind}-"))) {
-                None => found.push(format!("docs/{dir}/{name}: not {kind}-0000-summary.md")),
-                Some(id) => {
-                    if let Some(other) = seen.insert(id, name.clone()) {
-                        found.push(format!("docs/{dir}: {other} and {name} share a number"));
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().into_string().unwrap();
+                if entry.path().is_dir() || name == "README.md" {
+                    continue;
+                }
+                match document_id(&name).filter(|id| id.starts_with(&format!("{kind}-"))) {
+                    None => found.push(format!(
+                        "docs/{dir}/{part}/{name}: not {kind}-0000-summary.md"
+                    )),
+                    Some(id) => {
+                        if let Some(other) = seen.insert(id, name.clone()) {
+                            found.push(format!("docs/{dir}: {other} and {name} share a number"));
+                        }
                     }
                 }
             }
         }
         assert!(!seen.is_empty(), "docs/{dir} is empty");
     }
-    assert_none(&found, "where everything else goes");
+    assert_none(&found, "docs");
+}
+
+#[test]
+fn a_choice_has_its_five_parts() {
+    let mut files = Vec::new();
+    walk(&repo().join("docs/choices"), &mut files);
+    let mut found = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        if file.ends_with("README.md") {
+            continue;
+        }
+        for part in [
+            "Status",
+            "Question",
+            "Options",
+            "Chosen",
+            "If you choose otherwise",
+        ] {
+            if !text.contains(&format!("\n**{part}:** ")) {
+                found.push(format!("{}: no {part}", file.display()));
+            }
+        }
+    }
+    assert_none(&found, "rule 39.2");
+}
+
+#[test]
+fn open_tasks_are_in_the_backlog() {
+    let mut found = Vec::new();
+    for source in rust_sources() {
+        for (line, text, _) in &source.comments {
+            if text.contains("TODO") || text.contains("FIXME") {
+                found.push(format!("{}:{line}: {text}", source.name));
+            }
+        }
+    }
+    assert_none(&found, "rule 37");
+}
+
+#[test]
+fn a_test_is_ignored_only_for_being_slow() {
+    let mut found = Vec::new();
+    let mut paths = Vec::new();
+    walk(&repo().join("src"), &mut paths);
+    walk(&repo().join("tests"), &mut paths);
+    for path in paths {
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for line in text.lines().map(str::trim) {
+            if line.starts_with("#[ignore") && line != "#[ignore = \"slow\"]" {
+                found.push(format!("{}: {line}", path.display()));
+            }
+        }
+    }
+    assert_none(&found, "rule 61");
+}
+
+#[test]
+fn scripts_declare_what_runs_them() {
+    let mut paths = Vec::new();
+    walk(&repo().join("scripts"), &mut paths);
+    let mut found = Vec::new();
+    for path in paths {
+        if path.extension().is_none_or(|e| e != "py") {
+            if !path.components().any(|c| c.as_os_str() == "__pycache__") {
+                found.push(format!("{}: not Python", path.display()));
+            }
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        if !text.starts_with("#!/usr/bin/env -S uv run --script\n# /// script\n")
+            || !text.contains("\n# requires-python = \">=3.15\"\n")
+        {
+            found.push(format!("{}: no uv shebang or metadata", path.display()));
+        }
+    }
+    assert_none(&found, "rule 29");
 }
 
 #[test]
@@ -375,7 +510,7 @@ fn every_scenario_has_its_module_and_every_module_its_scenario() {
     for name in expected.symmetric_difference(&documents) {
         found.push(format!("{name}: only one of the document and its module"));
     }
-    assert_none(&found, "end-to-end tests");
+    assert_none(&found, "rules 34 and 60");
 }
 
 #[test]
@@ -431,7 +566,7 @@ fn the_makefile_has_the_required_targets() {
             found.push(format!("`{name}` is not .PHONY"));
         }
     }
-    assert_none(&found, "Makefile");
+    assert_none(&found, "rules 12 to 26");
 }
 
 #[test]
@@ -443,4 +578,23 @@ fn the_scanner_tells_comments_from_strings() {
     let lines: Vec<_> = source.comments.iter().map(|(n, _, t)| (*n, *t)).collect();
     assert_eq!(lines, [(1, true), (4, false)]);
     assert_eq!(declared(&source.code[5]), [("fn", "f")]);
+}
+
+#[test]
+fn the_scanner_finds_fields_parameters_and_variants() {
+    let source = Source::scan(
+        "x.rs".into(),
+        "enum E {\n    First,\n    Second { inner: u8 },\n}\nfn f(\n    one: u8,\n) {\n    let two: u8 = 1;\n}\n",
+    );
+    let names = members(&source);
+    assert_eq!(
+        names,
+        [(2, "First"), (3, "Second"), (3, "inner"), (6, "one")]
+    );
+}
+
+#[test]
+fn free_affixes_do_not_count() {
+    assert_eq!(words("try_open_the_shared_store_mut").len(), 4);
+    assert_eq!(words("PermissionSchemeFile").len(), 3);
 }

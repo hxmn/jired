@@ -65,3 +65,5 @@ mean what Jira means by them and are listed only where jired narrows them.
 | milestone | A unit of delivery, `M7`; its plan is `PLAN-0007` |
 | task | A numbered step of a milestone, `M7.4` |
 | finding | A numbered result of a live test campaign, `F-026` |
+| scenario | What an end-to-end test does and expects, `SCENARIO-0004` |
+| choice | A question answered without asking and waiting for a yes, `CHOICE-0001` |
