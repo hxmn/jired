@@ -72,7 +72,8 @@ pub fn inspect(host: &str, port: u16) -> Result<ServerCert> {
     let config = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(|e| {
-            JiredError::network(format!("cannot start a TLS handshake: {e}"))
+            JiredError::network("cannot start a TLS handshake")
+                .with_source(e)
                 .with_hint("this is a local TLS setup problem, not the server's")
         })?
         .dangerous()
@@ -84,17 +85,20 @@ pub fn inspect(host: &str, port: u16) -> Result<ServerCert> {
             .with_hint("server.url should look like https://acme.atlassian.net")
     })?;
     let mut conn = rustls::ClientConnection::new(Arc::new(config), name).map_err(|e| {
-        JiredError::network(format!("cannot start a TLS handshake: {e}"))
+        JiredError::network("cannot start a TLS handshake")
+            .with_source(e)
             .with_hint("this is a local TLS setup problem, not the server's")
     })?;
 
     let mut sock = connect(host, port)?;
     while conn.is_handshaking() {
         conn.complete_io(&mut sock).map_err(|e| {
-            JiredError::network(format!("TLS handshake with {host}:{port} failed: {e}")).with_hint(
-                "for a private CA pass --ca-cert <bundle.pem>; `jired init` also \
+            JiredError::network(format!("TLS handshake with {host}:{port} failed"))
+                .with_source(e)
+                .with_hint(
+                    "for a private CA pass --ca-cert <bundle.pem>; `jired init` also \
                      offers to pin the certificate it sees",
-            )
+                )
         })?;
     }
     let chain: Vec<Vec<u8>> = conn
@@ -107,20 +111,22 @@ pub fn inspect(host: &str, port: u16) -> Result<ServerCert> {
     let _ = conn.complete_io(&mut sock);
     let _ = sock.flush();
 
-    let leaf = chain.first().ok_or_else(|| {
-        JiredError::network(format!("{host}:{port} sent no certificate"))
-            .with_hint("is this really an HTTPS port?")
-    })?;
     // The last one offered, so rotating the leaf does not break the pin (ADR-0038).
-    let anchor = chain.last().expect("chain is non-empty");
+    let (Some(leaf), Some(anchor)) = (chain.first(), chain.last()) else {
+        return Err(
+            JiredError::network(format!("{host}:{port} sent no certificate"))
+                .with_hint("is this really an HTTPS port?"),
+        );
+    };
     describe(leaf, anchor, chain.len(), host)
 }
 
 fn connect(host: &str, port: u16) -> Result<TcpStream> {
     use std::net::ToSocketAddrs;
-    let mut last: Option<String> = None;
+    let mut last = None;
     let addrs = (host, port).to_socket_addrs().map_err(|e| {
-        JiredError::network(format!("cannot resolve {host}: {e}"))
+        JiredError::network(format!("cannot resolve {host}"))
+            .with_source(e)
             .with_hint("check server.url, and any VPN or proxy this host needs")
     })?;
     for addr in addrs {
@@ -130,13 +136,14 @@ fn connect(host: &str, port: u16) -> Result<TcpStream> {
                 let _ = s.set_write_timeout(Some(Duration::from_secs(15)));
                 return Ok(s);
             }
-            Err(e) => last = Some(e.to_string()),
+            Err(e) => last = Some(e),
         }
     }
-    Err(JiredError::network(format!(
-        "cannot connect to {host}:{port}{}",
-        last.map_or_default(|e| format!(": {e}"))
-    )))
+    let failed = JiredError::network(format!("cannot connect to {host}:{port}"));
+    Err(match last {
+        Some(e) => failed.with_source(e),
+        None => failed,
+    })
 }
 
 fn describe(leaf: &[u8], pinned_der: &[u8], chain_len: usize, host: &str) -> Result<ServerCert> {
@@ -145,7 +152,7 @@ fn describe(leaf: &[u8], pinned_der: &[u8], chain_len: usize, host: &str) -> Res
     fn parse(der: &[u8]) -> Result<X509Certificate<'_>> {
         X509Certificate::from_der(der)
             .map(|(_, c)| c)
-            .map_err(|e| JiredError::network(format!("cannot read the server certificate: {e}")))
+            .map_err(|e| JiredError::network("cannot read the server certificate").with_source(e))
     }
     let cert = parse(leaf)?;
     // Parsed only to fail early on an unreadable certificate (ADR-0038).
@@ -332,7 +339,7 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAnything {
 /// reqwest hides the rustls error behind two layers of `Box<dyn Error>`, so the
 /// rendered message is the only thing left to match on.
 pub fn looks_like_certificate_problem(err: &JiredError) -> bool {
-    let text = format!("{err} {}", err.details).to_lowercase();
+    let text = format!("{err:#} {}", err.details).to_lowercase();
     [
         "certificate",
         "unknownissuer",

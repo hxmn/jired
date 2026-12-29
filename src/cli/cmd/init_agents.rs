@@ -620,7 +620,7 @@ pub fn claude_settings(existing: &serde_json::Value) -> Result<String> {
     };
     let allow = doc
         .as_object_mut()
-        .expect("just built as an object")
+        .expect("the match above lets only an object through")
         .entry("permissions")
         .or_insert_with(|| serde_json::json!({}))
         .as_object_mut()
@@ -648,7 +648,8 @@ fn write_claude_settings(path: &Path) -> Result<bool> {
         serde_json::json!({})
     } else {
         serde_json::from_str(&existing).map_err(|e| {
-            JiredError::generic(format!("{CLAUDE_SETTINGS} is not valid JSON: {e}"))
+            JiredError::generic(format!("{CLAUDE_SETTINGS} is not valid JSON"))
+                .with_source(e)
                 .with_hint("fix or delete the file, then run `jired init-agents` again")
         })?
     };

@@ -420,11 +420,12 @@ pub(crate) fn read_all(client: &dyn JiraApi, project: &str) -> Result<model::Pro
     let reads = ids
         .iter()
         .map(|id| async move { (id.clone(), client.screen_tabs(id).await) });
-    let mut read: Vec<(String, Result<Vec<model::ScreenTab>>)> = crate::api::block_on(
-        futures::stream::iter(reads)
+    let mut read: Vec<(String, Result<Vec<model::ScreenTab>>)> = crate::api::block_on(async {
+        Ok(futures::stream::iter(reads)
             .buffer_unordered(crate::api::CONCURRENCY)
-            .collect::<Vec<_>>(),
-    );
+            .collect::<Vec<_>>()
+            .await)
+    })?;
     read.sort_by_key(|(id, _)| ids.iter().position(|x| x == id));
     let mut screens = Vec::new();
     for (id, tabs) in read {
@@ -451,10 +452,10 @@ pub fn refresh(engine: &Engine, client: &dyn JiraApi, project: &str) -> Result<S
     let all = match read_all(client, project) {
         Ok(all) => all,
         Err(e) => {
-            tracing::debug!("cannot read the project's screens: {}", e);
+            tracing::debug!("cannot read the project's screens: {:#}", e);
             return Ok(SchemeFetch {
                 status: "unavailable",
-                reason: Some(e.to_string()),
+                reason: Some(e.chain()),
             });
         }
     };
@@ -927,7 +928,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Vec<ScreenStatus>> {
         let w = match ScreenDoc::parse(&text, &file) {
             Ok(w) => w,
             Err(e) => {
-                out.push(status("invalid", Vec::new(), vec![e.to_string()]));
+                out.push(status("invalid", Vec::new(), vec![e.chain()]));
                 continue;
             }
         };
@@ -1226,7 +1227,7 @@ pub fn push(
             match crate::api::block_on(send(client, op, &id, &mut created)) {
                 Ok(()) => reports.push(report(op, &created, OpOutcome::Done, None)),
                 Err(e) => {
-                    reports.push(report(op, &created, OpOutcome::Failed, Some(e.to_string())));
+                    reports.push(report(op, &created, OpOutcome::Failed, Some(e.chain())));
                     first_error = Some(e);
                 }
             }

@@ -66,7 +66,7 @@ pub fn stage(
             }
             Err(e) => {
                 failed += 1;
-                out.warn(format!("{key}: {e}"));
+                out.warn(format!("{key}: {e:#}"));
             }
         }
     }

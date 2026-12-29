@@ -272,7 +272,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
         let working = match engine.projector.read(&file.relative) {
             Ok(d) => d,
             Err(e) => {
-                out_warn(ctx, &format!("{}: {}", file.relative, e));
+                out_warn(ctx, &e.chain());
                 continue;
             }
         };
@@ -282,7 +282,7 @@ pub fn run(ctx: &mut Context, args: &StatusOptions) -> Result<StatusReport> {
                 file: file.relative.clone(),
                 message: format!(
                     "{}; push will refuse it",
-                    e.to_string().trim_start_matches(&format!("{}: ", row.key))
+                    e.chain().trim_start_matches(&format!("{}: ", row.key))
                 ),
             });
         }

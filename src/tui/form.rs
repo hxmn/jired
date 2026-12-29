@@ -309,7 +309,6 @@ fn render_body(
         *body_scroll = cursor_row + 1 - height;
     }
 
-    let input = fields[index].input().expect("a body is a text input");
     let value = input.value();
     if value.is_empty() {
         frame.render_widget(

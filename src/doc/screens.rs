@@ -62,7 +62,7 @@ impl ScreenDoc {
     pub fn parse(text: &str, file: &str) -> Result<Self> {
         let doc: DocumentMut = text
             .parse()
-            .map_err(|e: toml_edit::TomlError| invalid(file, format!("not valid TOML: {e}")))?;
+            .map_err(|e: toml_edit::TomlError| invalid(file, "not valid TOML").with_source(e))?;
         let mut screen = None;
         let mut tabs = Vec::new();
         for (key, item) in doc.as_table() {

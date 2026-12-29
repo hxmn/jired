@@ -16,8 +16,8 @@ is damaged. When a name matches more than one thing, jired asks for an id.
 
 - `error::JiredError::to_json` includes the cause in `message`. `i/o error` alone was all an agent was told when
   a file could not be written.
-- The `From<std::io::Error>` conversion keeps its message free of the cause. `Display` appends the source, so adding
-  it there would print it twice.
+- A message says what failed and leaves the cause to `source()`. `{}` prints the message alone; `{:#}` and
+  `JiredError::chain` print every cause behind it, and everything shown to a person or an agent uses them.
 - The `From<rusqlite::Error>` conversion reports `CorruptState` only for a corrupt file or one that is not a
   database. A busy database means another process, and a read-only one means the filesystem. Calling anything
   else corrupt sent people to delete a database that was fine.

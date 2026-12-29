@@ -107,7 +107,7 @@ impl SessionStore {
                 tracing::warn!("fixed permissions on {} (now 0600)", path.display());
             }
             Ok(_) => {}
-            Err(e) => tracing::warn!("cannot set permissions on session.db: {e}"),
+            Err(e) => tracing::warn!("cannot set permissions on session.db: {e:#}"),
         }
         Ok(Self { conn })
     }

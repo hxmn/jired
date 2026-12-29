@@ -95,7 +95,7 @@ pub fn run_with(
     match crate::api::block_on(client.fields()) {
         Ok(fields) if !fields.is_empty() => engine.state.save_field_meta(&fields)?,
         Ok(_) => {}
-        Err(e) => tracing::warn!("cannot refresh field definitions: {}", e),
+        Err(e) => tracing::warn!("cannot refresh field definitions: {:#}", e),
     }
 
     // Only a whole-project fetch may move it, or later edits are missed (ADR-0078).
@@ -108,12 +108,12 @@ pub fn run_with(
     let mut project_screens = None;
     if let Some(project) = ctx.resolver.resolve_quiet("workspace.project")? {
         if let Err(e) = cache_agile(engine, client, &project) {
-            tracing::debug!("agile metadata unavailable: {}", e);
+            tracing::debug!("agile metadata unavailable: {:#}", e);
         }
         // Best-effort: without a list, push checks no version name (ADR-0074).
         match crate::api::block_on(client.versions(&project)) {
             Ok(versions) => engine.state.replace_versions(&project, &versions)?,
-            Err(e) => tracing::warn!("cannot refresh the versions of {project}: {}", e),
+            Err(e) => tracing::warn!("cannot refresh the versions of {project}: {:#}", e),
         }
         if scope_is_whole_project && crate::sync::permissions::enabled(ctx)? {
             permission_scheme = Some(crate::sync::permissions::refresh(engine, client, &project)?);
@@ -130,7 +130,7 @@ pub fn run_with(
     match crate::api::block_on(client.link_types()) {
         Ok(types) if !types.is_empty() => engine.state.save_link_types(&types)?,
         Ok(_) => {}
-        Err(e) => tracing::debug!("cannot list the link types: {}", e),
+        Err(e) => tracing::debug!("cannot list the link types: {:#}", e),
     }
 
     let watermark = engine.state.last_fetch_at()?;
@@ -141,7 +141,7 @@ pub fn run_with(
         .then(|| engine.state.fetch_resume_at())
         .transpose()?
         .flatten();
-    let from = match (incremental.then(|| watermark.expect("checked")), resume) {
+    let from = match (watermark.filter(|_| incremental), resume) {
         (Some(w), Some(r)) => Some(w.max(r)),
         (w, r) => w.or(r),
     };
@@ -307,11 +307,14 @@ fn web_links(
             false => None,
         }
     });
-    let mut read: Vec<_> = crate::api::block_on(
-        futures::stream::iter(reads.enumerate().map(|(n, f)| async move { (n, f.await) }))
-            .buffer_unordered(crate::api::CONCURRENCY)
-            .collect::<Vec<_>>(),
-    );
+    let mut read: Vec<_> = crate::api::block_on(async {
+        Ok(
+            futures::stream::iter(reads.enumerate().map(|(n, f)| async move { (n, f.await) }))
+                .buffer_unordered(crate::api::CONCURRENCY)
+                .collect::<Vec<_>>()
+                .await,
+        )
+    })?;
     read.sort_by_key(|(n, _)| *n);
     Ok(read
         .into_iter()
@@ -319,7 +322,7 @@ fn web_links(
             Some((_, Ok(links))) => Some(links),
             Some((key, Err(e))) => {
                 ctx.out.warn(format!(
-                    "{key}: cannot read its web links: {e} — the last ones seen are kept"
+                    "{key}: cannot read its web links: {e:#} — the last ones seen are kept"
                 ));
                 None
             }

@@ -84,7 +84,7 @@ pub fn run(g: &GlobalArgs, args: &WatchArgs, out: Out) -> Result<ExitCode> {
             }
         }
         Err(e) => out.warn(format!(
-            "cannot ask which issues you watch ({e}) — going by the last fetch instead"
+            "cannot ask which issues you watch ({e:#}) — going by the last fetch instead"
         )),
     }
 
@@ -235,7 +235,7 @@ fn apply(
             Err(e) => Outcome {
                 key: key.clone(),
                 status: "failed",
-                error: Some(e.to_string()),
+                error: Some(e.chain()),
             },
         });
         progress.inc();

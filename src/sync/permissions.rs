@@ -171,17 +171,17 @@ pub fn refresh(engine: &Engine, client: &dyn JiraApi, project: &str) -> Result<S
     let scheme = match crate::api::block_on(client.permission_scheme(project)) {
         Ok(scheme) => scheme,
         Err(e) => {
-            tracing::debug!("cannot read the permission scheme: {}", e);
+            tracing::debug!("cannot read the permission scheme: {:#}", e);
             return Ok(SchemeFetch {
                 status: "unavailable",
-                reason: Some(e.to_string()),
+                reason: Some(e.chain()),
             });
         }
     };
     match crate::api::block_on(client.permission_catalog()) {
         Ok(defs) if !defs.is_empty() => engine.state.save_permission_catalog(&defs)?,
         Ok(_) => {}
-        Err(e) => tracing::debug!("cannot list the permissions: {}", e),
+        Err(e) => tracing::debug!("cannot list the permissions: {:#}", e),
     }
     let before = engine
         .state
@@ -286,7 +286,7 @@ pub fn pull(
             write = Some(remote_doc.clone());
         }
         Some(Err(e)) => {
-            warnings.push(format!("{e} — fix it, or delete it and pull again"));
+            warnings.push(format!("{e:#} — fix it, or delete it and pull again"));
             result.outcome = "unsynced";
             settle = false;
         }
@@ -498,13 +498,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<SchemeStatus>>
     };
     let working = match SchemeDoc::parse(&text) {
         Ok(doc) => doc,
-        Err(e) => {
-            return Ok(Some(status(
-                "invalid",
-                Delta::default(),
-                vec![e.to_string()],
-            )))
-        }
+        Err(e) => return Ok(Some(status("invalid", Delta::default(), vec![e.chain()]))),
     };
     let catalog = engine.state.permission_catalog()?;
     let Some(base) = usable_base(engine, &project)? else {
@@ -585,8 +579,8 @@ impl Resolver<'_> {
                     Ok(roles) => roles,
                     Err(e) => {
                         return Err(format!(
-                            "`{permission}`: cannot list the project's roles to find `{name}`: {e}"
-                        ))
+                        "`{permission}`: cannot list the project's roles to find `{name}`: {e:#}"
+                    ))
                     }
                 };
                 let role = roles
@@ -616,7 +610,7 @@ impl Resolver<'_> {
                     return Err(format!("`{permission}`: there is no group named `{name}`"))
                 }
                 Err(e) => warnings.push(format!(
-                    "{FILE_NAME}: cannot look up the group `{name}` ({e}); it is sent as written"
+                    "{FILE_NAME}: cannot look up the group `{name}` ({e:#}); it is sent as written"
                 )),
             },
             "user" => match crate::api::block_on(self.client.find_user(name)) {
@@ -624,14 +618,14 @@ impl Resolver<'_> {
                 Ok(Some(user)) => input.parameter = Some(user.key.unwrap_or(user.id)),
                 Ok(None) => return Err(format!("`{permission}`: there is no user `{name}`")),
                 Err(e) => warnings.push(format!(
-                    "{FILE_NAME}: cannot look up the user `{name}` ({e}); it is sent as written"
+                    "{FILE_NAME}: cannot look up the user `{name}` ({e:#}); it is sent as written"
                 )),
             },
             "userCustomField" | "groupCustomField" => {
-                if self.fields.is_none() {
-                    self.fields = Some(self.engine.state.field_meta_by_id().unwrap_or_default());
-                }
-                let fields = self.fields.as_ref().expect("just filled");
+                let state = &self.engine.state;
+                let fields = self
+                    .fields
+                    .get_or_insert_with(|| state.field_meta_by_id().unwrap_or_default());
                 if !fields.is_empty() && !fields.contains_key(name) {
                     return Err(format!(
                         "`{permission}`: there is no field `{name}` — `jired fields --custom` lists them"
@@ -834,7 +828,7 @@ pub fn push(
         match sent {
             Ok(()) => reports.push(report(op, OpOutcome::Done, None)),
             Err(e) => {
-                reports.push(report(op, OpOutcome::Failed, Some(e.to_string())));
+                reports.push(report(op, OpOutcome::Failed, Some(e.chain())));
                 first_error = Some(e);
             }
         }

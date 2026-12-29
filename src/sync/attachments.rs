@@ -165,7 +165,7 @@ pub fn sync_folder(
                     continue;
                 }
                 Err(e) => warnings.push(format!(
-                    "{issue_key}: cannot download {}: {}",
+                    "{issue_key}: cannot download {}: {:#}",
                     a.filename, e
                 )),
             }
@@ -301,8 +301,9 @@ pub fn sha256(bytes: &[u8]) -> String {
 
 /// Refuse an upload that the server would reject anyway, with a clearer message.
 pub fn check_upload_size(path: &Path, max: u64) -> Result<Vec<u8>> {
-    let bytes = std::fs::read(path)
-        .map_err(|e| JiredError::generic(format!("cannot read {}: {e}", path.display())))?;
+    let bytes = std::fs::read(path).map_err(|e| {
+        JiredError::generic(format!("cannot read {}", path.display())).with_source(e)
+    })?;
     if bytes.len() as u64 > max {
         return Err(JiredError::usage(format!(
             "{} is {} but the limit is {}",

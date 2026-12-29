@@ -537,7 +537,7 @@ fn across_coverage(
         .and_then(|s| crate::api::block_on(s.client.projects()));
     let projects = match projects {
         Ok(projects) => projects,
-        Err(e) => return ok(NAME, format!("cannot ask the server: {e}")),
+        Err(e) => return ok(NAME, format!("cannot ask the server: {e:#}")),
     };
     let have: std::collections::BTreeSet<&str> = members
         .iter()
@@ -747,7 +747,7 @@ fn check_config(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         Err(e) => {
             return Ok(problem(
                 "config",
-                format!("{e} — `jired config edit` opens it"),
+                format!("{e:#} — `jired config edit` opens it"),
             ))
         }
     };
@@ -826,7 +826,7 @@ fn check_credentials(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     if let Err(e) = account.token() {
         return Ok(problem(
             "credentials",
-            format!("the stored token cannot be read ({e}) — run `jired init --force`"),
+            format!("the stored token cannot be read ({e:#}) — run `jired init --force`"),
         ));
     }
 
@@ -859,7 +859,11 @@ fn check_credentials(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         Ok(()) => Ok(repaired("credentials", false, detail)),
         Err(e) => Ok(problem(
             "credentials",
-            format!("cannot move the credential to {}: {}", wanted.describe(), e),
+            format!(
+                "cannot move the credential to {}: {:#}",
+                wanted.describe(),
+                e
+            ),
         )),
     }
 }
@@ -877,11 +881,11 @@ fn check_administration(ctx: &mut Context) -> Result<Check> {
     };
     let client = match ctx.client_for(&account) {
         Ok(client) => client,
-        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {e}"))),
+        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {e:#}"))),
     };
     let perms = match crate::api::block_on(client.my_global_permissions()) {
         Ok(perms) => perms,
-        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {e}"))),
+        Err(e) => return Ok(ok(NAME, format!("cannot ask the server: {e:#}"))),
     };
     let admin = perms.administers() != "none";
     let mut said = vec![match perms.administers() {
@@ -913,7 +917,7 @@ fn check_administration(ctx: &mut Context) -> Result<Check> {
                     }
                 }
                 Ok(None) => {}
-                Err(e) => said.push(format!("cannot open a web page: {e}")),
+                Err(e) => said.push(format!("cannot open a web page: {e:#}")),
             }
         } else if pat {
             said.push(
@@ -953,7 +957,7 @@ fn check_filenames(
         let doc = match projector.read(&file.relative) {
             Ok(doc) => doc,
             Err(e) => {
-                blocked.push(format!("{}: {}", file.relative, e));
+                blocked.push(e.chain());
                 continue;
             }
         };
@@ -1067,7 +1071,7 @@ fn check_sections(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
         let mut doc = match projector.read(&file.relative) {
             Ok(doc) => doc,
             Err(e) => {
-                blocked.push(format!("{}: {}", file.relative, e));
+                blocked.push(e.chain());
                 continue;
             }
         };
@@ -1197,7 +1201,7 @@ fn check_custom_fields(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
             match base_custom(&state, &render_ctx, engine.markup(), &field_map, key) {
                 Ok(custom) => custom,
                 Err(e) => {
-                    blocked.push(format!("{}: {}", file.relative, e));
+                    blocked.push(format!("{}: {:#}", file.relative, e));
                     continue;
                 }
             }
@@ -1383,7 +1387,7 @@ fn check_attachments(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
 
     let mode = match Mode::from_resolver(&mut ctx.resolver) {
         Ok(mode) => mode,
-        Err(e) => return Ok(problem("attachments", e.to_string())),
+        Err(e) => return Ok(problem("attachments", e.chain())),
     };
     let state = StateStore::open(&ctx.workspace)?;
     let projector = crate::project::Projector::new(ctx.workspace.root());
@@ -1567,7 +1571,7 @@ fn check_groups(ctx: &mut Context, args: &DoctorArgs) -> Result<Check> {
     }
     let engine = match crate::sync::Engine::open(ctx) {
         Ok(engine) => engine,
-        Err(e) => return Ok(problem("groups", e.to_string())),
+        Err(e) => return Ok(problem("groups", e.chain())),
     };
     let options = crate::sync::group::GroupOptions::from_context(ctx)?;
     let report = crate::sync::group::regroup(&engine, engine.projector.root(), &options)?;

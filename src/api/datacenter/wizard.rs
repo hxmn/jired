@@ -74,9 +74,10 @@ pub async fn move_subtask_parent(
             .and_then(|at| at.join(&form.action))
             .map_err(|e| {
                 JiredError::unsupported_server(format!(
-                    "{key}: the Move wizard's form posts to `{}`, which is not a URL: {e}",
+                    "{key}: the Move wizard's form posts to `{}`, which is not a URL",
                     form.action
                 ))
+                .with_source(e)
             })?;
         page = http.post_form(target.as_str(), &fields).await?;
     }

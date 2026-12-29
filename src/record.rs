@@ -35,7 +35,7 @@ pub fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => ExitCode::Success.into(),
         Err(e) => {
-            eprintln!("error: {e}");
+            eprintln!("error: {e:#}");
             if let Some(hint) = &e.hint {
                 eprintln!("hint: {hint}");
             }

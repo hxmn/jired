@@ -1057,7 +1057,7 @@ fn remember(ctx: &Context, sprint: &Sprint, out: Out) {
     if let Err(e) = saved {
         out.warn(format!(
             "{}: the change went through, but the local sprint cache could not be \
-             updated ({e}) — run `jired fetch` to refresh it",
+             updated ({e:#}) — run `jired fetch` to refresh it",
             sprint.name
         ));
     }

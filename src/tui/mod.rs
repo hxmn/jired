@@ -156,15 +156,14 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 fn enter() -> Result<Terminal<CrosstermBackend<Stderr>>> {
     install_panic_hook();
     enable_raw_mode().map_err(|e| {
-        JiredError::generic(format!("cannot switch the terminal to raw mode: {e}"))
+        JiredError::generic("cannot switch the terminal to raw mode")
+            .with_source(e)
             .with_hint("run with --no-input to skip the interactive screen")
     })?;
     let mut stderr = std::io::stderr();
     if let Err(e) = stderr.execute(EnterAlternateScreen) {
         let _ = disable_raw_mode();
-        return Err(JiredError::generic(format!(
-            "cannot open the alternate screen: {e}"
-        )));
+        return Err(JiredError::generic("cannot open the alternate screen").with_source(e));
     }
     // Bracketed, so a newline in a paste is not an Enter key (SPEC-0018).
     let _ = stderr.execute(crossterm::event::EnableBracketedPaste);

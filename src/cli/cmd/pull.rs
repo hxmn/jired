@@ -156,6 +156,6 @@ pub fn closing_state(
         return None;
     }
     crate::sync::status::WorkspaceState::now(ctx)
-        .map_err(|e| tracing::debug!("cannot read the workspace state: {}", e))
+        .map_err(|e| tracing::debug!("cannot read the workspace state: {:#}", e))
         .ok()
 }

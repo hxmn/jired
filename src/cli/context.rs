@@ -120,7 +120,7 @@ impl Context {
                     Ok(cfg)
                 }
                 Err(e) if lenient => {
-                    out.warn(format!("{e} — carrying on without it"));
+                    out.warn(format!("{e:#} — carrying on without it"));
                     Ok(ConfigFile::empty())
                 }
                 Err(e) => Err(e),

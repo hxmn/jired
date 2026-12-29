@@ -304,7 +304,7 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
         Vec::new()
     } else {
         refresh_root_docs(ctx.workspace.root()).unwrap_or_else(|e| {
-            out.warn(format!("the root agent docs were not updated: {e}"));
+            out.warn(format!("the root agent docs were not updated: {e:#}"));
             Vec::new()
         })
     };
@@ -364,7 +364,7 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
             }
             Err(e) => {
                 out.warn(format!(
-                    "the workspace is set up, but the first pull failed: {e}"
+                    "the workspace is set up, but the first pull failed: {e:#}"
                 ));
                 if let Some(hint) = &e.hint {
                     out.warn(hint);
@@ -377,7 +377,7 @@ fn set_up(g: &GlobalArgs, args: &InitArgs, out: Out, ctx: &mut Context) -> Resul
     let state = match &pulled {
         Some(report) => crate::cli::cmd::pull::closing_state(ctx, report),
         None => crate::sync::status::WorkspaceState::now(ctx)
-            .map_err(|e| tracing::debug!("cannot read the workspace state: {}", e))
+            .map_err(|e| tracing::debug!("cannot read the workspace state: {:#}", e))
             .ok(),
     };
     if let Some(state) = &state {
@@ -656,12 +656,12 @@ fn connect(
                 token = Some(found);
             }
         }
-        if token.is_none() {
-            token = Some(SecretString::from(ask_token(
-                ctx, ui, &base_url, deployment, auth_kind,
-            )?));
-        }
-        let candidate = token.clone().expect("a token was just resolved");
+        let candidate = if let Some(held) = &token {
+            held.clone()
+        } else {
+            let asked = SecretString::from(ask_token(ctx, ui, &base_url, deployment, auth_kind)?);
+            token.insert(asked).clone()
+        };
 
         let attempt = ui.working(&format!("verifying with {base_url}"), || {
             crate::api::probe(
@@ -717,7 +717,7 @@ fn connect(
         }
 
         ui.blank();
-        ui.failure(err.to_string());
+        ui.failure(err.chain());
         if let Some(hint) = err.hint.clone() {
             ui.detail(hint);
         }
@@ -881,7 +881,7 @@ fn offer_certificate(ctx: &Context, ui: &Ui, base_url: &str) -> Result<Option<(P
     }) {
         Ok(cert) => cert,
         Err(e) => {
-            ui.detail(format!("could not read the certificate: {e}"));
+            ui.detail(format!("could not read the certificate: {e:#}"));
             return Ok(None);
         }
     };
@@ -918,8 +918,9 @@ fn offer_certificate(ctx: &Context, ui: &Ui, base_url: &str) -> Result<Option<(P
 
     ctx.workspace.create()?;
     let path = ctx.workspace.trusted_ca_path();
-    std::fs::write(&path, cert.pem())
-        .map_err(|e| JiredError::generic(format!("cannot write {}: {e}", path.display())))?;
+    std::fs::write(&path, cert.pem()).map_err(|e| {
+        JiredError::generic(format!("cannot write {}", path.display())).with_source(e)
+    })?;
     ui.good(format!("certificate trusted; stored in {}", path.display()));
     Ok(Some((path, cert.fingerprint)))
 }
@@ -943,7 +944,7 @@ fn choose_project(
     }) {
         Ok(projects) => projects,
         Err(e) => {
-            ui.caution(format!("cannot list projects: {e}"));
+            ui.caution(format!("cannot list projects: {e:#}"));
             return Ok(None);
         }
     };

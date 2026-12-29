@@ -175,7 +175,8 @@ fn external_editor(engine: &Engine, file: &str, out: Out) -> Result<()> {
         .arg(&path)
         .status()
         .map_err(|e| {
-            JiredError::generic(format!("cannot run {editor}: {e}"))
+            JiredError::generic(format!("cannot run {editor}"))
+                .with_source(e)
                 .with_hint("set $EDITOR to something on your PATH")
         })?;
     if !status.success() {

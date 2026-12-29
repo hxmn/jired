@@ -208,7 +208,7 @@ fn link_all(
                 report.kind.get_or_insert(kind);
                 report.links += 1;
             }
-            Err(e) => report.warnings.push(format!("{key}: {e}")),
+            Err(e) => report.warnings.push(format!("{key}: {e:#}")),
         }
     }
 }

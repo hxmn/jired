@@ -144,7 +144,7 @@ impl Rest {
     /// Send one planned call, exactly as a dry run printed it.
     pub(crate) async fn send(&self, call: &filter::Call) -> Result<Value> {
         let method = reqwest::Method::from_bytes(call.method.as_bytes())
-            .expect("planned calls use the methods routes declare");
+            .expect("routes declare valid HTTP methods");
         let body = (!call.body.is_null()).then(|| call.body.clone());
         self.http.request_json(method, &call.path, body).await
     }
@@ -319,7 +319,11 @@ impl Rest {
             match self.comment_values(&issue.key).await {
                 Ok(all) => crate::api::set_comments(issue, &all, markup),
                 Err(e) => {
-                    tracing::warn!("{}: cannot read the rest of the comments: {}", issue.key, e);
+                    tracing::warn!(
+                        "{}: cannot read the rest of the comments: {:#}",
+                        issue.key,
+                        e
+                    );
                 }
             }
         }
@@ -327,7 +331,11 @@ impl Rest {
             match self.worklog_values(&issue.key).await {
                 Ok(all) => crate::api::set_worklogs(issue, &all, markup),
                 Err(e) => {
-                    tracing::warn!("{}: cannot read the rest of the worklogs: {}", issue.key, e);
+                    tracing::warn!(
+                        "{}: cannot read the rest of the worklogs: {:#}",
+                        issue.key,
+                        e
+                    );
                 }
             }
         }

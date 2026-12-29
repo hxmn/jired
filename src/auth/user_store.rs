@@ -45,14 +45,12 @@ fn require_path() -> Result<PathBuf> {
 fn read(path: &Path) -> Result<DocumentMut> {
     match std::fs::read_to_string(path) {
         Ok(text) => text.parse::<DocumentMut>().map_err(|e| {
-            JiredError::auth(format!("{} is not valid TOML: {e}", path.display()))
+            JiredError::auth(format!("{} is not valid TOML", path.display()))
+                .with_source(e)
                 .with_hint("fix or delete the file, then run `jired init --force`")
         }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DocumentMut::new()),
-        Err(e) => Err(JiredError::auth(format!(
-            "cannot read {}: {e}",
-            path.display()
-        ))),
+        Err(e) => Err(JiredError::auth(format!("cannot read {}", path.display())).with_source(e)),
     }
 }
 
@@ -77,7 +75,7 @@ pub fn save(name: &str, blob: &[u8], kdf: Option<&str>) -> Result<PathBuf> {
         let _ = crate::workspace::restrict_dir_mode(parent);
     }
     crate::workspace::write_private(&path, render(&doc))
-        .map_err(|e| JiredError::auth(format!("cannot write {}: {e}", path.display())))?;
+        .map_err(|e| JiredError::auth(format!("cannot write {}", path.display())).with_source(e))?;
     crate::workspace::restrict_file_mode(&path)?;
     Ok(path)
 }

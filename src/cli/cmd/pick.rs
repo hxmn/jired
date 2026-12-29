@@ -70,7 +70,7 @@ pub fn choose(ctx: &mut Context, title: &str, listing: Listing) -> Result<String
 /// timestamp nobody asked for could not be written.
 pub fn mark_viewed(state: &StateStore, key: &str) {
     if let Err(e) = state.mark_viewed(key) {
-        tracing::debug!("could not stamp {key} as viewed: {e}");
+        tracing::debug!("could not stamp {key} as viewed: {e:#}");
     }
 }
 
@@ -127,7 +127,7 @@ fn remember(ctx: &mut Context, was_sort: Sort, was_scope: &Scope, sort: Sort, sc
     };
     if let Err(e) = write() {
         ctx.out
-            .warn(format!("could not remember the list settings: {e}"));
+            .warn(format!("could not remember the list settings: {e:#}"));
     }
 }
 

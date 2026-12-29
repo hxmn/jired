@@ -306,17 +306,15 @@ pub fn delete_scheme(d: Deployment, id: &str) -> Call {
     }
 }
 
-/// The scheme's id goes out as a number: Cloud's schema says `int64`, and an
-/// id that is not one did not come from a server.
+/// The scheme's id goes out as a number: Cloud's schema says `int64`. One that
+/// is not a number goes as it is, for the server to refuse.
 pub fn assign_scheme(d: Deployment, project: &str, id: &str) -> Call {
-    let number: u64 = id
-        .parse()
-        .expect("scheme ids come from the server and are numbers");
+    let id = id.parse::<u64>().map_or_else(|_| id.into(), Value::from);
     let route = &routes::ASSIGN_PERMISSION_SCHEME;
     Call {
         method: route.method,
         path: route.url(d.api_prefix(), &[("projectKeyOrId", project)], &[]),
-        body: serde_json::json!({ "id": number }),
+        body: serde_json::json!({ "id": id }),
     }
 }
 

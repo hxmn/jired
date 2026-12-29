@@ -387,15 +387,18 @@ pub const CONCURRENCY: usize = 4;
 ///
 /// Commands are one-shot, so a single shared runtime keeps thread creation off
 /// the hot path without leaking a runtime per call.
-pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
+pub fn block_on<T>(fut: impl std::future::Future<Output = Result<T>>) -> Result<T> {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    let rt = RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
+    let rt = if let Some(rt) = RUNTIME.get() {
+        rt
+    } else {
+        let built = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(4)
             .enable_all()
             .build()
-            .expect("cannot start the async runtime")
-    });
+            .map_err(|e| JiredError::generic("cannot start the async runtime").with_source(e))?;
+        RUNTIME.get_or_init(|| built)
+    };
     rt.block_on(fut)
 }
 

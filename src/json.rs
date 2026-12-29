@@ -395,7 +395,7 @@ impl Out {
             return;
         }
 
-        eprintln!("{} {err}", style::err(RED, "error:"));
+        eprintln!("{} {err:#}", style::err(RED, "error:"));
         if let Some(hint) = &err.hint {
             eprintln!("{} {hint}", style::err(BOLD, "hint:"));
         }

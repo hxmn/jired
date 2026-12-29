@@ -255,13 +255,6 @@ impl Field {
         }
     }
 
-    pub fn input(&self) -> Option<&TextInput> {
-        match &self.value {
-            Value::Line(i) | Value::Body(i) => Some(i),
-            Value::Choice(_) => None,
-        }
-    }
-
     pub fn input_mut(&mut self) -> Option<&mut TextInput> {
         match &mut self.value {
             Value::Line(i) | Value::Body(i) => Some(i),

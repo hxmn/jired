@@ -46,7 +46,8 @@ fn random_bytes(len: usize) -> Result<Vec<u8>> {
 fn getrandom(buf: &mut [u8]) -> Result<()> {
     use rand::TryRng;
     rand::rngs::SysRng.try_fill_bytes(buf).map_err(|e| {
-        JiredError::generic(format!("no secure randomness available: {e}"))
+        JiredError::generic("no secure randomness available")
+            .with_source(e)
             .with_hint("jired will not store a credential without it")
     })
 }
@@ -70,10 +71,10 @@ fn derive(passphrase: &str, params: &KdfParams) -> Result<zeroize::Zeroizing<[u8
             .with_hint("run `jired init --force` to store it again")
     })?;
     let sp = scrypt::Params::new(params.log_n, params.r, params.p)
-        .map_err(|e| JiredError::auth(format!("invalid key-derivation parameters: {e}")))?;
+        .map_err(|e| JiredError::auth("invalid key-derivation parameters").with_source(e))?;
     let mut key = zeroize::Zeroizing::new([0u8; KEY_LEN]);
     scrypt::scrypt(passphrase.as_bytes(), &salt, &sp, key.as_mut())
-        .map_err(|e| JiredError::auth(format!("key derivation failed: {e}")))?;
+        .map_err(|e| JiredError::auth("key derivation failed").with_source(e))?;
     Ok(key)
 }
 
@@ -86,7 +87,7 @@ pub fn seal(plaintext: &[u8], passphrase: &str) -> Result<(Vec<u8>, String)> {
     };
     let key = derive(passphrase, &params)?;
     let cipher = XChaCha20Poly1305::new((&*key).into());
-    let nonce = stored_nonce(&params).expect("just encoded");
+    let nonce = stored_nonce(&params).expect("a nonce encoded above decodes");
     let ciphertext = cipher.encrypt(&nonce, plaintext).map_err(|_| {
         JiredError::generic("failed to encrypt the credential")
             .with_hint("report this: encryption should not fail once a key is derived")
@@ -98,7 +99,7 @@ pub fn seal(plaintext: &[u8], passphrase: &str) -> Result<(Vec<u8>, String)> {
 /// Decrypt a blob produced by [`seal`].
 pub fn open(ciphertext: &[u8], kdf_json: &str, passphrase: &str) -> Result<Vec<u8>> {
     let params: KdfParams = serde_json::from_str(kdf_json)
-        .map_err(|e| JiredError::auth(format!("stored credential metadata is unreadable: {e}")))?;
+        .map_err(|e| JiredError::auth("stored credential metadata is unreadable").with_source(e))?;
     if params.algorithm != "scrypt-xchacha20poly1305" {
         return Err(JiredError::auth(format!(
             "unsupported credential encryption `{}`",

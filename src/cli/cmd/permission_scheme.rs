@@ -569,7 +569,7 @@ fn assign(g: &GlobalArgs, args: &OneSchemeArgs, out: Out) -> Result<ExitCode> {
                 file = FILE_WRITTEN;
             }
             Err(e) => out.warn(format!(
-                "cannot list the permissions ({e}): run `jired pull` to write the new scheme's file"
+                "cannot list the permissions ({e:#}): run `jired pull` to write the new scheme's file"
             )),
         }
     }

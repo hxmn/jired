@@ -134,11 +134,11 @@ pub fn run(g: &GlobalArgs, args: &FetchSpecArgs, out: Out) -> Result<ExitCode> {
                 reason: "this server does not serve one".to_string(),
             }),
             Err(e) => {
-                out.warn(format!("{}: {}", module.path, e));
+                out.warn(format!("{}: {:#}", module.path, e));
                 skipped.push(SkippedSpec {
                     module: module.name.clone(),
                     path: module.path.clone(),
-                    reason: e.to_string(),
+                    reason: e.chain(),
                 });
                 first_error.get_or_insert(e);
             }

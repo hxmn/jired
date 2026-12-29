@@ -640,7 +640,7 @@ fn listing(ctx: &Context, client: &dyn JiraApi, project: &str, out: Out) -> Resu
         .and_then(|state| state.replace_versions(project, &versions));
     if let Err(e) = saved {
         out.warn(format!(
-            "the local version cache could not be updated ({e}) — push will check \
+            "the local version cache could not be updated ({e:#}) — push will check \
              `fix_versions:` against what it held before"
         ));
     }
@@ -654,7 +654,7 @@ fn remember(ctx: &Context, project: &str, version: &Version, out: Out) {
     if let Err(e) = saved {
         out.warn(format!(
             "{}: the change went through, but the local version cache could not be \
-             updated ({e}) — run `jired fetch` to refresh it",
+             updated ({e:#}) — run `jired fetch` to refresh it",
             version.name
         ));
     }

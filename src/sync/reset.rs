@@ -356,7 +356,7 @@ pub fn apply(ctx: &mut Context, plan: Plan) -> Result<ResetReport> {
                 report.groups = Some(groups);
             }
             Err(e) => report.warnings.push(format!(
-                "cannot rebuild grouping folders: {e} — `jired doctor --regroup` retries it"
+                "cannot rebuild grouping folders: {e:#} — `jired doctor --regroup` retries it"
             )),
         }
     }
@@ -379,7 +379,8 @@ fn render_base(
     raw: &serde_json::Value,
 ) -> Result<crate::sync::render::Rendered> {
     let issue = crate::api::normalize::issue_from_json(raw, markup, field_map).map_err(|e| {
-        JiredError::corrupt(format!("{key}: stored snapshot is unreadable: {e}"))
+        JiredError::corrupt(format!("{key}: stored snapshot is unreadable"))
+            .with_source(e)
             .with_hint("delete .jired/state.db and run `jired fetch` to rebuild it")
     })?;
     render_issue(&issue, render_ctx)

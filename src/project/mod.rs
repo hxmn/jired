@@ -102,7 +102,7 @@ impl Projector {
         let path = self.path_of(relative);
         let text = std::fs::read_to_string(&path).map_err(crate::error::io_ctx("read", &path))?;
         IssueDoc::parse(&text).map_err(|e| {
-            JiredError::new(e.kind, format!("{relative}: {e}"))
+            JiredError::new(e.kind, format!("cannot parse {relative}"))
                 .with_details(e.details.clone())
                 .with_detail("file", relative)
                 .with_hint(
@@ -110,6 +110,7 @@ impl Projector {
                         .clone()
                         .unwrap_or_else(|| "run `jired pull --force` to restore the file".into()),
                 )
+                .with_source(e)
         })
     }
 
@@ -156,8 +157,9 @@ impl Projector {
     pub fn rename(&self, from: &str, to: &str) -> Result<()> {
         let from_path = self.path_of(from);
         if from_path.exists() {
-            std::fs::rename(&from_path, self.path_of(to))
-                .map_err(|e| JiredError::generic(format!("cannot rename {from} to {to}: {e}")))?;
+            std::fs::rename(&from_path, self.path_of(to)).map_err(|e| {
+                JiredError::generic(format!("cannot rename {from} to {to}")).with_source(e)
+            })?;
         }
         let from_dir = self.root.join(dot_dir_of(from));
         if from_dir.is_dir() {

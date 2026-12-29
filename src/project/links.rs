@@ -102,19 +102,20 @@ pub fn stub_target(path: &Path) -> Option<String> {
 #[cfg(unix)]
 fn symlink(target: &Path, link: &Path) -> Result<()> {
     std::os::unix::fs::symlink(target, link)
-        .map_err(|e| JiredError::generic(format!("cannot link {}: {e}", link.display())))
+        .map_err(|e| JiredError::generic(format!("cannot link {}", link.display())).with_source(e))
 }
 
 #[cfg(windows)]
 fn symlink(target: &Path, link: &Path) -> Result<()> {
     // Windows needs the target's kind, and refuses without privileges (SPEC-0020).
     std::os::windows::fs::symlink_file(target, link)
-        .map_err(|e| JiredError::generic(format!("cannot link {}: {e}", link.display())))
+        .map_err(|e| JiredError::generic(format!("cannot link {}", link.display())).with_source(e))
 }
 
 fn hardlink(target: &Path, link: &Path) -> Result<()> {
-    std::fs::hard_link(target, link)
-        .map_err(|e| JiredError::generic(format!("cannot hard-link {}: {e}", link.display())))
+    std::fs::hard_link(target, link).map_err(|e| {
+        JiredError::generic(format!("cannot hard-link {}", link.display())).with_source(e)
+    })
 }
 
 /// A stub is a real Markdown file, so it stays readable in any editor even

@@ -21,9 +21,11 @@ impl ConfigFile {
 
     pub fn from_toml(text: &str) -> Result<Self> {
         let doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
-            JiredError::usage(format!("invalid config TOML: {e}")).with_hint(
-                "`jired config edit` opens the file, `jired config set` rewrites one key",
-            )
+            JiredError::usage("invalid config TOML")
+                .with_source(e)
+                .with_hint(
+                    "`jired config edit` opens the file, `jired config set` rewrites one key",
+                )
         })?;
         Ok(Self { doc, path: None })
     }
@@ -33,11 +35,11 @@ impl ConfigFile {
         match std::fs::read_to_string(path) {
             Ok(text) => {
                 let mut cfg = Self::from_toml(&text).map_err(|e| {
-                    let err = JiredError::usage(format!("{}: {}", path.display(), e))
+                    let err = JiredError::usage(format!("cannot read {}", path.display()))
                         .with_detail("file", path.display().to_string());
-                    match &e.hint {
-                        Some(hint) => err.with_hint(hint.clone()),
-                        None => err,
+                    match e.hint.clone() {
+                        Some(hint) => err.with_hint(hint).with_source(e),
+                        None => err.with_source(e),
                     }
                 })?;
                 cfg.path = Some(path.to_path_buf());
@@ -97,7 +99,9 @@ impl ConfigFile {
     /// `config set checklist.field …` panicked indexing into the string.
     fn table_for(&mut self, key: &str) -> Result<&mut Item> {
         let parts: Vec<&str> = key.split('.').collect();
-        let (_, tables) = parts.split_last().expect("non-empty key");
+        let (_, tables) = parts
+            .split_last()
+            .expect("splitting gives at least one part");
         let mut item: &mut Item = self.doc.as_item_mut();
         let mut path = String::new();
         for part in tables {
@@ -108,7 +112,9 @@ impl ConfigFile {
             if item.get(part).is_none() {
                 item[*part] = Item::Table(Table::new());
             }
-            let next = item.get_mut(part).expect("just inserted");
+            let next = item
+                .get_mut(part)
+                .expect("a missing table was inserted above");
             if !next.is_table_like() {
                 return Err(JiredError::usage(format!(
                     "`{path}` is set to a value, so `{key}` cannot go under it"
@@ -186,7 +192,9 @@ impl ConfigFile {
             return;
         };
         let parts: Vec<&str> = key.split('.').collect();
-        let (last, tables) = parts.split_last().expect("non-empty key");
+        let (last, tables) = parts
+            .split_last()
+            .expect("splitting gives at least one part");
         let Some(item) = walk_mut(self.doc.as_item_mut(), tables) else {
             return;
         };
@@ -201,7 +209,9 @@ impl ConfigFile {
 
     pub fn unset(&mut self, key: &str) -> bool {
         let parts: Vec<&str> = key.split('.').collect();
-        let (last, tables) = parts.split_last().expect("non-empty key");
+        let (last, tables) = parts
+            .split_last()
+            .expect("splitting gives at least one part");
         let Some(item) = walk_mut(self.doc.as_item_mut(), tables) else {
             return false;
         };
@@ -211,7 +221,9 @@ impl ConfigFile {
         };
 
         for depth in (0..tables.len()).rev() {
-            let (name, parents) = tables[..=depth].split_last().expect("non-empty path");
+            let (name, parents) = tables[..=depth]
+                .split_last()
+                .expect("the range holds at least one part");
             let Some(parent) = walk_mut(self.doc.as_item_mut(), parents) else {
                 break;
             };

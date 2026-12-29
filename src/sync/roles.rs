@@ -104,11 +104,12 @@ pub(crate) fn read_all(client: &dyn JiraApi, project: &str) -> Result<Vec<RoleMe
     let reads = listed
         .iter()
         .map(|r| async move { client.role_members(project, &r.id).await });
-    let mut roles = crate::api::block_on(
-        futures::stream::iter(reads)
+    let mut roles = crate::api::block_on(async {
+        Ok(futures::stream::iter(reads)
             .buffer_unordered(crate::api::CONCURRENCY)
-            .collect::<Vec<_>>(),
-    )
+            .collect::<Vec<_>>()
+            .await)
+    })?
     .into_iter()
     .collect::<Result<Vec<_>>>()?;
     roles.sort_by(|a, b| a.role.name.cmp(&b.role.name));
@@ -126,10 +127,10 @@ pub fn refresh(engine: &Engine, client: &dyn JiraApi, project: &str) -> Result<S
     let roles = match read_all(client, project) {
         Ok(roles) => roles,
         Err(e) => {
-            tracing::debug!("cannot read the project roles: {}", e);
+            tracing::debug!("cannot read the project roles: {:#}", e);
             return Ok(SchemeFetch {
                 status: "unavailable",
-                reason: Some(e.to_string()),
+                reason: Some(e.chain()),
             });
         }
     };
@@ -234,7 +235,7 @@ pub fn pull(
             write = Some(remote_doc.clone());
         }
         Some(Err(e)) => {
-            warnings.push(format!("{e} — fix it, or delete it and pull again"));
+            warnings.push(format!("{e:#} — fix it, or delete it and pull again"));
             result.outcome = "unsynced";
             settle = false;
         }
@@ -387,7 +388,7 @@ pub fn local(ctx: &mut Context, engine: &Engine) -> Result<Option<RolesStatus>> 
             return Ok(Some(status(
                 "invalid",
                 (Vec::new(), Vec::new()),
-                vec![e.to_string()],
+                vec![e.chain()],
             )))
         }
     };
@@ -457,7 +458,7 @@ fn resolve_member(
             Ok(Some(_)) => {}
             Ok(None) => return Err(format!("`{role}`: there is no user `{name}`")),
             Err(e) => warnings.push(format!(
-                "{FILE_NAME}: cannot look up the user `{name}` ({e}); it is sent as written"
+                "{FILE_NAME}: cannot look up the user `{name}` ({e:#}); it is sent as written"
             )),
         },
         _ => match crate::api::block_on(client.find_group(&name)) {
@@ -472,7 +473,7 @@ fn resolve_member(
             }
             Ok(None) => return Err(format!("`{role}`: there is no group named `{name}`")),
             Err(e) => warnings.push(format!(
-                "{FILE_NAME}: cannot look up the group `{name}` ({e}); it is sent as written"
+                "{FILE_NAME}: cannot look up the group `{name}` ({e:#}); it is sent as written"
             )),
         },
     }
@@ -656,7 +657,7 @@ pub fn push(
         match sent {
             Ok(()) => reports.push(report(op, OpOutcome::Done, None)),
             Err(e) => {
-                reports.push(report(op, OpOutcome::Failed, Some(e.to_string())));
+                reports.push(report(op, OpOutcome::Failed, Some(e.chain())));
                 first_error = Some(e);
             }
         }

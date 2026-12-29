@@ -103,13 +103,10 @@ pub(crate) fn check_jql(client: &dyn Issues, jql: &str) -> Result<usize> {
     match crate::api::block_on(client.count(jql)) {
         Ok(total) => Ok(total),
         // A 400 from search is the user's JQL, so it is a usage error (SPEC-0017).
-        Err(e) if status(&e) == Some(400) => {
-            Err(JiredError::usage(format!("Jira refused the JQL — {e}"))
-                .with_detail("jql", jql.to_string())
-                .with_hint(
-                    "nothing was saved; `jired search --count '…'` tries a query on its own",
-                ))
-        }
+        Err(e) if status(&e) == Some(400) => Err(JiredError::usage("Jira refused the JQL")
+            .with_detail("jql", jql.to_string())
+            .with_hint("nothing was saved; `jired search --count '…'` tries a query on its own")
+            .with_source(e)),
         Err(e) => Err(e),
     }
 }

@@ -41,7 +41,7 @@ impl RolesDoc {
     pub fn parse(text: &str) -> Result<Self> {
         let doc: DocumentMut = text
             .parse()
-            .map_err(|e: toml_edit::TomlError| invalid(format!("not valid TOML: {e}")))?;
+            .map_err(|e: toml_edit::TomlError| invalid("not valid TOML").with_source(e))?;
         let mut roles = None;
         for (key, item) in doc.as_table() {
             match key {

@@ -240,11 +240,14 @@ fn parse(
         JiredError::usage("expected the issue, how it relates, and the other issue")
             .with_hint("`jired link TSK-740 is blocked by TSK-739`, or `--web URL` for a page")
     };
-    if words.len() < 2 || (needs_direction && words.len() < 3) {
+    let [_, between @ .., last] = words else {
+        return Err(usage());
+    };
+    if needs_direction && between.is_empty() {
         return Err(usage());
     }
-    let others = keys(words.last().expect("checked"))?;
-    let direction = words[1..words.len() - 1].join(" ").trim().to_string();
+    let others = keys(last)?;
+    let direction = between.join(" ").trim().to_string();
     if direction.eq_ignore_ascii_case(WEB) {
         return Err(JiredError::usage("`web` is not a link direction")
             .with_hint("link a page with `--web URL`"));

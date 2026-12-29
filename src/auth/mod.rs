@@ -220,7 +220,7 @@ pub fn store(
         None => match keychain(entry_user, token) {
             Ok(stored) => Ok(stored),
             Err(e) => {
-                tracing::debug!("keychain unavailable: {}", e);
+                tracing::debug!("keychain unavailable: {:#}", e);
                 store(entry_user, token, allow_plaintext, Some(CredStore::LocalDb))
             }
         },
@@ -244,12 +244,12 @@ fn keychain(entry_user: &str, token: &SecretString) -> Result<StoredSecret> {
                 kdf: None,
             })
         }
-        Err(e) => Err(
-            JiredError::auth(format!("no OS keychain is available here: {e}")).with_hint(
+        Err(e) => Err(JiredError::auth("no OS keychain is available here")
+            .with_source(e)
+            .with_hint(
                 "set creds.storage to local_db (this workspace) or user_config \
                  (shared by every workspace)",
-            ),
-        ),
+            )),
     }
 }
 
@@ -328,7 +328,8 @@ pub fn load(stored: &StoredSecret) -> Result<SecretString> {
             .as_ref()
             .ok_or_else(|| JiredError::auth("no keychain entry recorded for this account"))?;
         let value = keyring_get(reference).map_err(|e| {
-            JiredError::auth(format!("cannot read the credential from the keychain: {e}"))
+            JiredError::auth("cannot read the credential from the keychain")
+                .with_source(e)
                 .with_hint("run `jired init --force` to re-authenticate")
         })?;
         return Ok(SecretString::from(value));

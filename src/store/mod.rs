@@ -40,7 +40,8 @@ pub fn migrate(conn: &Connection, name: &str, migrations: &[Migration]) -> Resul
     for m in migrations.iter().filter(|m| m.version > current) {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(m.sql).map_err(|e| {
-            JiredError::corrupt(format!("migrating {name} to schema {}: {e}", m.version))
+            JiredError::corrupt(format!("migrating {name} to schema {}", m.version))
+                .with_source(e)
                 .with_detail("database", name)
                 .with_hint(recovery_hint(name))
         })?;
@@ -58,7 +59,8 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     }
     // Failing to open is not corruption; saying so gets good data deleted (ADR-0074).
     let conn = Connection::open(path).map_err(|e| {
-        JiredError::generic(format!("cannot open {}: {e}", path.display()))
+        JiredError::generic(format!("cannot open {}", path.display()))
+            .with_source(e)
             .with_detail("path", path.display().to_string())
             .with_hint("check that .jired/ exists and is writable by you")
     })?;

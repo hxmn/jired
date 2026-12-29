@@ -96,7 +96,7 @@ impl IssueResult {
             key: key.to_string(),
             ok: false,
             new_key: None,
-            error: Some(e.to_string()),
+            error: Some(e.chain()),
             error_kind: Some(e.kind.as_str().to_string()),
             hint: e.hint.clone(),
             ops: vec![],
@@ -191,9 +191,10 @@ impl PushReport {
         if self.verify.as_ref().is_some_and(|v| !v.is_empty()) {
             kinds.insert("unsupported_server");
         }
-        match kinds.len() {
-            0 => ExitCode::Success,
-            1 => match *kinds.iter().next().expect("checked") {
+        let mut kinds = kinds.into_iter();
+        match (kinds.next(), kinds.next()) {
+            (None, _) => ExitCode::Success,
+            (Some(kind), None) => match kind {
                 "auth" => ExitCode::Auth,
                 "network" => ExitCode::Network,
                 "lossy" => ExitCode::LossyBlocked,
@@ -906,7 +907,7 @@ pub fn run(ctx: &mut Context, args: &PushOptions) -> Result<PushReport> {
                 report.groups = Some(groups);
             }
             Err(e) => report.warnings.push(format!(
-                "cannot rebuild grouping folders: {e} — `jired doctor --regroup` retries it"
+                "cannot rebuild grouping folders: {e:#} — `jired doctor --regroup` retries it"
             )),
         }
     }
@@ -1100,7 +1101,7 @@ fn check_screen(
         Ok(None) => return Ok(()),
         // A failed lookup must not fail the push; the server still checks (ADR-0074).
         Err(e) => {
-            tracing::warn!("{key}: cannot read the {screen:?} screen: {}", e);
+            tracing::warn!("{key}: cannot read the {screen:?} screen: {:#}", e);
             return Ok(());
         }
     };
@@ -1306,11 +1307,11 @@ fn create_issue(
             Err(e) if e.details["outcome"] == "unknown" => {
                 engine
                     .state
-                    .mark_op(op_ids[0], OpStatus::Pending, Some(&e.to_string()))?;
+                    .mark_op(op_ids[0], OpStatus::Pending, Some(&e.chain()))?;
             }
             Err(e) => engine
                 .state
-                .mark_op(op_ids[0], OpStatus::Failed, Some(&e.to_string()))?,
+                .mark_op(op_ids[0], OpStatus::Failed, Some(&e.chain()))?,
         }
         created
     };
@@ -1322,7 +1323,7 @@ fn create_issue(
                     key: temp_key.to_string(),
                     ok: false,
                     new_key: None,
-                    error: Some(e.to_string()),
+                    error: Some(e.chain()),
                     error_kind: Some(e.kind.as_str().to_string()),
                     hint: e.hint.clone(),
                     ops: vec![OpReport {
@@ -1330,7 +1331,7 @@ fn create_issue(
                         status: OpOutcome::Failed,
                         summary: None,
                         request: None,
-                        error: Some(e.to_string()),
+                        error: Some(e.chain()),
                     }],
                 },
                 Vec::new(),
@@ -1357,7 +1358,7 @@ fn create_issue(
                 key: temp_key.to_string(),
                 ok: false,
                 new_key: Some(new_key.clone()),
-                error: Some(format!("{new_key} was created, but: {e}")),
+                error: Some(format!("{new_key} was created, but: {e:#}")),
                 error_kind: Some(e.kind.as_str().to_string()),
                 hint: Some(format!(
                     "the issue exists; run `jired push` again to finish {new_key} \
@@ -1537,14 +1538,14 @@ fn finish_create(
             }
             Err(e) => {
                 ctx.out
-                    .warn(format!("{new_key} was created, but {}: {}", f.summary, e));
+                    .warn(format!("{new_key} was created, but {}: {:#}", f.summary, e));
                 failure_kinds.push(Some(e.kind.as_str()));
                 reports.push(OpReport {
                     kind: f.kind,
                     status: OpOutcome::Failed,
                     summary: Some(f.summary.clone()),
                     request: Some(f.request.clone()),
-                    error: Some(e.to_string()),
+                    error: Some(e.chain()),
                 });
             }
         }
@@ -1873,7 +1874,7 @@ fn retry_stale(ctx: &mut Context, report: &mut PushReport, args: &PushOptions) -
         Err(e) => {
             report
                 .warnings
-                .push(format!("could not re-fetch the stale issues: {e}"));
+                .push(format!("could not re-fetch the stale issues: {e:#}"));
             return Ok(());
         }
     };
@@ -1957,7 +1958,7 @@ fn refresh_parents(ctx: &mut Context, engine: &Engine, report: &mut PushReport) 
             Ok(pulled) => pulled,
             Err(e) => {
                 report.warnings.push(format!(
-                    "could not rewrite {} after its sub-tasks changed: {} — \
+                    "could not rewrite {} after its sub-tasks changed: {:#} — \
                      `jired pull` retries it",
                     pending.join(", "),
                     e
@@ -2057,7 +2058,7 @@ fn verify(
             Ok(issue) => with_web_links(ctx, engine, client, issue),
             Err(e) => {
                 ctx.out
-                    .warn(format!("{key}: cannot read it back to verify: {e}"));
+                    .warn(format!("{key}: cannot read it back to verify: {e:#}"));
                 continue;
             }
         };
@@ -2072,7 +2073,7 @@ fn verify(
             Ok(r) => r.doc,
             Err(e) => {
                 ctx.out
-                    .warn(format!("{key}: cannot read it back to verify: {e}"));
+                    .warn(format!("{key}: cannot read it back to verify: {e:#}"));
                 continue;
             }
         };
@@ -2323,7 +2324,7 @@ fn with_web_links(
         Ok(links) => crate::api::normalize::set_remote_links(&mut issue, links),
         Err(e) => {
             ctx.out.warn(format!(
-                "{}: cannot read its web links back: {} — the last ones seen are kept",
+                "{}: cannot read its web links back: {:#} — the last ones seen are kept",
                 issue.key, e
             ));
             if let Ok(Some(row)) = engine.state.issue(&issue.key) {
@@ -2369,7 +2370,7 @@ fn refresh_linked(
                 pending.push(key.clone());
             }
             Err(e) => warnings.push(format!(
-                "{key}: could not re-read it after linking it: {e} — `jired pull {key}` does"
+                "{key}: could not re-read it after linking it: {e:#} — `jired pull {key}` does"
             )),
         }
     }
@@ -2388,7 +2389,7 @@ fn refresh_linked(
             Ok(pulled) => pulled,
             Err(e) => {
                 warnings.push(format!(
-                    "could not merge the new links into {}: {} — `jired pull` does",
+                    "could not merge the new links into {}: {:#} — `jired pull` does",
                     pending.join(", "),
                     e
                 ));
@@ -2563,10 +2564,11 @@ struct LinkTypes<'a> {
 
 impl LinkTypes<'_> {
     fn get(&mut self) -> Result<&[crate::api::IssueLinkType]> {
-        if self.cached.is_none() {
-            self.cached = Some(crate::api::block_on(self.client.link_types())?);
-        }
-        Ok(self.cached.as_deref().expect("just filled"))
+        let types = match self.cached.take() {
+            Some(types) => types,
+            None => crate::api::block_on(self.client.link_types())?,
+        };
+        Ok(self.cached.insert(types))
     }
 }
 
@@ -3765,7 +3767,7 @@ fn unapplied(action: &Action, confirmed: &RemoteIssue) -> Option<String> {
                 (Some(wanted), Some(now)) => format!("the parent is still {now}, not {wanted}"),
                 (Some(wanted), None) => format!("the parent is still unset, not {wanted}"),
                 (None, Some(now)) => format!("the parent is still {now}"),
-                (None, None) => unreachable!("equal parents are not a difference"),
+                (None, None) => "the parent is still unset".to_string(),
             })
         }
         // Jira can refuse an assignee without saying so in the status (SPEC-0019).
@@ -3775,7 +3777,7 @@ fn unapplied(action: &Action, confirmed: &RemoteIssue) -> Option<String> {
                 (Some(now), Some(to)) => format!("the assignee is still {now}, not {to}"),
                 (Some(now), None) => format!("the assignee is still {now}, not nobody"),
                 (None, Some(to)) => format!("the assignee is still unset, not {to}"),
-                (None, None) => unreachable!("equal assignees are not a difference"),
+                (None, None) => "the assignee is still unset".to_string(),
             })
         }
         // The wizard answers in HTML; only the re-read proves the move (ADR-0072).
@@ -3936,13 +3938,13 @@ fn execute(
             Err(e) => {
                 engine
                     .state
-                    .mark_op(*op_id, OpStatus::Failed, Some(&e.to_string()))?;
+                    .mark_op(*op_id, OpStatus::Failed, Some(&e.chain()))?;
                 reports.push(OpReport {
                     kind: op.kind,
                     status: OpOutcome::Failed,
                     summary: Some(op.summary.clone()),
                     request: Some(op.request.clone()),
-                    error: Some(e.to_string()),
+                    error: Some(e.chain()),
                 });
                 failure = Some(e);
             }
@@ -3955,7 +3957,7 @@ fn execute(
             key: key.to_string(),
             ok: false,
             new_key: None,
-            error: Some(e.to_string()),
+            error: Some(e.chain()),
             error_kind: Some(e.kind.as_str().to_string()),
             hint: e.hint.clone(),
             ops: reports,

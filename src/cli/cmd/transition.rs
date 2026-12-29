@@ -109,7 +109,7 @@ pub fn run(g: &GlobalArgs, args: &TransitionArgs, out: Out) -> Result<ExitCode> 
             Ok(row) => staged.push(row),
             Err(e) if keys.len() == 1 => return Err(e),
             Err(e) => {
-                out.warn(format!("{key}: {e}"));
+                out.warn(format!("{key}: {e:#}"));
                 first_error.get_or_insert(e);
             }
         }

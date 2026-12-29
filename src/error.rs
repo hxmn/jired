@@ -214,13 +214,21 @@ impl JiredError {
         self
     }
 
-    pub fn with_source(mut self, source: impl std::error::Error + Send + Sync + 'static) -> Self {
-        self.0.source = Some(Box::new(source));
+    pub fn with_source(
+        mut self,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
+    ) -> Self {
+        self.0.source = Some(source.into());
         self
     }
 
     pub fn exit_code(&self) -> ExitCode {
         self.0.kind.exit_code()
+    }
+
+    /// The message with every cause behind it: what a person or an agent is shown.
+    pub fn chain(&self) -> String {
+        format!("{self:#}")
     }
 
     /// The `jired/error/1` payload written to stderr in `--json` mode.
@@ -233,7 +241,7 @@ impl JiredError {
         );
         obj.insert("kind".into(), self.0.kind.as_str().into());
         // Includes the cause: `i/o error` alone tells an agent nothing (ADR-0063).
-        obj.insert("message".into(), self.to_string().into());
+        obj.insert("message".into(), self.chain().into());
         let mut details = self.0.details.clone();
         if let (Some(source), serde_json::Value::Object(map)) = (&self.0.source, &mut details) {
             map.entry("cause")
@@ -261,13 +269,14 @@ fn cause_chain(e: &(dyn std::error::Error + 'static)) -> String {
     parts.join(": ")
 }
 
+/// The message alone; `{:#}` adds the causes, as `anyhow` does.
 impl fmt::Display for JiredError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0.message)?;
-        if let Some(source) = &self.0.source {
-            write!(f, ": {source}")?;
+        f.write_str(&self.0.message)?;
+        match &self.0.source {
+            Some(source) if f.alternate() => write!(f, ": {}", cause_chain(source.as_ref())),
+            _ => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -316,7 +325,6 @@ pub fn io_ctx(
 
 impl From<std::io::Error> for JiredError {
     fn from(e: std::io::Error) -> Self {
-        // `Display` appends the source; `{e}` here would print it twice (ADR-0063).
         JiredError::generic("i/o error").with_source(e)
     }
 }
@@ -407,14 +415,25 @@ mod tests {
         );
     }
 
-    /// `Display` appends the source, so a blanket conversion must not also
-    /// interpolate it — that printed every i/o cause twice.
+    /// The message says what failed; the cause is behind it, and in the chain once.
     #[test]
     fn a_converted_error_states_its_cause_once() {
         let io = std::io::Error::new(std::io::ErrorKind::NotFound, "no such file");
         let err: JiredError = io.into();
-        let text = err.to_string();
-        assert_eq!(text.matches("no such file").count(), 1, "{text}");
+        assert_eq!(err.to_string(), "i/o error");
+        assert_eq!(err.chain(), "i/o error: no such file");
+    }
+
+    /// Every link of the chain is printed, not the first alone.
+    #[test]
+    fn the_chain_reaches_the_innermost_cause() {
+        let io = std::io::Error::new(std::io::ErrorKind::NotFound, "no such file");
+        let inner = JiredError::usage("cannot read a.toml").with_source(io);
+        let outer = JiredError::usage("no template").with_source(inner);
+        assert_eq!(
+            outer.chain(),
+            "no template: cannot read a.toml: no such file"
+        );
     }
 
     /// Not every SQLite failure is corruption; saying so sends people to delete

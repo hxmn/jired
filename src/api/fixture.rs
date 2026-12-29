@@ -191,8 +191,10 @@ impl FixtureClient {
         if issue_dir.is_dir() {
             for entry in std::fs::read_dir(&issue_dir)?.flatten() {
                 let text = std::fs::read_to_string(entry.path())?;
-                let value: Value = serde_json::from_str(&text)
-                    .map_err(|e| JiredError::usage(format!("{}: {e}", entry.path().display())))?;
+                let value: Value = serde_json::from_str(&text).map_err(|e| {
+                    JiredError::usage(format!("cannot parse {}", entry.path().display()))
+                        .with_source(e)
+                })?;
                 if let Some(key) = value.get("key").and_then(Value::as_str) {
                     issues.insert(key.to_string(), value);
                 }
@@ -257,18 +259,21 @@ impl FixtureClient {
     }
 
     fn record(&self, method: &str, path: &str, body: Value) -> Result<()> {
-        self.calls.lock().expect("fixture lock").push(RecordedCall {
-            method: method.to_string(),
-            path: path.to_string(),
-            body,
-        });
+        self.calls
+            .lock()
+            .expect("no holder of the lock panics")
+            .push(RecordedCall {
+                method: method.to_string(),
+                path: path.to_string(),
+                body,
+            });
         if let Ok(journal) = std::env::var("JIRED_FIXTURE_JOURNAL") {
             let line = serde_json::to_string(
                 self.calls
                     .lock()
-                    .expect("fixture lock")
+                    .expect("no holder of the lock panics")
                     .last()
-                    .expect("just pushed"),
+                    .expect("a call was pushed above"),
             )?;
             let mut f = std::fs::OpenOptions::new()
                 .create(true)
@@ -288,7 +293,7 @@ impl FixtureClient {
             return Ok(());
         }
         if fault.after > 0 {
-            let mut seen = self.answered.lock().expect("fixture lock");
+            let mut seen = self.answered.lock().expect("no holder of the lock panics");
             let n = seen.entry(key).or_insert(0);
             if *n < fault.after {
                 *n += 1;
@@ -372,7 +377,7 @@ impl FixtureClient {
     fn issue_value(&self, key: &str) -> Result<Value> {
         self.issues
             .lock()
-            .expect("fixture lock")
+            .expect("no holder of the lock panics")
             .get(key)
             .cloned()
             .ok_or_else(|| {
@@ -395,7 +400,7 @@ impl FixtureClient {
             return Ok(());
         }
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             let Some(issue) = issues.get_mut(key) else {
                 return Err(JiredError::generic(format!("{key} is not on this server")));
             };
@@ -422,7 +427,7 @@ impl FixtureClient {
 
     fn bump_updated(&self, key: &str) {
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 // Without this the optimistic-concurrency check is never exercised (ADR-0035).
                 let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false);
@@ -443,7 +448,7 @@ impl FixtureClient {
     fn read_once(&self, key: Option<&str>) {
         let mut changed = false;
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             for (k, issue) in issues.iter_mut() {
                 if key.is_some_and(|key| key != k) || issue.get(LATE).is_none() {
                     continue;
@@ -472,7 +477,7 @@ impl FixtureClient {
     }
 
     fn persist(&self) {
-        let issues = self.issues.lock().expect("fixture lock");
+        let issues = self.issues.lock().expect("no holder of the lock panics");
         let all: Vec<&Value> = issues.values().collect();
         if let Ok(text) = serde_json::to_string_pretty(&all) {
             let _ = std::fs::write(self.dir.join("issues.json"), text);
@@ -480,7 +485,7 @@ impl FixtureClient {
     }
 
     fn next_id(&self) -> String {
-        let mut n = self.next_id.lock().expect("fixture lock");
+        let mut n = self.next_id.lock().expect("no holder of the lock panics");
         *n += 1;
         n.to_string()
     }
@@ -899,7 +904,11 @@ impl Issues for FixtureClient {
             return Err(bad_request(message));
         }
         self.read_once(None);
-        let issues = self.issues.lock().expect("fixture lock").clone();
+        let issues = self
+            .issues
+            .lock()
+            .expect("no holder of the lock panics")
+            .clone();
         let mut matching: Vec<Value> = issues
             .values()
             .filter(|v| jql_matches(&query.jql, v, self.zone))
@@ -994,7 +1003,7 @@ impl Issues for FixtureClient {
             return Ok(());
         }
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 if let Some(obj) = fields.as_object() {
                     for (k, v) in obj {
@@ -1064,7 +1073,7 @@ impl Issues for FixtureClient {
             "inward": link_type.inward, "outward": link_type.outward,
         });
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             for (own_key, role, other_key) in [
                 (inward, "outwardIssue", outward),
                 (outward, "inwardIssue", inward),
@@ -1091,7 +1100,7 @@ impl Issues for FixtureClient {
         self.record("DELETE", &format!("/issueLink/{link_id}"), Value::Null)?;
         let mut touched = Vec::new();
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             for (key, issue) in issues.iter_mut() {
                 if let Some(list) = issue["fields"]["issuelinks"].as_array_mut() {
                     let before = list.len();
@@ -1128,7 +1137,7 @@ impl Issues for FixtureClient {
         }
         let id = self.next_id();
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             let issue = issues.get_mut(key).ok_or_else(|| {
                 JiredError::generic(format!("{key} is not on this server"))
                     .with_detail("status", 404)
@@ -1147,7 +1156,7 @@ impl Issues for FixtureClient {
         let path = format!("/issue/{key}/remotelink/{link_id}");
         self.record("DELETE", &path, Value::Null)?;
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(list) = issues.get_mut(key).and_then(|i| i[REMOTE].as_array_mut()) {
                 // Jira gives the id as a number; the path carries it as text (SPEC-0008).
                 list.retain(|l| {
@@ -1179,7 +1188,7 @@ impl Issues for FixtureClient {
             return Ok(());
         }
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 issue["properties"][property] = value.clone();
                 if property == crate::api::checklist::PROPERTY {
@@ -1212,7 +1221,7 @@ impl Issues for FixtureClient {
             return Ok(());
         }
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 issue["fields"]["assignee"] = match user_id {
                     Some(id) => {
@@ -1264,7 +1273,7 @@ impl Issues for FixtureClient {
         }
         self.issues
             .lock()
-            .expect("fixture lock")
+            .expect("no holder of the lock panics")
             .insert(key.clone(), issue);
         self.persist();
         self.lost_answer("POST", "/issue")?;
@@ -1288,7 +1297,7 @@ impl Issues for FixtureClient {
             .into_iter()
             .find(|t| t.id == transition_id);
         if let Some(t) = target {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 issue["fields"]["status"] = json!({
                     "name": t.to_status,
@@ -1313,7 +1322,7 @@ impl Issues for FixtureClient {
             return Ok(());
         }
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             let Some(issue) = issues.get_mut(key) else {
                 return Err(JiredError::usage(format!("fixture has no issue {key}"))
                     .with_hint(FIXTURE_HINT)
@@ -1339,7 +1348,7 @@ impl Issues for FixtureClient {
             "comment": worklog.comment.to_field_value(),
         });
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 match issue["fields"]["worklog"]["worklogs"].as_array_mut() {
                     Some(list) => {
@@ -1373,7 +1382,7 @@ impl Issues for FixtureClient {
         let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false);
         let mut updated = json!(null);
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 if let Some(list) = issue["fields"]["worklog"]["worklogs"].as_array_mut() {
                     for w in list.iter_mut() {
@@ -1406,7 +1415,7 @@ impl Issues for FixtureClient {
     async fn delete_worklog(&self, key: &str, id: &str) -> Result<()> {
         self.record("DELETE", &format!("/issue/{key}/worklog/{id}"), Value::Null)?;
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 if let Some(list) = issue["fields"]["worklog"]["worklogs"].as_array_mut() {
                     list.retain(|w| w.get("id").and_then(Value::as_str) != Some(id));
@@ -1434,7 +1443,7 @@ impl Issues for FixtureClient {
             "body": body.to_field_value(),
         });
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 let list = issue["fields"]["comment"]["comments"]
                     .as_array_mut()
@@ -1465,7 +1474,7 @@ impl Issues for FixtureClient {
         let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false);
         let mut updated = json!(null);
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 if let Some(list) = issue["fields"]["comment"]["comments"].as_array_mut() {
                     for c in list.iter_mut() {
@@ -1495,7 +1504,7 @@ impl Issues for FixtureClient {
 
     async fn delete_comment(&self, key: &str, id: &str) -> Result<()> {
         self.record("DELETE", &format!("/issue/{key}/comment/{id}"), Value::Null)?;
-        let mut issues = self.issues.lock().expect("fixture lock");
+        let mut issues = self.issues.lock().expect("no holder of the lock panics");
         if let Some(issue) = issues.get_mut(key) {
             if let Some(list) = issue["fields"]["comment"]["comments"].as_array_mut() {
                 list.retain(|c| c.get("id").and_then(Value::as_str) != Some(id));
@@ -1533,7 +1542,7 @@ impl Issues for FixtureClient {
 
         // Listed on the issue, or jired would keep offering the upload (ADR-0035).
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             if let Some(issue) = issues.get_mut(key) {
                 let entry = json!({
                     "id": attachment.id,
@@ -1556,8 +1565,9 @@ impl Issues for FixtureClient {
 
     async fn download_attachment(&self, attachment: &RemoteAttachment) -> Result<Vec<u8>> {
         let path = self.dir.join("attachments").join(&attachment.filename);
-        std::fs::read(&path)
-            .map_err(|e| JiredError::network(format!("fixture attachment {}: {e}", path.display())))
+        std::fs::read(&path).map_err(|e| {
+            JiredError::network(format!("fixture attachment {}", path.display())).with_source(e)
+        })
     }
 
     /// Watching is recorded on the issue itself, in the shape a real payload
@@ -1695,7 +1705,7 @@ impl Agile for FixtureClient {
                 })
         });
         {
-            let mut issues = self.issues.lock().expect("fixture lock");
+            let mut issues = self.issues.lock().expect("no holder of the lock panics");
             // An issue never in a sprint has no field; the move would be lost (ADR-0035).
             let fallback = issues.values().find_map(sprint_field);
             for key in keys {
@@ -2795,7 +2805,10 @@ impl Screens for FixtureClient {
                 "Field '{field_id}' cannot be added to the screen."
             )));
         };
-        let field = v["available"].as_array_mut().expect("checked").remove(k);
+        let field = v["available"]
+            .as_array_mut()
+            .expect("the index was found in this array")
+            .remove(k);
         v["screens"][i]["tabs"][t]["fields"]
             .as_array_mut()
             .expect("a tab has fields")
@@ -3198,7 +3211,10 @@ impl Directory for FixtureClient {
         let Some(i) = Self::user_index(&dir, id) else {
             return Err(no_such_user(id));
         };
-        dir["users"].as_array_mut().expect("indexed").remove(i);
+        dir["users"]
+            .as_array_mut()
+            .expect("the index was found in this array")
+            .remove(i);
         for g in dir["groups"].as_array_mut().into_iter().flatten() {
             if let Some(m) = g["members"].as_array_mut() {
                 m.retain(|m| m.as_str() != Some(id));
@@ -3241,7 +3257,10 @@ impl Directory for FixtureClient {
         let Some(i) = self.group_index(&dir, group) else {
             return Err(no_such_group(&group.name));
         };
-        let removed = dir["groups"].as_array_mut().expect("indexed").remove(i);
+        let removed = dir["groups"]
+            .as_array_mut()
+            .expect("the index was found in this array")
+            .remove(i);
         if let Some(swap) = swap {
             let Some(j) = self.group_index(&dir, swap) else {
                 return Err(no_such_group(&swap.name));

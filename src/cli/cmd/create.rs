@@ -380,11 +380,12 @@ fn template(ctx: &Context, args: &CreateArgs) -> Result<IssueDoc> {
         as_path.to_path_buf()
     };
     let text = std::fs::read_to_string(&path).map_err(|e| {
-        JiredError::usage(format!("cannot read template {}: {e}", path.display()))
+        JiredError::usage(format!("cannot read template {}", path.display()))
+            .with_source(e)
             .with_hint("templates live in .jired/templates/<name>.md, or name a path")
     })?;
     IssueDoc::parse(&with_identity(&text))
-        .map_err(|e| JiredError::usage(format!("template {name}: {e}")))
+        .map_err(|e| JiredError::usage(format!("template {name} is not valid")).with_source(e))
 }
 
 /// A template with the fields the parser insists on, added if they are absent.

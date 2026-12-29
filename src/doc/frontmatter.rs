@@ -142,9 +142,11 @@ pub struct SyncMeta {
 impl Frontmatter {
     pub fn parse(yaml: &str) -> Result<Self> {
         let fm: Frontmatter = serde_yaml_ng::from_str(yaml).map_err(|e| {
-            let mut err = JiredError::usage(format!("the YAML header is not valid: {e}"))
+            let location = e.location();
+            let mut err = JiredError::usage("the YAML header is not valid")
+                .with_source(e)
                 .with_hint("the header must contain at least `key` and `id`");
-            if let Some(loc) = e.location() {
+            if let Some(loc) = location {
                 err = err
                     .with_detail("line", loc.line())
                     .with_detail("column", loc.column());

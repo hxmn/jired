@@ -126,11 +126,15 @@ impl HttpClient {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         // Per request: a default header goes to any host a payload names (ADR-0033).
-        let auth = auth_header(conn)
-            .map_err(|e| JiredError::auth(format!("cannot build the authorization header: {e}")))?;
+        let auth = auth_header(conn).map_err(|e| {
+            JiredError::auth("cannot build the authorization header").with_source(e)
+        })?;
         let origin = reqwest::Url::parse(&conn.base_url)
             .map(|u| u.origin().ascii_serialization())
-            .map_err(|e| JiredError::usage(format!("server.url `{}`: {e}", conn.base_url)))?;
+            .map_err(|e| {
+                JiredError::usage(format!("server.url `{}` is not a URL", conn.base_url))
+                    .with_source(e)
+            })?;
         // Atlassian rejects some clients' POST and PUT without this (SPEC-0004).
         headers.insert("X-Atlassian-Token", HeaderValue::from_static("no-check"));
 
@@ -148,10 +152,10 @@ impl HttpClient {
         }
         if let Some(ca) = &conn.tls.ca_path {
             let pem = std::fs::read(ca).map_err(|e| {
-                JiredError::usage(format!("cannot read CA bundle {}: {e}", ca.display()))
+                JiredError::usage(format!("cannot read CA bundle {}", ca.display())).with_source(e)
             })?;
             for cert in reqwest::Certificate::from_pem_bundle(&pem).map_err(|e| {
-                JiredError::usage(format!("invalid CA bundle {}: {e}", ca.display()))
+                JiredError::usage(format!("invalid CA bundle {}", ca.display())).with_source(e)
             })? {
                 builder = builder.add_root_certificate(cert);
             }
@@ -159,7 +163,7 @@ impl HttpClient {
 
         let client = builder
             .build()
-            .map_err(|e| JiredError::network(format!("cannot create the HTTP client: {e}")))?;
+            .map_err(|e| JiredError::network("cannot create the HTTP client").with_source(e))?;
 
         Ok(Self {
             client,
@@ -309,8 +313,9 @@ impl HttpClient {
                  server.url and that the credential is accepted without a browser",
             ));
         }
-        serde_json::from_str(&text)
-            .map_err(|e| JiredError::generic(format!("{method} {path}: malformed JSON: {e}")))
+        serde_json::from_str(&text).map_err(|e| {
+            JiredError::generic(format!("{method} {path}: malformed JSON")).with_source(e)
+        })
     }
 
     /// Send what `build` makes until it is answered, retrying what `repeat`
@@ -521,14 +526,16 @@ impl HttpClient {
             .to_string();
         reqwest::multipart::Part::bytes(Vec::new())
             .mime_str(&mime)
-            .map_err(|e| JiredError::generic(format!("invalid MIME type for {filename}: {e}")))?;
+            .map_err(|e| {
+                JiredError::generic(format!("invalid MIME type for {filename}")).with_source(e)
+            })?;
         let url = self.url(path);
         let resp = self
             .send_retrying(&Method::POST, path, Repeat::Unsafe, || {
                 let part = reqwest::multipart::Part::bytes(bytes.clone())
                     .file_name(filename.to_string())
                     .mime_str(&mime)
-                    .expect("checked above");
+                    .expect("the same MIME type parsed above");
                 let form = reqwest::multipart::Form::new().part("file", part);
                 self.request(Method::POST, &url).multipart(form)
             })
@@ -568,15 +575,12 @@ impl HttpClient {
 
         let err = match status {
             // The redirect dropped the credential, so the token is not to blame (ADR-0033).
-            StatusCode::UNAUTHORIZED if moved_to.is_some() => {
-                let to = moved_to.expect("checked");
-                JiredError::auth(format!(
-                    "{message}: the server sent the request on to {to}, and the credential \
+            StatusCode::UNAUTHORIZED if let Some(to) = moved_to => JiredError::auth(format!(
+                "{message}: the server sent the request on to {to}, and the credential \
                      does not follow a redirect to another site"
-                ))
-                .with_detail("redirected_to", to.clone())
-                .with_hint(format!("use that URL: `jired init --force --url {to}`"))
-            }
+            ))
+            .with_detail("redirected_to", to.clone())
+            .with_hint(format!("use that URL: `jired init --force --url {to}`")),
             StatusCode::UNAUTHORIZED => JiredError::auth(message)
                 .with_hint("the credential was rejected — run `jired init --force`"),
             StatusCode::FORBIDDEN => JiredError::auth(message)
@@ -770,7 +774,6 @@ fn network_error(e: &reqwest::Error, method: &Method, path: &str) -> JiredError 
     } else {
         "the request failed"
     };
-    let cause = innermost_cause(e);
     let text = format!("{e}").to_lowercase();
     let hint = if text.contains("certificate") || text.contains("tls") || text.contains("ssl") {
         "for a self-signed Data Center instance pass --ca-cert <bundle.pem>, \
@@ -782,7 +785,8 @@ fn network_error(e: &reqwest::Error, method: &Method, path: &str) -> JiredError 
     } else {
         "check server.url and your network; `jired doctor` verifies connectivity"
     };
-    JiredError::network(format!("{kind}: {cause}"))
+    JiredError::network(kind)
+        .with_source(innermost_cause(e))
         .with_hint(hint)
         .with_detail("method", method.to_string())
         .with_detail("path", path.to_string())

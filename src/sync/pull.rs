@@ -299,7 +299,7 @@ pub fn run_scoped(
                 key: row.key.clone(),
                 summary: summary.clone(),
                 file: existing.clone(),
-                error: e.to_string(),
+                error: e.chain(),
             });
         };
         // No base: the file's own hash still says whether it was edited (ADR-0077).
@@ -322,8 +322,9 @@ pub fn run_scoped(
                         else {
                             continue;
                         };
-                        let working_doc = IssueDoc::parse(&text)
-                            .map_err(|e| JiredError::generic(format!("{file}: {e}")))?;
+                        let working_doc = IssueDoc::parse(&text).map_err(|e| {
+                            JiredError::generic(format!("cannot parse {file}")).with_source(e)
+                        })?;
                         report.decided.push(Conflict {
                             key: row.key.clone(),
                             summary: summary.clone(),
@@ -412,8 +413,9 @@ pub fn run_scoped(
                     continue;
                 };
                 let base_doc = base.doc;
-                let working_doc = IssueDoc::parse(&working_text)
-                    .map_err(|e| JiredError::generic(format!("{file}: {e}")))?;
+                let working_doc = IssueDoc::parse(&working_text).map_err(|e| {
+                    JiredError::generic(format!("cannot parse {file}")).with_source(e)
+                })?;
 
                 let label = format!(
                     "{}@{}",
@@ -511,7 +513,7 @@ pub fn run_scoped(
             Err(e) => {
                 report
                     .warnings
-                    .push(format!("{}: {}", crate::doc::permissions::FILE_NAME, e));
+                    .push(format!("{}: {:#}", crate::doc::permissions::FILE_NAME, e));
             }
         }
         let fetched = report
@@ -530,7 +532,7 @@ pub fn run_scoped(
             Err(e) => {
                 report
                     .warnings
-                    .push(format!("{}: {}", crate::doc::roles::FILE_NAME, e));
+                    .push(format!("{}: {:#}", crate::doc::roles::FILE_NAME, e));
             }
         }
         let fetched = report
@@ -548,7 +550,7 @@ pub fn run_scoped(
             Ok(screens) => report.project_screens = screens,
             Err(e) => report
                 .warnings
-                .push(format!("{}/: {}", crate::doc::screens::DIR, e)),
+                .push(format!("{}/: {:#}", crate::doc::screens::DIR, e)),
         }
     }
 
@@ -593,7 +595,7 @@ pub fn run_scoped(
                     key: write.key.clone(),
                     summary: write.summary.clone(),
                     file: write.previous.clone(),
-                    error: e.to_string(),
+                    error: e.chain(),
                 });
                 continue;
             }
@@ -650,7 +652,7 @@ pub fn run_scoped(
         if let Err(e) = attachments::settle(&engine.state, key, &dir) {
             report
                 .warnings
-                .push(format!("{key}: cannot tidy {}: {}", dir.display(), e));
+                .push(format!("{key}: cannot tidy {}: {:#}", dir.display(), e));
         }
     }
 
@@ -676,8 +678,8 @@ pub fn run_scoped(
                 &mut attachment_warnings,
             ) {
                 attachment_warnings.push(match &e.hint {
-                    Some(h) => format!("{key}: {e} — {h}"),
-                    None => format!("{key}: {e}"),
+                    Some(h) => format!("{key}: {e:#} — {h}"),
+                    None => format!("{key}: {e:#}"),
                 });
             }
         }
@@ -693,7 +695,7 @@ pub fn run_scoped(
                 report.groups = Some(groups);
             }
             Err(e) => report.warnings.push(format!(
-                "cannot rebuild grouping folders: {e} — `jired doctor --regroup` retries it"
+                "cannot rebuild grouping folders: {e:#} — `jired doctor --regroup` retries it"
             )),
         }
     }
@@ -756,7 +758,8 @@ fn parse_snapshot(
     key: &str,
 ) -> Result<RemoteIssue> {
     crate::api::normalize::issue_from_json(raw, markup, fields).map_err(|e| {
-        JiredError::corrupt(format!("{key}: stored snapshot is unreadable: {e}"))
+        JiredError::corrupt(format!("{key}: stored snapshot is unreadable"))
+            .with_source(e)
             .with_hint("delete .jired/state.db and run `jired fetch` to rebuild it")
     })
 }
