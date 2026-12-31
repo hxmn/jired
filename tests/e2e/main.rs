@@ -43,3 +43,4 @@ mod scenario_0035_interactive_terminal;
 mod scenario_0036_secrets_stay_secret;
 mod scenario_0037_json_schemas;
 mod scenario_0038_large_workspace;
+mod scenario_0039_record_fixtures;

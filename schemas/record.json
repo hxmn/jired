@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/record/1",
+  "title": "jired-record result",
+  "description": "The fixtures recorded from a live Jira",
+  "type": "object",
+  "required": [
+    "schema",
+    "out",
+    "files",
+    "issues",
+    "total"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/record/1"
+    },
+    "out": {
+      "type": "string",
+      "description": "The directory written to"
+    },
+    "files": {
+      "description": "Names of the files written into it",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "issues": {
+      "type": "integer",
+      "description": "How many issues were recorded"
+    },
+    "total": {
+      "type": "integer",
+      "description": "How many issues the query matched"
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

@@ -12,7 +12,9 @@ options.
 **Flags instead of a command:** `--version`, `--changelog`, `--full-changelog`,
 `--agents-help` and `--help` say what the binary is. They need no workspace, no
 server and no setting, and a command beside one of them does not run. `jired`
-without a command and without one of them is exit 2.
+without a command and without one of them is exit 2. `jired-record`, the
+development tool that records fixtures, takes the same flags, `--json`
+(`jired/record/1`) and `-v`.
 
 `-q/--quiet` drops the narration and the progress bars. A command that only
 reads — `show`, `list`, `search`, `log`, `status`, `schema` and the like — still

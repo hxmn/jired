@@ -110,6 +110,46 @@ fn the_binary_carries_the_changelog_it_was_built_from() {
     );
 }
 
+/// Every binary says what it is with the same flags, `docs/CONVENTIONS.md`,
+/// rules 65 to 71, and needs no workspace, server or setting to do it.
+#[test]
+fn every_binary_describes_itself() {
+    for name in ["jired", "jired-record"] {
+        let run = |args: &[&str]| {
+            let out = sandbox::program(name, &sandbox::process_home())
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "`{name} {}`", args.join(" "));
+            assert!(out.stderr.is_empty(), "`{name} {}`", args.join(" "));
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert!(run(&["--version"]).starts_with(&format!("{name} ")));
+        assert!(run(&["--changelog"]).starts_with("## ["));
+        assert!(run(&["--full-changelog"]).starts_with("# Changelog"));
+
+        let help = run(&["--help"]);
+        for flag in [
+            "--version",
+            "--changelog",
+            "--full-changelog",
+            "--verbose",
+            "--json",
+            "--help",
+            "--agents-help",
+        ] {
+            assert!(help.contains(flag), "`{name} --help` has no {flag}");
+        }
+
+        let spec = run(&["--agents-help"]);
+        assert!(spec.starts_with(&format!("# {name} ")), "{spec}");
+        assert!(spec.contains(&format!("\n## `{name}`\n")), "{spec}");
+        let doc: Value = serde_json::from_str(&run(&["--agents-help", "--json"])).unwrap();
+        assert_eq!(doc["schema"], "jired/agents-help/1");
+        assert_eq!(doc["text"].as_str().unwrap().trim_end(), spec.trim_end());
+    }
+}
+
 /// Agents may run `jired --agents-help` without asking, whatever follows it,
 /// so a command beside the flag must not run.
 #[test]

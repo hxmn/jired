@@ -18,38 +18,106 @@
 use crate::api::client::{FieldSet, SearchQuery};
 use crate::api::scrub::Scrubber;
 use crate::api::{block_on, AuthKind, Connection, Deployment, TlsOptions};
+use crate::cli::about::AboutArgs;
 use crate::error::{ExitCode, JiredError, Result};
+use crate::json::Out;
+use clap::{CommandFactory, Parser};
 use secrecy::SecretString;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-struct Args {
-    project: String,
+/// Records fixtures from a live Jira, for the tests to run against.
+#[derive(Parser, Debug)]
+#[command(
+    name = "jired-record",
+    version = crate::cli::VERSION,
+    long_version = crate::cli::LONG_VERSION,
+    after_help = "The server and the account come from JIRED_URL, JIRED_TOKEN and, for Cloud, \
+                  JIRED_EMAIL. JIRED_DEPLOYMENT settles which kind of server it is when the \
+                  URL does not."
+)]
+struct RecordArgs {
+    #[command(flatten)]
+    about: AboutArgs,
+
+    /// Emit machine-readable JSON on stdout
+    #[arg(long)]
+    json: bool,
+
+    /// Increase log verbosity (-v debug, -vv trace)
+    #[arg(long, short = 'v', action = clap::ArgAction::Count)]
+    verbose: u8,
+
+    /// Project to record; not needed with --jql
+    #[arg(
+        long,
+        value_name = "KEY",
+        env = "JIRED_PROJECT",
+        hide_env_values = true
+    )]
+    project: Option<String>,
+
+    /// Directory to write the fixtures to
+    #[arg(long, value_name = "DIR", default_value = "tests/fixtures/recorded")]
     out: PathBuf,
+
+    /// How many issues to record at most
+    #[arg(long, value_name = "N", default_value_t = 10)]
     limit: usize,
+
+    /// Which issues to record, instead of the project's latest
+    #[arg(long, value_name = "JQL")]
     jql: Option<String>,
 }
 
 /// Records fixtures from the server the environment names, as `jired-record` does.
 pub fn main() -> std::process::ExitCode {
-    match run() {
-        Ok(()) => ExitCode::Success.into(),
+    let args = match RecordArgs::try_parse() {
+        Ok(args) => args,
+        Err(e) => return crate::cli::refuse(&e, "`jired-record --help` lists the flags"),
+    };
+    let out = Out::new(args.json, false);
+    crate::json::set_verbose(args.verbose > 0);
+    crate::json::set_json_mode(args.json);
+    crate::cli::init_tracing(args.verbose, false, args.json);
+    let result = if args.about.is_asked() {
+        args.about.print(render_spec, out)
+    } else {
+        record(&args, out)
+    };
+    match result {
+        Ok(code) => code.into(),
         Err(e) => {
-            eprintln!("error: {e:#}");
-            if let Some(hint) = &e.hint {
-                eprintln!("hint: {hint}");
-            }
+            out.report_error(&e);
             e.exit_code().into()
         }
     }
+}
+
+/// What `jired-record --agents-help` prints.
+fn render_spec() -> String {
+    format!(
+        "# jired-record {}: specification for agents\n\n\
+         jired-record reads a live Jira, replaces the names, addresses and tokens it knows of, \
+         and writes the answers as the fixtures `JIRED_FIXTURES` replays. It changes nothing on \
+         the server. Review the files before committing them: it cannot know about a custom \
+         field holding a customer name. `jired schema record` prints the JSON Schema of its \
+         `--json` document, and `jired schema error` that of its errors.\n\n{}",
+        env!("CARGO_PKG_VERSION"),
+        crate::cli::about::render_reference(RecordArgs::command())
+    )
 }
 
 #[expect(
     clippy::too_many_lines,
     reason = "one sequence of steps, each needing what the ones before it found"
 )]
-fn run() -> Result<()> {
-    let args = parse_args()?;
+fn record(args: &RecordArgs, out: Out) -> Result<ExitCode> {
+    let project = args.project.clone().unwrap_or_default();
+    if project.is_empty() && args.jql.is_none() {
+        return Err(JiredError::usage("a --project or --jql is required")
+            .with_hint("jired-record --project PROJ --out tests/fixtures/cloud"));
+    }
     let url = env_required("JIRED_URL")?;
     let token = SecretString::from(env_required("JIRED_TOKEN")?);
     let email = std::env::var("JIRED_EMAIL").ok().filter(|s| !s.is_empty());
@@ -63,7 +131,7 @@ fn run() -> Result<()> {
         (None, _) => AuthKind::Pat,
     };
 
-    let client = crate::api::make_client(&Connection {
+    let client = crate::api::open_client(&Connection {
         base_url: url.clone(),
         deployment,
         auth_kind,
@@ -81,12 +149,18 @@ fn run() -> Result<()> {
     scrubber.redact_literal(secrecy::ExposeSecret::expose_secret(&token), "REDACTED");
 
     std::fs::create_dir_all(&args.out)?;
-    eprintln!("recording from {url} into {}", args.out.display());
+    out.say(format!("recording from {url} into {}", args.out.display()));
 
-    block_on(async {
+    let mut files = Vec::new();
+    let mut write = |name: &str, value: &Value| -> Result<()> {
+        write_file(&args.out, name, value)?;
+        out.say(format!("  wrote {}", args.out.join(name).display()));
+        files.push(name.to_string());
+        Ok(())
+    };
+    let (issues, total) = block_on(async {
         let info = client.server_info().await?;
         write(
-            &args.out,
             "serverInfo.json",
             &scrubber.scrub(&json!({
                 "version": info.version,
@@ -100,7 +174,6 @@ fn run() -> Result<()> {
 
         let me = client.myself().await?;
         write(
-            &args.out,
             "myself.json",
             &scrubber.scrub(&json!({
                 "accountId": me.account_id,
@@ -112,14 +185,12 @@ fn run() -> Result<()> {
 
         let projects = client.projects().await?;
         write(
-            &args.out,
             "projects.json",
             &scrubber.scrub(&serde_json::to_value(&projects)?),
         )?;
 
-        let versions = client.versions(&args.project).await?;
+        let versions = client.versions(&project).await?;
         write(
-            &args.out,
             "versions.json",
             &scrubber.scrub(&Value::Array(
                 versions
@@ -131,7 +202,6 @@ fn run() -> Result<()> {
 
         let fields = client.fields().await?;
         write(
-            &args.out,
             "fields.json",
             &scrubber.scrub(&serde_json::to_value(&fields)?),
         )?;
@@ -139,7 +209,7 @@ fn run() -> Result<()> {
         let jql = args
             .jql
             .clone()
-            .unwrap_or_else(|| format!("project = \"{}\" ORDER BY updated DESC", args.project));
+            .unwrap_or_else(|| format!("project = \"{project}\" ORDER BY updated DESC"));
         let page = client
             .search(&SearchQuery {
                 jql: jql.clone(),
@@ -150,36 +220,47 @@ fn run() -> Result<()> {
                 page_token: None,
             })
             .await?;
-        eprintln!("  {} issue(s) of {} matched", page.issues.len(), page.total);
+        out.say(format!(
+            "  {} issue(s) of {} matched",
+            page.issues.len(),
+            page.total
+        ));
 
         // Raw payloads, so that replaying them exercises normalization (ADR-0070).
         let issues: Vec<Value> = page.issues.iter().map(|i| scrubber.scrub(&i.raw)).collect();
-        write(&args.out, "issues.json", &Value::Array(issues))?;
+        write("issues.json", &Value::Array(issues))?;
 
         if let Some(first) = page.issues.first() {
             let transitions = client.transitions(&first.key).await?;
             write(
-                &args.out,
                 "transitions.json",
                 &scrubber.scrub(&serde_json::to_value(&transitions)?),
             )?;
         }
 
-        Ok::<(), JiredError>(())
+        Ok::<_, JiredError>((page.issues.len(), page.total))
     })?;
 
-    eprintln!(
+    out.say(format!(
         "done — review {} before committing; scrubbing cannot know about a \
          custom field holding a customer name",
         args.out.display()
+    ));
+    out.emit(
+        "record",
+        &json!({
+            "out": args.out.display().to_string(),
+            "files": files,
+            "issues": issues,
+            "total": total,
+        }),
     );
-    Ok(())
+    Ok(ExitCode::Success)
 }
 
-fn write(dir: &Path, name: &str, value: &Value) -> Result<()> {
-    let path = dir.join(name);
-    std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(value)?))?;
-    eprintln!("  wrote {}", path.display());
+fn write_file(dir: &Path, name: &str, value: &Value) -> Result<()> {
+    let text = format!("{}\n", serde_json::to_string_pretty(value)?);
+    std::fs::write(dir.join(name), text)?;
     Ok(())
 }
 
@@ -200,48 +281,4 @@ fn env_required(name: &str) -> Result<String> {
             JiredError::missing_value(format!("{name} is not set"))
                 .with_detail("env", name.to_string())
         })
-}
-
-fn parse_args() -> Result<Args> {
-    let mut project = std::env::var("JIRED_PROJECT").unwrap_or_default();
-    let mut out = PathBuf::from("tests/fixtures/recorded");
-    let mut limit = 10usize;
-    let mut jql = None;
-
-    let mut argv = std::env::args().skip(1);
-    while let Some(arg) = argv.next() {
-        let mut value = || {
-            argv.next()
-                .ok_or_else(|| JiredError::usage(format!("{arg} needs a value")))
-        };
-        match arg.as_str() {
-            "--project" => project = value()?,
-            "--out" => out = PathBuf::from(value()?),
-            "--limit" => {
-                limit = value()?
-                    .parse()
-                    .map_err(|_| JiredError::usage("--limit must be a number"))?;
-            }
-            "--jql" => jql = Some(value()?),
-            "-h" | "--help" => {
-                eprintln!(
-                    "usage: jired-record [--project KEY] [--jql JQL] [--limit N] [--out DIR]\n\
-                     reads JIRED_URL, JIRED_TOKEN, and JIRED_EMAIL (Cloud only)"
-                );
-                std::process::exit(0);
-            }
-            other => return Err(JiredError::usage(format!("unknown argument {other}"))),
-        }
-    }
-
-    if project.is_empty() && jql.is_none() {
-        return Err(JiredError::usage("a --project or --jql is required")
-            .with_hint("jired-record --project PROJ --out tests/fixtures/cloud"));
-    }
-    Ok(Args {
-        project,
-        out,
-        limit,
-        jql,
-    })
 }

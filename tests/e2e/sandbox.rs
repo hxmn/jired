@@ -35,7 +35,16 @@ pub fn jired(home: &Path) -> Command {
 /// [`jired`] as a plain `std` command, for what `assert_cmd` does not offer:
 /// a stdout of the test's choosing.
 pub fn jired_std(home: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new(assert_cmd::cargo::cargo_bin("jired"));
+    program_std("jired", home)
+}
+
+/// Either binary of this package, by name, in the environment of [`jired`].
+pub fn program(name: &str, home: &Path) -> Command {
+    Command::from_std(program_std(name, home))
+}
+
+fn program_std(name: &str, home: &Path) -> std::process::Command {
+    let mut cmd = std::process::Command::new(assert_cmd::cargo::cargo_bin(name));
     cmd.env_clear();
     for name in KEPT {
         if let Some(value) = std::env::var_os(name) {

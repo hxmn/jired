@@ -1,5 +1,6 @@
 //! The flags that say what a binary is and do nothing else: `--changelog`,
-//! `--full-changelog` and `--agents-help`.
+//! `--full-changelog` and `--agents-help`. `jired` and `jired-record` both
+//! take them.
 
 use crate::cli::cmd::version::{self, VersionArgs};
 use crate::error::{ExitCode, Result};

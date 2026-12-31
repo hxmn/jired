@@ -147,6 +147,7 @@ pub const SCHEMAS: &[(&str, &str)] = &[
         "report-time",
         include_str!("../../../schemas/report-time.json"),
     ),
+    ("record", include_str!("../../../schemas/record.json")),
     (
         "release-create",
         include_str!("../../../schemas/release-create.json"),
