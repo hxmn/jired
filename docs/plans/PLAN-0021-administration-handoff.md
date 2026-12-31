@@ -21,7 +21,7 @@ for it before concluding it is gone.
 
 1. **One task, one commit**, building and passing `cargo test`, `cargo fmt
    --check` and `cargo clippy --all-targets` on its own. When the work is done,
-   run `make ci` and push. The version bump and the changelog section are made
+   run `make e2e` and push. The version bump and the changelog section are made
    when a release is cut (`AGENTS.md`).
 2. **A milestone file's design is decided.** Do not redesign a format, a
    command or a rule in it. If something cannot be built as written, stop,

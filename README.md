@@ -1701,9 +1701,10 @@ fixing. Run it after upgrading jired, and after changing what is ignored.
 
 ```sh
 make setup       # tools and git hooks; needs rustup and uv
-make check       # what the pre-commit hook runs: format, lint, fast tests
+make pre-commit  # what the pre-commit hook runs: format and dependencies
+make pre-push    # what the pre-push hook runs: format, lint, fast tests
 make e2e         # end-to-end, against recorded fixtures
-make ci          # everything a push should pass
+make pre-release # every check, before a release
 ```
 
 The end-to-end suite runs the real binary against a recorded fixture client, so

@@ -2,7 +2,7 @@
 
 **Status:** accepted
 
-**Question:** Rule 45 says the helpers in `tests/` return a `Result`. Are the existing ones, which `unwrap` and
+**Question:** Rule 47 says the helpers in `tests/` return a `Result`. Are the existing ones, which `unwrap` and
 `assert!`, rewritten?
 
 **Options:** rewrite them, with an `unwrap` at every call; leave them.

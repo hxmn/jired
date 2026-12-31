@@ -43,14 +43,15 @@
 | Interactive | `rexpect` drives the forms and prompts through a pseudo-terminal (SCENARIO-0035, Unix only) |
 | Contract | Every Data Center route checked against the vendored WADL (`src/api/datacenter/routes/tests.rs`); exit codes, error schema, README and the specification kept in step (`src/error.rs`) |
 
-## The gate: `make ci`
+## The gates
 
-`make ci` — `format-check lint audit test-all e2e-all` — is what a push must pass
-([ADR-0086](adrs/ADR-0086-no-hosted-checks.md)).
+The git hooks run `make pre-commit` and `make pre-push`, and `make pre-release` —
+`format-check lint audit test-all e2e-all docs-build` — is what a release must pass
+([ADR-0086](adrs/ADR-0086-no-hosted-checks.md), [ADR-0089](adrs/ADR-0089-what-each-gate-checks.md)).
 A GitHub Actions workflow ran {ubuntu, macos, windows} ×
 stable Rust — tests, fmt, clippy -D warnings, the API docs, a check on the minimum
-Rust version and `cargo deny` — until it was removed in 0.39.22. `make ci` runs on one
-machine, so the docs build and the other two systems are checked by nothing. The
+Rust version and `cargo deny` — until it was removed in 0.39.22. All of these run on one
+machine, so the other two systems are checked by nothing. The
 minimum Rust version is the one `rust-toolchain.toml` pins, so every run checks it.
 
 What the matrix was to hold as well, and now needs somewhere to run:

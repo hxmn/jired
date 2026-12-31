@@ -67,3 +67,4 @@ mean what Jira means by them and are listed only where jired narrows them.
 | finding | A numbered result of a live test campaign, `F-026` |
 | scenario | What an end-to-end test does and expects, `SCENARIO-0004` |
 | choice | A question answered without asking and waiting for a yes, `CHOICE-0001` |
+| gate | The checks a commit, a push or a release must pass: `make pre-commit`, `make pre-push`, `make pre-release` |

@@ -4,7 +4,7 @@ name: Release
 # skipped. This turns the version a push carries into a tag and a GitHub release whose notes are that version's
 # CHANGELOG section, so each version maps to a commit and says what it changed,
 # and then attaches a prebuilt binary for each platform to that release.
-# It tests nothing: `make ci` before the push is the gate.
+# It tests nothing: `make pre-release` before the push is the gate.
 on:
   push:
     branches: [main]

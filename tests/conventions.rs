@@ -420,7 +420,7 @@ fn a_choice_has_its_five_parts() {
             }
         }
     }
-    assert_none(&found, "rule 39.2");
+    assert_none(&found, "rule 41.2");
 }
 
 #[test]
@@ -433,7 +433,7 @@ fn open_tasks_are_in_the_backlog() {
             }
         }
     }
-    assert_none(&found, "rule 37");
+    assert_none(&found, "rule 39");
 }
 
 #[test]
@@ -453,7 +453,7 @@ fn a_test_is_ignored_only_for_being_slow() {
             }
         }
     }
-    assert_none(&found, "rule 61");
+    assert_none(&found, "rule 63");
 }
 
 #[test]
@@ -475,7 +475,7 @@ fn scripts_declare_what_runs_them() {
             found.push(format!("{}: no uv shebang or metadata", path.display()));
         }
     }
-    assert_none(&found, "rule 29");
+    assert_none(&found, "rule 31");
 }
 
 #[test]
@@ -510,7 +510,7 @@ fn every_scenario_has_its_module_and_every_module_its_scenario() {
     for name in expected.symmetric_difference(&documents) {
         found.push(format!("{name}: only one of the document and its module"));
     }
-    assert_none(&found, "rules 34 and 60");
+    assert_none(&found, "rules 36 and 62");
 }
 
 #[test]
@@ -545,7 +545,9 @@ fn the_makefile_has_the_required_targets() {
         "test-all",
         "e2e",
         "e2e-all",
-        "check",
+        "pre-commit",
+        "pre-push",
+        "pre-release",
         "run",
         "install",
         "docs",
@@ -566,7 +568,19 @@ fn the_makefile_has_the_required_targets() {
             found.push(format!("`{name}` is not .PHONY"));
         }
     }
-    assert_none(&found, "rules 12 to 26");
+    assert_none(&found, "rules 12 to 28");
+}
+
+#[test]
+fn each_git_hook_runs_the_target_named_after_it() {
+    let mut found = Vec::new();
+    for name in ["pre-commit", "pre-push"] {
+        let hook = read(Path::new(".githooks").join(name));
+        if !hook.ends_with(&format!("\nexec make --no-print-directory {name}\n")) {
+            found.push(format!(".githooks/{name}: does not run `make {name}`"));
+        }
+    }
+    assert_none(&found, "rules 20 and 21");
 }
 
 #[test]

@@ -112,6 +112,6 @@ P-70 is answered in [PLAN-0019-instance-administration.md](../plans/PLAN-0019-in
 If it passes, a milestone file is written and the item leaves this folder.
 If it fails, this item waits for M17 and P-71 as well. It is tested against a
 loopback server that serves recorded wizard pages, and by hand on a live
-instance, never in `make ci` against a real Jira.
+instance, never in `make pre-release` against a real Jira.
 
 [JRASERVER-68763]: https://jira.atlassian.com/browse/JRASERVER-68763

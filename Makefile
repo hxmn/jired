@@ -1,5 +1,6 @@
 # Common tasks of jired. Targets call cargo or a script in scripts/.
-# Nothing is checked on GitHub: `make ci` before a push is the gate (ADR-0086).
+# Nothing is checked on GitHub: the hooks check a commit and a push, and
+# `make pre-release` checks a release (ADR-0086, ADR-0089).
 
 CARGO ?= cargo
 # Tests must never touch a developer's real keychain, so they run with the
@@ -77,9 +78,8 @@ format-check: ## Fail if the source tree is not formatted
 	$(CARGO) fmt --all -- --check
 
 .PHONY: lint
-lint: ## Run clippy with warnings denied, and check dependencies, licences and sources
+lint: deny ## Run clippy with warnings denied, and check dependencies, licences and sources
 	CARGO_BUILD_WARNINGS=deny $(CARGO) clippy --locked --workspace --all-targets --all-features
-	$(CARGO) deny --locked check bans licenses sources
 
 .PHONY: audit
 audit: ## Check the dependencies for security advisories
@@ -102,11 +102,18 @@ e2e: ## Run the fast end-to-end tests (budget: 3 minutes)
 e2e-all: ## Run all end-to-end tests, the slow ones included
 	$(TEST_ENV) $(CARGO) test --locked $(E2E_TESTS) -- --include-ignored
 
-.PHONY: check
-check: format-check lint test ## Run what the pre-commit hook runs
+.PHONY: deny
+deny: ## Check the dependencies' versions, licences and sources
+	$(CARGO) deny --locked check bans licenses sources
 
-.PHONY: ci
-ci: format-check lint audit test-all e2e-all ## Run every check a push should pass
+.PHONY: pre-commit
+pre-commit: format-check deny ## Run what the pre-commit hook runs (budget: 10 seconds)
+
+.PHONY: pre-push
+pre-push: format-check lint test ## Run what the pre-push hook runs (budget: 1 minute)
+
+.PHONY: pre-release
+pre-release: format-check lint audit test-all e2e-all docs-build ## Run every check, before a release
 
 # Installation
 

@@ -19,14 +19,15 @@ one:
    Never leave work under `## Unreleased`: the commits since the last tag are
    the list of what is unreleased.
 3. Run `cargo build` so `Cargo.lock` records the new version too.
-4. Commit the three together as `chore(release): 0.3.0` and push.
+4. Run `make pre-release`: every check, with no time limit.
+5. Commit the three together as `chore(release): 0.3.0` and push.
 
 A push is answered by `.github/workflows/release.yml`. When the version is new,
 it tags the commit `v<version>` and publishes a GitHub release with that
 version's changelog section as its notes; it fails without the section (step 2)
 or with a `Cargo.lock` that `--locked` rejects (step 3). When the version is
-already tagged, it does nothing. It runs no tests: `make ci` before the push is
-the only gate.
+already tagged, it does nothing. It runs no tests: the git hooks check a commit
+and a push (`make pre-commit`, `make pre-push`), and step 4 checks a release.
 
 Which digit moves, [semver](https://semver.org) before 1.0:
 
@@ -56,4 +57,5 @@ other:
   `AGENTS.md` for a workspace from the CLI's own definitions. A claim written
   there is a promise the code has to keep.
 - **`README.md`** for people, **`docs/specs/SPEC-0001-commands.md`** for the specification.
-- `make format` and `make lint` are clean before a push.
+- `make e2e` passes before a push that changes behaviour: the pre-push hook has no
+  time for it.

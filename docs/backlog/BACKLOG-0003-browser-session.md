@@ -40,4 +40,4 @@ transport) and §6.
 ## Ready when
 
 P-60 and P-61 are answered. Then a milestone file is written with tasks; it
-is tested by hand and against a loopback page, never in `make ci`.
+is tested by hand and against a loopback page, never in `make pre-release`.

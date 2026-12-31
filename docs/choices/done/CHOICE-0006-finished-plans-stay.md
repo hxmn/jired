@@ -2,7 +2,7 @@
 
 **Status:** accepted
 
-**Question:** Rule 33 moves plans with misleading or obsolete information to `docs/plans/obsolete/`. Finished plans
+**Question:** Rule 35 moves plans with misleading or obsolete information to `docs/plans/obsolete/`. Finished plans
 name files and counts that have changed since. Do they move?
 
 **Options:** move every finished plan; keep them, and move a plan only when its reasoning no longer holds.

@@ -1,2 +1,2 @@
 #!/bin/sh
-exec make --no-print-directory check
+exec make --no-print-directory pre-commit

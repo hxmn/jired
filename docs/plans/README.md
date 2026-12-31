@@ -12,7 +12,7 @@ them with Jira Cloud (REST v3, ADF) or Jira Data Center (REST v2, wiki markup).
 | [SPEC-0001-commands.md](../specs/SPEC-0001-commands.md) | Every command: flags, behavior, exit codes, JSON shapes |
 | [SPEC-0002-markdown-format.md](../specs/SPEC-0002-markdown-format.md) | Markdown file format, ADF/wiki ⇄ MD conversion, lossy-region mechanism |
 | [sync-algorithm.md](../sync-algorithm.md) | Three-way merge, conflict model, push concurrency protocol |
-| [security-testing.md](../security-testing.md) | Secret storage, threat model, redaction, testing strategy, the `make ci` gate |
+| [security-testing.md](../security-testing.md) | Secret storage, threat model, redaction, testing strategy, the gates |
 | [SCENARIO-0001-cloud-live-test.md](../scenarios/SCENARIO-0001-cloud-live-test.md) | Runbook for a by-hand test campaign against a live Cloud sandbox: provisioning, every command, verification by independent re-read, findings format (feeds M7) |
 | [PLAN-0019-instance-administration.md](PLAN-0019-instance-administration.md) | Administering an instance — users, groups, roles, permission schemes, workflows, screens: what each deployment's API can do, how the gaps are reached (REST, the admin screens' forms, a browser), the doubts, the design, and milestones M10–M17 |
 | [SCENARIO-0002-admin-probe.md](../scenarios/SCENARIO-0002-admin-probe.md) | Runbook for the experiments behind it: sessions and WebSudo, every admin read, captures of the admin screens' forms, and the writes, against a live instance (feeds M10) |

@@ -93,3 +93,4 @@ decision it depends on by its ID.
 | [ADR-0086](ADR-0086-no-hosted-checks.md) | No hosted checks |
 | [ADR-0087](ADR-0087-one-error-type-with-an-exit-code.md) | One error type with an exit code |
 | [ADR-0088](ADR-0088-offsets-may-index-the-text-they-came-from.md) | Offsets may index the text they came from |
+| [ADR-0089](ADR-0089-what-each-gate-checks.md) | What a commit, a push and a release must pass |
