@@ -9,6 +9,11 @@
 grouped under their own help heading and displayed after the command's own
 options.
 
+**Flags instead of a command:** `--version`, `--changelog`, `--full-changelog`,
+`--agents-help` and `--help` say what the binary is. They need no workspace, no
+server and no setting, and a command beside one of them does not run. `jired`
+without a command and without one of them is exit 2.
+
 `-q/--quiet` drops the narration and the progress bars. A command that only
 reads — `show`, `list`, `search`, `log`, `status`, `schema` and the like — still
 prints its answer, which is not narration. `--silent` is the whole
@@ -2225,23 +2230,33 @@ change made is undone with its attachment folder. A dry run that left the change
 behind gave the next plain `push` something nobody had asked to send.
 JSON: `{"schema":"jired/sprint-move/1","sprint":{…}|null,"issues":[{"key","file","changed","differs"}],"staged":true,"next":"jired push PROJ-142","pushed":false}`.
 
-### `jired version [--changelog [--since VERSION]]`
+### `jired version [--changelog [--since VERSION] | --full-changelog]`
 The same lines `--version` prints, as a command — and, with `--changelog`, the
-`CHANGELOG.md` the binary was compiled from. Compiled in rather than read from
+running version's section of the `CHANGELOG.md` the binary was compiled from, or
+with `--full-changelog` the whole file. `jired --changelog` and `jired
+--full-changelog` are the same two. Compiled in rather than read from
 disk on purpose: the copy that describes the binary in your hand is the one it
 was built with, a checkout beside it has moved on, and an installed binary has no
-checkout at all. `--since 0.40.0` keeps only the versions after that one. It
+checkout at all. `--since 0.40.0` widens `--changelog` to every version after that one. It
 costs ~150 KB of `.rodata` today, which is the whole price of being
 able to answer "what changed" without the source.
 JSON: `{"schema":"jired/version/1","version":"0.3.0","commit":"9212430","built":…,"rustc":…,"target":…,"changelog":null}`.
-`changelog` is null unless `--changelog` was given: every agent that never reads
+`target` is in the document only. `changelog` is null unless a changelog was asked for: every agent that never reads
 it would otherwise pay for it in every document.
 
 ### `jired --version` / `-V`
 `-V` is one line — `jired 0.3.0 (9212430 2026-08-21T10:49:39Z)`; `--version` adds
-the compiler and target. The commit carries a `-dirty` suffix when the tree had
+the compiler, with a line for each part. The commit carries a `-dirty` suffix when the tree had
 uncommitted changes, and reads `unknown` when built from a tarball with no git.
 `SOURCE_DATE_EPOCH` fixes the timestamp for reproducible builds.
+
+### `jired --agents-help`
+The specification for agents, as one Markdown document: the instructions
+`init-agents` writes into a workspace, then the long help of every command, with
+the global flags listed once. Both are rendered from the CLI's own definitions.
+It is some 150 KB; `jired <command> --help` is the cheaper question about one
+command. Agents may run it without asking.
+JSON: `{"schema":"jired/agents-help/1","version":"0.3.0","text":…}`.
 
 ### `jired completion <shell>`
 Via `clap_complete`, for bash/zsh/fish/powershell/elvish; `--help` says where each

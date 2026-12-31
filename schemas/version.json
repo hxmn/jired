@@ -40,7 +40,7 @@
         "string",
         "null"
       ],
-      "description": "The Markdown changelog this binary was built from; null unless --changelog was given"
+      "description": "The changelog as Markdown: the current version's entry with --changelog, the versions after --since, or everything with --full-changelog; null without them"
     },
     "warnings": {
       "description": "Things worth knowing that did not stop the command",

@@ -254,6 +254,10 @@ pub const READ_ONLY: &[ReadOnly] = &[
         "prints which binary this is, and the changelog compiled into it",
     ),
     ro(
+        &["jired", "--agents-help"],
+        "prints these instructions and every command's flags, and runs no command",
+    ),
+    ro(
         &["jired", "init-agents", "--print"],
         "prints the files this command would write instead of writing them",
     ),
@@ -1772,8 +1776,25 @@ pub fn render() -> String {
         );
     }
     s.push('\n');
-    s.push_str("Run `jired <command> --help` for the full flag list.\n");
+    s.push_str(
+        "Run `jired <command> --help` for the full flag list, or `jired --agents-help` for \
+         these instructions and the flags of every command at once.\n",
+    );
     s
+}
+
+/// What `jired --agents-help` prints: [`render`], then the help of every command.
+pub fn render_spec() -> String {
+    format!(
+        "# jired {}: specification for agents\n\n\
+         jired keeps Jira issues as Markdown files in a workspace, which `jired init` makes out \
+         of a directory. *Working with this jired workspace* is what `jired init` also writes to \
+         that workspace's `AGENTS.md`; *Commands and flags* is the help of every command.\n\n\
+         {}\n# Commands and flags\n\n{}",
+        env!("CARGO_PKG_VERSION"),
+        render(),
+        crate::cli::about::render_reference(crate::cli::Cli::command())
+    )
 }
 
 #[cfg(test)]
@@ -2245,6 +2266,13 @@ mod tests {
         for r in READ_ONLY {
             assert_eq!(r.argv[0], "jired", "{:?} must start with `jired`", r.argv);
             let name = r.argv[1];
+            if let Some(flag) = name.strip_prefix("--") {
+                assert!(
+                    cmd.get_arguments().any(|a| a.get_long() == Some(flag)),
+                    "`jired {name}` is not a flag"
+                );
+                continue;
+            }
             let sub = cmd
                 .get_subcommands()
                 .find(|s| s.get_name() == name || s.get_all_aliases().any(|a| a == name))

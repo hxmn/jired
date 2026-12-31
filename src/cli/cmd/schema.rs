@@ -18,6 +18,10 @@ fn name_parser() -> clap::builder::PossibleValuesParser {
 
 /// Embedded schema documents, keyed by their `jired/<name>/1` tag.
 pub const SCHEMAS: &[(&str, &str)] = &[
+    (
+        "agents-help",
+        include_str!("../../../schemas/agents-help.json"),
+    ),
     ("assign", include_str!("../../../schemas/assign.json")),
     ("attach", include_str!("../../../schemas/attach.json")),
     (

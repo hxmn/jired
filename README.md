@@ -225,6 +225,10 @@ are machine-readable: stdout carries one versioned result document, stderr
 carries the structured error and nothing else. `--no-input` never prompts and
 exits 7 naming any missing value.
 
+`jired --agents-help` prints the same instructions and the help of every command
+as one document, in any directory: what to give an agent that has no workspace
+yet, or that needs every flag at once.
+
 The directory that holds a workspace per project gets its own, much shorter
 pair from `jired init-agents` run there: the workspaces in a table, how to
 reach one with `--dir`, what runs there without one, and `--all-workspaces`,
@@ -647,7 +651,7 @@ the filename you were just editing instead of retyping the key.
 | `completion <shell>` | print a completion script |
 | `init-agents` | rewrite `CLAUDE.md`, `AGENTS.md` and the read-only command permissions |
 | `schema [NAME]` | the JSON Schema for a command's `--json` output |
-| `version [--changelog [--since V]]` | which binary this is, and what changed in it — since version `V` with `--since` |
+| `version [--changelog [--since V]\|--full-changelog]` | which binary this is, and what changed in it, since version `V` with `--since`, or in every version |
 
 A 2xx from Jira is not evidence that Jira did anything: some payloads it accepts
 and quietly ignores. So `push` re-reads each issue and checks the change is in it
@@ -1641,8 +1645,8 @@ store does and does not protect against.
 
 ## Reporting a problem
 
-`jired --version` names the exact binary — release, commit, build time, compiler
-and target — so a report says which source produced the behaviour:
+`jired --version` names the exact binary — release, commit, build time and
+compiler — so a report says which source produced the behaviour:
 
 ```
 $ jired --version
@@ -1650,19 +1654,20 @@ jired 0.3.0
 commit:  9212430
 built:   2026-08-21T10:49:39Z
 rustc:   rustc 1.97.1 (8bab26f4f 2026-07-14)
-target:  x86_64-unknown-linux-gnu
 ```
 
 `-V` is the same thing on one line, and `jired version` is the same thing as a
-command. A `-dirty` suffix on the commit means the binary was built from a tree
+command, whose `--json` document also names the target. A `-dirty` suffix on the commit means the binary was built from a tree
 with uncommitted changes.
 
 The changelog is compiled into the binary, so the question that follows "which
 version is this" has an answer that does not need a checkout:
 
 ```sh
-jired version --changelog          # what changed, up to the commit above
-jired version --changelog --json   # the same, as `jired/version/1`
+jired --changelog                         # what changed in this version
+jired --full-changelog                    # in every version
+jired version --changelog --since 0.40.0  # in the versions after that one
+jired --changelog --json                  # any of them, as `jired/version/1`
 ```
 
 It is the changelog *that binary* was built from, which is the point: a

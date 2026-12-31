@@ -68,3 +68,4 @@ mean what Jira means by them and are listed only where jired narrows them.
 | scenario | What an end-to-end test does and expects, `SCENARIO-0004` |
 | choice | A question answered without asking and waiting for a yes, `CHOICE-0001` |
 | gate | The checks a commit, a push or a release must pass: `make pre-commit`, `make pre-push`, `make pre-release` |
+| specification for agents | What `--agents-help` prints: how to work with the tool, then the help of every command |

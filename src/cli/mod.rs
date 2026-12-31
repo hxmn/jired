@@ -3,13 +3,15 @@
 //! Every value a command needs is resolvable through the chain in
 //! [`crate::config`]; the flags here are only its highest-priority rung.
 
+pub mod about;
 pub mod cmd;
 pub mod context;
 pub mod render;
 
 use crate::error::{ExitCode, JiredError};
 use crate::json::Out;
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// What `-V` prints: the release, the commit it was built from, and when.
@@ -22,8 +24,7 @@ pub const VERSION: &str = concat!(
     ")"
 );
 
-/// What `--version` prints: the same, plus what a bug report always ends up
-/// asking for next.
+/// What `--version` prints: the same, plus the compiler.
 pub const LONG_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     "\ncommit:  ",
@@ -31,9 +32,7 @@ pub const LONG_VERSION: &str = concat!(
     "\nbuilt:   ",
     env!("JIRED_BUILD_TIME"),
     "\nrustc:   ",
-    env!("JIRED_RUSTC"),
-    "\ntarget:  ",
-    env!("JIRED_TARGET")
+    env!("JIRED_RUSTC")
 );
 
 const EXAMPLES: &str = "\
@@ -57,13 +56,29 @@ Run `jired help <command>` for a command's own options.";
                   synced back with a git-like cycle: fetch, pull, diff, push. All \
                   reads and edits work without a network.",
     after_help = EXAMPLES,
+    arg_required_else_help = true,
 )]
 pub struct Cli {
     #[command(flatten)]
+    pub about: about::AboutArgs,
+
+    #[command(flatten)]
     pub global: GlobalArgs,
 
+    /// Left out only beside a flag of [`about::AboutArgs`]: [`parse`] sees to it.
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
+}
+
+/// Parses a command line, program name first.
+fn parse(argv: &[OsString]) -> Result<Cli, clap::Error> {
+    let cli = Cli::try_parse_from(argv)?;
+    if cli.command.is_none() && !cli.about.is_asked() {
+        Cli::command()
+            .subcommand_required(true)
+            .try_get_matches_from(argv)?;
+    }
+    Ok(cli)
 }
 
 /// Flags every command understands.
@@ -365,27 +380,34 @@ pub const INSECURE_TLS_WARNING: &str =
 
 /// Runs `jired` with the arguments of this process.
 pub fn main() -> std::process::ExitCode {
-    let cli = match Cli::try_parse() {
-        Ok(cli) => cli,
-        // With `--json` a bad flag is a `jired/error/1`, not clap's prose (ADR-0062).
-        Err(e) if wants_json() && e.use_stderr() => {
-            let text = e.render().to_string();
-            let message = text
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .trim_start_matches("error: ")
-                .to_string();
-            let err = JiredError::usage(message)
-                .with_detail("clap", format!("{:?}", e.kind()))
-                .with_hint("`jired help` lists the commands, `jired <command> --help` their flags");
-            eprintln!("{}", err.to_json());
-            return err.exit_code().into();
-        }
-        Err(e) => e.exit(),
-    };
-    let code = run(&cli);
-    code.into()
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    match parse(&argv) {
+        Ok(cli) => run(&cli).into(),
+        Err(e) => refuse(
+            &e,
+            "`jired help` lists the commands, `jired <command> --help` their flags",
+        ),
+    }
+}
+
+/// Reports what clap did not run: a usage error, the help or the version.
+pub(crate) fn refuse(err: &clap::Error, hint: &str) -> std::process::ExitCode {
+    // With `--json` a bad flag is a `jired/error/1`, not clap's prose (ADR-0062).
+    if !wants_json() || !err.use_stderr() {
+        err.exit();
+    }
+    let text = err.render().to_string();
+    let message = text
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_start_matches("error: ")
+        .to_string();
+    let usage = JiredError::usage(message)
+        .with_detail("clap", format!("{:?}", err.kind()))
+        .with_hint(hint);
+    eprintln!("{}", usage.to_json());
+    usage.exit_code().into()
 }
 
 /// `--json` among the arguments, for an error clap raises before there is a
@@ -396,7 +418,8 @@ fn wants_json() -> bool {
 
 pub fn run(cli: &Cli) -> ExitCode {
     // A reading command's output is its answer, not narration (ADR-0062).
-    let quiet = cli.global.quiet && !prints_its_answer(&cli.command);
+    let answers = cli.about.is_asked() || cli.command.as_ref().is_some_and(prints_its_answer);
+    let quiet = cli.global.quiet && !answers;
     let out = if cli.global.silent {
         Out::silent(cli.global.json)
     } else {
@@ -436,8 +459,7 @@ pub fn run(cli: &Cli) -> ExitCode {
 /// The subcommand path in `args`, `["sprint", "add"]`, for an error that
 /// repeats it. Parsed again, because the derived [`Command`] cannot name
 /// itself; empty when `args` do not parse.
-fn invoked(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<String> {
-    use clap::CommandFactory;
+fn invoked(args: impl IntoIterator<Item = OsString>) -> Vec<String> {
     let Ok(matches) = Cli::command().try_get_matches_from(args) else {
         return Vec::new();
     };
@@ -491,7 +513,13 @@ fn prints_its_answer(command: &Command) -> bool {
 
 fn dispatch(cli: &Cli, out: Out) -> crate::error::Result<ExitCode> {
     let g = &cli.global;
-    match &cli.command {
+    if cli.about.is_asked() {
+        return cli.about.print(cmd::init_agents::render_spec, out);
+    }
+    let Some(command) = &cli.command else {
+        return Err(JiredError::usage("no command given"));
+    };
+    match command {
         Command::Assign(a) => cmd::assign::run(g, a, out),
         Command::Attach(a) => cmd::attach::run(g, a, out),
         Command::Attachments(a) => cmd::attach::run_attachments(g, a, out),
@@ -548,13 +576,13 @@ fn dispatch(cli: &Cli, out: Out) -> crate::error::Result<ExitCode> {
         Command::Unlink(a) => cmd::link::run_unlink(g, a, out),
         Command::User(a) => cmd::user::run(g, a, out),
         Command::Users(a) => cmd::users::run(g, a, out),
-        Command::Version(a) => cmd::version::run(g, a, out),
+        Command::Version(a) => cmd::version::run(a, out),
         Command::Watch(a) => cmd::watch::run(g, a, out),
         Command::Whoami(a) => cmd::whoami::run(g, a, out),
     }
 }
 
-fn init_tracing(verbose: u8, silent: bool, json: bool) {
+pub(crate) fn init_tracing(verbose: u8, silent: bool, json: bool) {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
     use tracing_subscriber::EnvFilter;
@@ -657,7 +685,6 @@ pub(crate) fn not_yet(what: &str, milestone: &str, instead: &str) -> JiredError 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
 
     /// The token never prints, whatever formats the arguments.
     #[test]
@@ -732,6 +759,31 @@ mod tests {
         assert_eq!(log_filter(0, true), "error");
         assert_eq!(log_filter(1, false), "info,jired=debug");
         assert_eq!(log_filter(2, false), "debug,jired=trace");
+    }
+
+    /// A command may be left out beside a flag about the binary, and only then.
+    #[test]
+    fn a_command_is_required_unless_the_binary_is_asked_about() {
+        let kind = |argv: &[&str]| {
+            let argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
+            parse(&argv).map_err(|e| e.kind())
+        };
+        for flag in ["--changelog", "--full-changelog", "--agents-help"] {
+            assert!(kind(&["jired", flag]).is_ok(), "{flag}");
+            assert!(kind(&["jired", "--json", flag]).is_ok(), "{flag}");
+        }
+        assert_eq!(
+            kind(&["jired", "--json"]).unwrap_err(),
+            clap::error::ErrorKind::MissingSubcommand
+        );
+        assert_eq!(
+            kind(&["jired"]).unwrap_err(),
+            clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+        assert_eq!(
+            kind(&["jired", "--changelog", "--full-changelog"]).unwrap_err(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
     }
 
     #[test]

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jired/agents-help/1",
+  "title": "--agents-help result",
+  "description": "The full specification for agents",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "text"
+  ],
+  "properties": {
+    "schema": {
+      "const": "jired/agents-help/1"
+    },
+    "version": {
+      "type": "string",
+      "description": "The release the specification describes"
+    },
+    "text": {
+      "type": "string",
+      "description": "The specification, as Markdown"
+    },
+    "warnings": {
+      "description": "Things worth knowing that did not stop the command",
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

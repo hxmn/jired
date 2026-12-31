@@ -19,7 +19,7 @@ Documents:
 - `stage::finish` puts the unsent issues in the document. An agent reading `--json` never saw the hint on stderr, took `"pushed": false` for a detail, and believed the issues had moved. A dry run or an undone edit leaves nothing waiting.
 - `transition::run` without a target puts the options in the error, not in a second document.
 - `prompt` writes to stderr.
-- `version::run` includes the changelog only when asked: it is 19 KB every agent would pay for.
+- `version::run` includes the changelog only when asked: every agent would pay for it in every document.
 - `pull::run` exits with a conflict code for conflicts, and with a generic failure when an issue could not be converted. Exit 0 would say the workspace is level with the server.
 - `init_agents::write_files` prints with `out.say`, not `println!`. A closed pipe (`--print | head`) must end the run, not panic.
 

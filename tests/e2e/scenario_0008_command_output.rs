@@ -58,9 +58,8 @@ fn version_names_the_commit_and_when_it_was_built() {
         .output()
         .unwrap();
     let text = String::from_utf8(long.stdout).unwrap();
-    for expected in ["commit:", "built:", "rustc:", "target:"] {
-        assert!(text.contains(expected), "{expected} missing from\n{text}");
-    }
+    let labels: Vec<&str> = text.lines().map(|l| l.split(' ').next().unwrap()).collect();
+    assert_eq!(labels, ["jired", "commit:", "built:", "rustc:"], "{text}");
     assert!(
         text.contains(commit),
         "the two forms disagree:\n{line}\n{text}"
@@ -82,13 +81,20 @@ fn the_binary_carries_the_changelog_it_was_built_from() {
     };
 
     let plain = run(&["version"]);
-    for expected in ["commit:", "built:", "rustc:", "target:"] {
+    for expected in ["commit:", "built:", "rustc:"] {
         assert!(plain.contains(expected), "{expected} missing from\n{plain}");
     }
     assert!(plain.contains("--changelog"), "{plain}");
     assert!(!plain.contains("# Changelog"), "not unless asked:\n{plain}");
 
-    let printed = run(&["version", "--changelog"]);
+    let entry = run(&["version", "--changelog"]);
+    let heading = format!("## [{}] — ", env!("CARGO_PKG_VERSION"));
+    assert!(entry.starts_with(&heading), "{entry}");
+    assert_eq!(entry.matches("\n## ").count(), 0, "one version:\n{entry}");
+    assert_eq!(run(&["--changelog"]), entry);
+
+    let printed = run(&["version", "--full-changelog"]);
+    assert_eq!(run(&["--full-changelog"]), printed);
     let repo = std::fs::read_to_string(repo_root().join("CHANGELOG.md")).unwrap();
     assert_eq!(printed.trim_end(), repo.trim_end());
 
@@ -97,11 +103,25 @@ fn the_binary_carries_the_changelog_it_was_built_from() {
     assert_eq!(doc["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(doc["changelog"], Value::Null);
 
-    let asked: Value = serde_json::from_str(&run(&["version", "--changelog", "--json"])).unwrap();
+    let asked: Value = serde_json::from_str(&run(&["--full-changelog", "--json"])).unwrap();
     assert_eq!(
         asked["changelog"].as_str().unwrap().trim_end(),
         repo.trim_end()
     );
+}
+
+/// Agents may run `jired --agents-help` without asking, whatever follows it,
+/// so a command beside the flag must not run.
+#[test]
+fn a_flag_about_the_binary_runs_no_command() {
+    let ws = Ws::new();
+    let out = ws
+        .cmd(&["--agents-help", "init", "--yes"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(out.stdout.starts_with(b"# jired "));
+    assert!(!ws.path().join(".jired").exists());
 }
 
 /// What an agent whose docs an older jired wrote has to catch up on, and
