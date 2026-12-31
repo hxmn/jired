@@ -33,8 +33,6 @@ multiple-versions = "deny"
 # so it goes when the dependency moves on (ADR-0085).
 skip = [
     { crate = "getrandom@0.2", reason = "ring" },
-    { crate = "getrandom@0.3", reason = "tempfile" },
-    { crate = "r-efi@5", reason = "getrandom 0.3" },
     { crate = "syn@2", reason = "derive macros of asn1-rs, zerocopy, strum and others" },
     { crate = "synstructure@0.13", reason = "asn1-rs, under x509-parser" },
     { crate = "windows-link@0.2", reason = "windows-core and windows-sys 0.61" },
