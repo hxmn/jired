@@ -8,6 +8,48 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0 a minor
 bump is where breaking changes go, so read the **Breaking** section of every
 version between the one you have and the one you are moving to.
 
+## [0.49.0] — 2026-12-31
+
+### Breaking
+
+- **`jired version --changelog` prints this version's entry only.** It used to
+  print the whole changelog, which is now `jired version --full-changelog`.
+  `--changelog --since VERSION` works as before.
+- **`jired --version` and `jired version` no longer print the `target:` line.**
+  `jired version --json` still has it as `target`.
+- **Building from source needs Rust 1.100.1** (was 1.89), the version
+  `rust-toolchain.toml` pins. The prebuilt binaries are not affected.
+
+### Added
+
+- **`jired --changelog`, `--full-changelog` and `--agents-help`.** The first
+  two print what changed in this version and in every version. `--agents-help`
+  prints the instructions `init-agents` writes and the help of every command
+  as one Markdown document, about 150 KB. None of them needs a workspace or a
+  server, and a command beside one does not run. With `--json` they give
+  `jired/version/1` and `jired/agents-help/1`.
+- Agents may run `jired --agents-help` without asking. `jired init-agents`
+  adds it to the permission files of a workspace that already has them.
+
+### Changed
+
+- An error names every cause behind it, not the first one alone.
+- `checklist.apply_wait` is a day at most.
+
+### Fixed
+
+- A malformed comment or worklog heading, or a malformed attachment line,
+  crashed every command that read the issue file. The heading is now reported
+  as an error that names it.
+- A span too long for a date (`log --limit 9999999999999w`, `fetch
+  --updated-since 99999999999w`) and a `report time` window outside the years
+  1 to 9999 crashed. The first two are now usage errors, as the last is.
+
+### Security
+
+- zbus 5.19.2 and zvariant 5.15.2, which jired uses to reach the keychain on
+  Linux, for RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741.
+
 ## [0.48.3] — 2026-12-12
 
 ### Changed
